@@ -105,3 +105,35 @@ def test_future_maturity_and_future_result_revision_are_not_scored(retained):
     future=deepcopy(outcome);future.update(settlement_key='isolated-3',computed_at=_utc(NOW+timedelta(hours=1)))
     put_outcome(store,future)
     assert prospective_monitor(root,as_of=NOW)['models'][0]['metrics'] is None
+
+
+def test_late_old_cutoff_cannot_override_a_newer_withdrawal_in_monitor_or_ui(retained):
+    from market.services.research_observation_status import observation_status
+    root,store,outcome=retained
+    withdrawn=deepcopy(outcome)
+    withdrawn.update(settlement_key='withdrawn',status='blocked_data',
+        as_of=_utc(NOW-timedelta(minutes=20)),computed_at=_utc(NOW-timedelta(minutes=10)))
+    put_outcome(store,withdrawn)
+    late=deepcopy(outcome);late.update(settlement_key='late-old-cutoff',computed_at=_utc(NOW))
+    put_outcome(store,late)
+    row=prospective_monitor(root,as_of=NOW)['models'][0]
+    assert row['blocked']==1 and row['metrics'] is None
+    ui=observation_status(root,horizon=3,as_of=NOW)
+    assert ui['prospective'][0]['result_status']=='blocked_data'
+    assert ui['first_natural_mature_result_status']=='PENDING_OBSERVATION'
+
+
+def test_equal_timestamps_use_recorded_revision_for_withdrawal_and_recovery(retained):
+    from market.services.research_observation_status import observation_status
+    root,store,outcome=retained
+    first=deepcopy(outcome)
+    first.update(settlement_key='ready-revision-1',as_of=_utc(NOW),computed_at=_utc(NOW),revision=1)
+    put_outcome(store,first)
+    withdrawn=deepcopy(first);withdrawn.update(settlement_key='blocked-revision-2',status='blocked_data',revision=2)
+    put_outcome(store,withdrawn)
+    assert prospective_monitor(root,as_of=NOW)['models'][0]['metrics'] is None
+    assert observation_status(root,horizon=3,as_of=NOW)['prospective'][0]['result_status']=='blocked_data'
+    restored=deepcopy(first);restored.update(settlement_key='restored-revision-3',revision=3)
+    put_outcome(store,restored)
+    assert prospective_monitor(root,as_of=NOW)['models'][0]['diagnostics']['n']==1
+    assert observation_status(root,horizon=3,as_of=NOW)['prospective'][0]['result_status']=='settled_research'

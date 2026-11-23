@@ -6,7 +6,7 @@ import json,math,sqlite3
 from statistics import mean
 from market.services.research_registry import ResearchRegistry
 from market.services.research_shadow import ResearchShadowStore
-from market.services.research_shadow_outcomes import ResearchShadowOutcomeStore
+from market.services.research_shadow_outcomes import ResearchShadowOutcomeStore,revision_order
 from market.services.research_frozen_runtime import validate_frozen_runtime
 from market.services.research_price_store import _utc
 
@@ -57,8 +57,8 @@ def prospective_monitor(root,*,as_of):
         if outcomes.path.is_file():
             for entry in outcomes.snapshot(as_of=as_of,max_records=1000):
                 r=entry['record'];key=r['prediction_sha256']
-                if key not in latest or r['computed_at']>latest[key]['computed_at']:latest[key]=r
-                elif r['computed_at']==latest[key]['computed_at'] and r!=latest[key]:raise ValueError('Ambiguous outcome revision')
+                if key not in latest or revision_order(r)>revision_order(latest[key]):latest[key]=r
+                elif revision_order(r)==revision_order(latest[key]) and r!=latest[key]:raise ValueError('Ambiguous outcome revision')
         with predictions._connect('ro') if predictions.path.is_file() else _empty_connection() as connection:
             for identity in selected:
                 run=next((r for r in runs if all(r[k]==v for k,v in identity.items())),None)

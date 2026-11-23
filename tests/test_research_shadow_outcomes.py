@@ -91,6 +91,44 @@ def test_correction_appends_revision_without_overwriting_original(system):
     assert revised['label']['cost_profile_version']=='cost-v2'
 
 
+@pytest.mark.parametrize('same_clock',[False,True])
+def test_same_inputs_restored_after_withdrawal_become_a_new_effective_revision(system,monkeypatch,same_clock):
+    if same_clock:
+        fixed=datetime.now(timezone.utc)
+        class ClockType(type):
+            def __instancecheck__(cls,value):return isinstance(value,datetime)
+        class Clock(datetime,metaclass=ClockType):
+            @classmethod
+            def now(cls,tz=None):return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+        monkeypatch.setattr('market.services.research_shadow_outcomes.datetime',Clock)
+    first=settle(system,execute=True)
+    bars=system[3]['stock_bars'];system[3]['stock_bars']=[]
+    withdrawn=settle(system,execute=True)
+    assert withdrawn['record']['status']=='blocked_data'
+    system[3]['stock_bars']=bars
+    restored=settle(system,execute=True)
+    assert restored['changed'] is True and restored['record']['status']=='settled_research'
+    assert restored['record']['evidence_key']==first['record']['evidence_key']
+    assert restored['record']['settlement_key']!=first['record']['settlement_key']
+    assert restored['record']['previous_settlement_key']==withdrawn['record']['settlement_key']
+    assert len(system[1].history())==3
+    assert [item['record']['revision'] for item in system[1].history()]==[3,2,1]
+    assert settle(system,execute=True)['changed'] is False
+
+
+def test_legacy_settlement_is_reused_without_rewriting_existing_rows(system):
+    first=settle(system,execute=True)['record']
+    legacy=dict(first,settlement_key=first['evidence_key'])
+    del legacy['evidence_key'];del legacy['previous_settlement_key'];del legacy['revision']
+    raw=canonical(legacy)
+    with system[1]._connect('rw') as connection:
+        connection.execute('UPDATE research_shadow_outcome SET settlement_key=?,record_json=?,record_sha256=?',
+            (legacy['settlement_key'],raw,hashlib.sha256(raw.encode()).hexdigest()))
+    again=settle(system,execute=True)
+    assert again['changed'] is False and again['record']==legacy
+    assert len(system[1].history())==1
+
+
 @pytest.mark.parametrize('field,value',[('symbol','2618'),('exchange','TPEX'),('horizon_sessions',5)])
 def test_inputs_cannot_be_settled_for_another_prediction(system,field,value):
     system[3][field]=value

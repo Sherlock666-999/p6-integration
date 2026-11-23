@@ -11,7 +11,7 @@ from market.services.research_cash_training import parse_cash_row,encode_cash_ro
 from market.services.research_price_store import _utc
 from market.services.research_shadow_inputs import FEATURE_VERSION
 from market.services.research_shadow_models import sha,audit_shadow_training
-from market.services.research_shadow_outcomes import _json_value
+from market.services.research_shadow_outcomes import _json_value,revision_order
 from market.services.research_short_labels import build_short_return_label
 from market.services.research_target_contracts import cash_target_contract,decode_profile,validate_cash_target
 from market.services.research_total_return import TAIPEI
@@ -66,11 +66,11 @@ def build_cash_dataset(*,features,calendars,shadows,outcomes,horizon,as_of=None,
         if (item['status'] not in {'pending_maturity','blocked_data','settled_research'}
                 or not item['prediction_at']<=item['as_of']<=item['computed_at']<=_utc(cutoff)):
             raise ValueError('Invalid outcome state or time chain')
-        rank=(item['as_of'],item['computed_at'])
+        rank=revision_order(item)
         old=latest.get(key)
-        if old and rank==(old['record']['as_of'],old['record']['computed_at']) and old['record_sha256']!=observation['record_sha256']:
+        if old and rank==revision_order(old['record']) and old['record_sha256']!=observation['record_sha256']:
             raise ValueError('Ambiguous simultaneous outcome revisions')
-        if old is None or rank>(old['record']['as_of'],old['record']['computed_at']):latest[key]=observation
+        if old is None or rank>revision_order(old['record']):latest[key]=observation
     scoped=[entry for entry in latest.values() if entry['record']['horizon']==horizon
         and (since is None or datetime.fromisoformat(entry['record']['signal_at']).astimezone(TAIPEI).date()>=since)
         and (symbols is None or entry['record']['exchange']+':'+entry['record']['symbol'] in symbols)]
