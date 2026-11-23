@@ -1,0 +1,151 @@
+{
+  "checked_at": "2026-11-24T03:16:24.027315+08:00",
+  "base_commit": "8eb55fa",
+  "branch": "feat/m1-2330-fugle-minute-unblock",
+  "review_branch": "codex/review-m1-2330-source-20261124",
+  "status": "MINUTE_HTTP_VERIFIED_RETENTION_AND_PIT_BLOCKED",
+  "real_probe": {
+    "status": "probe_verified_no_raw_retention",
+    "requests": 1,
+    "fit_calls": 0,
+    "model_versions_added": 0,
+    "mysql_writes": 0,
+    "research_only": true,
+    "servable": false,
+    "pit_snapshots_inserted": 0,
+    "http_status": 200,
+    "response_sha256": "5ade7d64b5168ec4b016800ce582c4193ee1ffcb450db0a4d4c0f2e2b758fac9",
+    "received_at": "2026-11-23T17:59:57.218649+00:00",
+    "raw_retained": false,
+    "raw_retention_confirmed": false,
+    "exchange": "TWSE",
+    "symbol": "2330",
+    "timeframe": "1",
+    "market_date": "2026-11-23",
+    "complete_bars": 266,
+    "forming_bars": 0
+  },
+  "shared_ledger": {
+    "minute_requests": [
+      [
+        "2330",
+        "minute",
+        "2026-11-23T17:59:56.999530+00:00",
+        "2026-11-23T17:59:57.218649+00:00",
+        "received",
+        null
+      ]
+    ],
+    "policy": {
+      "active_seconds": 60,
+      "active_symbols": 50,
+      "lease_seconds": 60,
+      "per_minute": 45,
+      "spacing_seconds": 2,
+      "version": "readonly-provider-control-v1"
+    },
+    "seeded_at": "2026-11-22T02:36:08.490934+00:00",
+    "handoff_sha256": "f5043b81d9b0b466aa138e92799dbe833e365fa1825c1a6269169b1fcd976695"
+  },
+  "real_minute_source_rows_retained": 0,
+  "real_pit_snapshots_added": 0,
+  "mature_m1_labels": 0,
+  "trainable_m1_examples": 0,
+  "fit_calls": 0,
+  "model_versions_added": 0,
+  "research_only": true,
+  "servable": false,
+  "qa": {
+    "310": {
+      "passed": 1265,
+      "skipped": 53,
+      "warnings": 10,
+      "seconds": 1862.41,
+      "django_check_issues": 0,
+      "targeted_passed": 82,
+      "log_sha256": "526a8ea2ea4b9220ac12164add9c698476ce6736e9d60dbb2cb3254258ba3483"
+    },
+    "312": {
+      "passed": 1265,
+      "skipped": 53,
+      "warnings": 10,
+      "seconds": 1531.01,
+      "django_check_issues": 0,
+      "targeted_passed": 82,
+      "log_sha256": "914812effe412d0326a399fdeecec185203af838ef70dd77fbf7c660290ac9d7"
+    }
+  },
+  "source_counts": [
+    [
+      "cached-minute:FugleMinuteCandleProvider",
+      15951
+    ]
+  ],
+  "m1_observation_audit_counts": [
+    [
+      3,
+      "pending_maturity_and_missing_inputs",
+      1
+    ],
+    [
+      5,
+      "pending_maturity_and_missing_inputs",
+      1
+    ]
+  ],
+  "daily_runtimes_unchanged": [
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "version": "7da9c9514288bf6287d7-3d-forward-v1",
+      "horizon": 3
+    },
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "version": "v1-80b4da172970a50ace1d-raw-v1-forward-cost-v1",
+      "horizon": 3
+    },
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "version": "7da9c9514288bf6287d7-5d-forward-v1",
+      "horizon": 5
+    },
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "version": "v1-238098a793c004832d4f-raw-v1-forward-cost-v1",
+      "horizon": 5
+    }
+  ],
+  "mysql_readonly_session": 1,
+  "mysql_counts_match_before": true,
+  "windows_task_definition_changes": 0,
+  "live_http": [
+    {
+      "path": "/healthz",
+      "http_status": 200
+    },
+    {
+      "path": "/readyz",
+      "http_status": 200
+    },
+    {
+      "path": "/api/v1/intraday/quotes/2330/?market=TWSE",
+      "http_status": 200,
+      "symbol": "2330",
+      "source": "FugleRestProvider",
+      "data_mode": "realtime",
+      "status": "ok",
+      "market_state": "closed",
+      "provider_date": "2026-11-23",
+      "fetched_at": "2026-11-23T17:37:45.724764Z",
+      "last_trade_at": "2026-11-23T05:30:00Z",
+      "refresh_status": "cached"
+    }
+  ],
+  "remaining": [
+    "supplier_raw_retention_terms_not_verified",
+    "no_retained_original_minute_receipt",
+    "after_hours_acquisition_not_a_historical_PIT",
+    "ten_prior_sessions_original_receipt_warmup",
+    "frozen_M1_plan_and_mature_exact_cash_labels_required"
+  ]
+}
