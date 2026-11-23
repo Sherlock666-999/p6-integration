@@ -92,6 +92,36 @@ def test_latest_missing_prices_withdraw_ready_sample_without_zero_label(archives
     assert built['counts']['unique_samples']==139
 
 
+def test_restored_identical_inputs_are_latest_and_restore_dataset_membership(archives):
+    features,calendars,labels,rows=archives
+    signal=datetime.fromisoformat(rows[0].feature_evidence['prediction_at'])
+    first=observe(archives,execute=True)['record']
+    options=deepcopy(rows[0].label_inputs);options['stock_bars']=[]
+    withdrawn=labels.observe(features,calendars,exchange='TWSE',symbol='2330',horizon=3,
+        signal_at=signal,label_options=options,execute=True)['record']
+    assert build_initial_cash_dataset(features,labels,horizon=3)['counts']['unique_samples']==139
+    restored=observe(archives,execute=True)
+    assert restored['changed'] is True and restored['status']=='ready_research_label'
+    assert restored['record']['evidence_key']==first['evidence_key']
+    assert restored['record']['previous_observation_key']==withdrawn['observation_key']
+    assert restored['record']['observation_key']!=first['observation_key']
+    assert build_initial_cash_dataset(features,labels,horizon=3)['counts']['unique_samples']==140
+    assert observe(archives,execute=True)['changed'] is False
+
+
+def test_legacy_observation_is_reused_without_new_metadata_or_row_rewrite(archives):
+    first=observe(archives,execute=True)['record']
+    legacy=dict(first,observation_key=first['evidence_key'])
+    del legacy['evidence_key'];del legacy['previous_observation_key'];del legacy['revision']
+    raw=json.dumps(legacy,sort_keys=True,separators=(',',':'),allow_nan=False)
+    with archives[2]._connect('rw') as connection:
+        connection.execute('''UPDATE research_observed_cash_label SET observation_key=?,record_json=?,record_sha256=?
+            WHERE observation_key=?''',(legacy['observation_key'],raw,hashlib.sha256(raw.encode()).hexdigest(),first['observation_key']))
+    again=observe(archives,execute=True)
+    assert again['changed'] is False and again['record']==legacy
+    assert build_initial_cash_dataset(archives[0],archives[2],horizon=3)['counts']['unique_samples']==140
+
+
 def test_normalized_input_hash_roundtrip_is_exact(archives):
     result=observe(archives)['record']
     built=build_initial_cash_dataset(archives[0],archives[2],horizon=3)
@@ -161,6 +191,26 @@ def test_two_workers_record_one_new_observation(seed,tmp_path):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results=list(pool.map(lambda _:observe(args,execute=True),range(2)))
     assert sum(item['changed'] for item in results)==1
+
+
+def test_equal_evidence_workers_finishing_in_reverse_order_append_once(seed,tmp_path,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    labels=ResearchObservedLabelStore(tmp_path/'fresh.sqlite3');labels.initialize()
+    args=(seed[0],seed[1],labels,seed[3])
+    early=datetime.now(timezone.utc);later=early+timedelta(microseconds=1)
+    later_saved=Event();save=labels._save_revision
+    def in_reverse(record,**kwargs):
+        if record['as_of']==_utc(early):
+            assert later_saved.wait(5)
+            return save(record,**kwargs)
+        try:return save(record,**kwargs)
+        finally:later_saved.set()
+    monkeypatch.setattr(labels,'_save_revision',in_reverse)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda cutoff:observe(args,as_of=cutoff,execute=True),(early,later)))
+    assert sum(item['changed'] for item in results)==1
+    assert len(labels.snapshot(as_of=datetime.now(timezone.utc),horizon=3))==1
 
 
 def test_real_time_observation_classification_is_distinct_from_reconstruction(archives,tmp_path):

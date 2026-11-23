@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from market.services.research_predictions import ResearchPredictionStore
 from market.services.research_shadow import ResearchShadowStore
-from market.services.research_shadow_outcomes import ResearchShadowOutcomeStore
+from market.services.research_shadow_outcomes import ResearchShadowOutcomeStore,revision_order
 from market.services.research_registry import ResearchRegistry
 from market.services.research_calendar import ResearchCalendarStore
 from market.services.research_daily_prediction import cash_preflight
@@ -19,7 +19,8 @@ def observation_status(root,*,horizon,as_of):
         if outcomes.is_file():
             for item in ResearchShadowOutcomeStore(outcomes).history(as_of=as_of,limit=1000):
                 r=item['record'];prior=by_prediction.get(r['prediction_sha256'])
-                if prior is None or r['computed_at']>prior['computed_at']:by_prediction[r['prediction_sha256']]=r
+                if prior is None or revision_order(r)>revision_order(prior):by_prediction[r['prediction_sha256']]=r
+                elif revision_order(r)==revision_order(prior) and r!=prior:raise ValueError('Ambiguous outcome revision')
     paths=[(root/'v3-prediction-replays.sqlite3',False),(root/'v3-prospective-predictions.sqlite3',True)]
     for path,live in paths:
         if not path.is_file():continue

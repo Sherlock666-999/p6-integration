@@ -171,7 +171,10 @@ def test_negative_cash_outcome_is_retained_not_filtered_to_improve_results(cohor
 
 def test_missing_receipt_or_corrupt_record_fail_closed(cohort):
     c=cohort;observe(c)
-    path=next((c['root']/'v3-intraday-original-receipts').glob('*.body'));path.unlink()
+    # Filesystem iteration may select an unused post-signal full-day packet.
+    # Delete a receipt actually bound to this sample's original PIT snapshot.
+    ref=c['payload']['provenance']['source_receipts'][0]
+    path=c['root']/'v3-intraday-original-receipts'/(ref['document_sha256']+'.body');path.unlink()
     with pytest.raises((ValueError,OSError)):build_intraday_cash_dataset(c['store'],as_of=c['now'],horizon=3)
     with pytest.raises((ValueError,OSError)):observe(c,now=c['now']+timedelta(seconds=1))
     with c['store']._connect('rw') as db:db.execute("UPDATE research_intraday_cash_observation SET record_json='{}'")

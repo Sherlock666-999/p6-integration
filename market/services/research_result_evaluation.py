@@ -64,6 +64,15 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
             report['detail_sample'].append(dict(kind=kind,symbol=symbol,signal_at=_utc(signal),
                 horizon=horizon,status=status,missing=gaps))
 
+    def withdraw_observed(symbol,signal,horizon,reason):
+        result=labels.withdraw(exchange=exchange,symbol=symbol,signal_at=signal,horizon=horizon,
+            reason=reason,as_of=now,execute=execute)
+        report['labels_inserted']+=result['changed']
+
+    def withdraw_prediction(checksum,reason):
+        result=outcomes.withdraw(prediction_sha256=checksum,reason=reason,as_of=now,execute=execute)
+        report['outcomes_inserted']+=result['changed']
+
     for symbol,raw_signal in feature_keys:
         signal=datetime.fromisoformat(raw_signal)
         for horizon in (3,5):
@@ -73,15 +82,17 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
                 built=build_realized_inputs(prices,calendars,actions,evidence,**common,symbol=symbol,
                     signal_at=signal,horizon=horizon,profile=profile)
                 if built['label_options'] is None:
+                    withdraw_observed(symbol,signal,horizon,built['missing'][0])
                     sample('observed',symbol,signal,horizon,built['status'],built['missing']);continue
                 result=labels.observe(features,calendars,exchange=exchange,symbol=symbol,signal_at=signal,
                     horizon=horizon,label_options=built['label_options'],as_of=now,execute=execute)
                 report['labels_inserted']+=result['changed']
-                gaps=list(built['missing'])
-                reason=result.get('record',{}).get('missing_reason')
+                gaps=list(dict.fromkeys([*built['missing'],*result.get('missing',[])]))
+                reason=(result.get('record') or {}).get('missing_reason')
                 if reason and reason not in gaps:gaps.append(reason)
                 sample('observed',symbol,signal,horizon,result['status'],gaps)
             except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                withdraw_observed(symbol,signal,horizon,'invalid_or_unavailable_settlement_input')
                 sample('observed',symbol,signal,horizon,'blocked_data',['invalid_or_unavailable_settlement_input'])
     for (digest,) in prediction_keys:
         symbol=None;signal=now;horizon=None
@@ -99,6 +110,7 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
                 signal_at=signal,horizon=horizon,profile=decode_profile(target['cost_profile']),
                 initial_shares=target['initial_shares'])
             if built['label_options'] is None:
+                withdraw_prediction(digest,built['missing'][0])
                 sample('prediction',symbol,signal,horizon,built['status'],built['missing']);continue
             result=outcomes.settle(predictions,prediction_sha256=digest,label_options=built['label_options'],
                 as_of=now,execute=execute)
@@ -108,6 +120,7 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
             if reason and reason not in gaps:gaps.append(reason)
             sample('prediction',symbol,signal,horizon,result['record']['status'],gaps)
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+            withdraw_prediction(digest,'invalid_prediction_target_or_settlement_input')
             sample('prediction',symbol,signal,horizon,'blocked_data',['invalid_prediction_target_or_settlement_input'])
     report.update(states=dict(states),missing=dict(missing),status='evaluated_research_only' if states else 'no_inputs',
                   finished_at=_utc(clock()))

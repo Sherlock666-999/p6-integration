@@ -4,10 +4,11 @@ from datetime import date,datetime,timedelta,timezone
 from decimal import Decimal
 import hashlib
 import json
+import re
 
 from market.services.research_price_store import ResearchPriceStore,_utc
 from market.services.research_shadow_inputs import FEATURE_VERSION,validate_shadow_input
-from market.services.research_shadow_outcomes import _json_value,_sha,_raw
+from market.services.research_shadow_outcomes import _json_value,_sha,_raw,revision_order
 from market.services.research_cash_training import decode_cash_inputs,make_cash_training_row
 from market.services.research_short_labels import build_short_return_label
 from market.services.research_target_contracts import cash_target_contract
@@ -51,6 +52,7 @@ def _decode(raw,digest,metadata):
             or record.get('research_only') is not True
             or tuple(record.get(key) for key in ('sample_key','observation_key','exchange','symbol','signal_at','horizon','as_of','computed_at','status'))!=tuple(metadata)):
         raise ValueError('Observed label metadata mismatch')
+    revision_order(record)
     return record
 
 
@@ -70,10 +72,16 @@ class ResearchObservedLabelStore(ResearchPriceStore):
         result=dict(status='blocked_data',changed=False,record=None,missing=[],production_predictions_enabled=False)
         for name,store in (('features',features),('calendars',calendars)):
             if not store.path.is_file():result['missing'].append('missing_'+name+'_archive')
-        if result['missing']:return result
+        if result['missing']:
+            withdrawn=self.withdraw(exchange=exchange,symbol=symbol,signal_at=signal_at,horizon=horizon,
+                reason=result['missing'][0],as_of=cutoff,execute=execute)
+            return dict(result,changed=withdrawn['changed'])
         snapshot=features.load_feature(exchange=exchange,symbol=symbol,prediction_at=signal_at,feature_version=FEATURE_VERSION)
         if snapshot is None:
-            result['missing'].append('missing_feature_snapshot');return result
+            result['missing'].append('missing_feature_snapshot')
+            withdrawn=self.withdraw(exchange=exchange,symbol=symbol,signal_at=signal_at,horizon=horizon,
+                reason='missing_feature_snapshot',as_of=cutoff,execute=execute)
+            return dict(result,changed=withdrawn['changed'])
         payload=snapshot['features'];validate_shadow_input(payload)
         if (payload['exchange']!=exchange or payload['symbol']!=symbol or payload['prediction_at']!=_utc(signal_at)
                 or snapshot['input_sha256']!=payload['input_sha256'] or snapshot['source_cutoff']!=payload['source_cutoff']
@@ -123,22 +131,82 @@ class ResearchObservedLabelStore(ResearchPriceStore):
         raw=_raw(record)
         if len(raw)>1_000_000:raise ValueError('Observed label record limit exceeded')
         if execute:
-            self.initialize()
-            with self._connect('rw') as connection:
-                connection.execute('BEGIN IMMEDIATE')
-                old=connection.execute('''SELECT record_json,record_sha256,sample_key,observation_key,exchange,symbol,
-                    signal_at,horizon,as_of,computed_at,status FROM research_observed_cash_label WHERE observation_key=?''',(observation_key,)).fetchone()
-                if old:
-                    saved=_decode(old[0],old[1],old[2:])
-                    if any(saved[field]!=record[field] for field in ('feature_sha256','feature_input_sha256',
-                            'feature_created_at','feature_version','source_cutoff','target_contract')):
-                        raise ValueError('Immutable observed label provenance changed')
-                    return dict(result,status=saved['status'],record=saved)
-                fields=('sample_key','observation_key','exchange','symbol','signal_at','horizon','as_of','computed_at','status')
-                connection.execute('''INSERT INTO research_observed_cash_label
-                    (sample_key,observation_key,exchange,symbol,signal_at,horizon,as_of,computed_at,status,record_json,record_sha256)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?)''',(*[record[key] for key in fields],raw,hashlib.sha256(raw.encode()).hexdigest()))
-        return dict(result,status=status,changed=execute,record=record)
+            changed,record=self._save_revision(record,evidence_key=observation_key)
+            return dict(result,status=record['status'],changed=changed,record=record)
+        return dict(result,status=status,changed=False,record=record)
+
+    def _save_revision(self,record,*,evidence_key):
+        """Reuse only the latest equal evidence; a restoration is a new revision.
+
+        Legacy observation keys remain untouched and act as their evidence keys.
+        Including the predecessor prevents A -> withdrawn -> A from reusing the
+        first A and leaving the withdrawal as the effective latest observation.
+        """
+        self.initialize()
+        with self._connect('rw') as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            query='''SELECT record_json,record_sha256,sample_key,observation_key,exchange,symbol,
+                signal_at,horizon,as_of,computed_at,status FROM research_observed_cash_label
+                WHERE sample_key=?'''
+            order=' ORDER BY as_of DESC,computed_at DESC,id DESC LIMIT 1'
+            old=connection.execute(query+order,(record['sample_key'],)).fetchone()
+            saved=_decode(old[0],old[1],old[2:]) if old else None
+            if saved and saved.get('evidence_key',saved['observation_key'])!=evidence_key and saved['as_of']>record['as_of']:
+                old=connection.execute(query+' AND as_of<=?'+order,
+                    (record['sample_key'],record['as_of'])).fetchone()
+                saved=_decode(old[0],old[1],old[2:]) if old else None
+            if saved and saved.get('evidence_key',saved['observation_key'])==evidence_key:
+                if any(saved[field]!=record[field] for field in ('feature_sha256','feature_input_sha256',
+                        'feature_created_at','feature_version','source_cutoff','target_contract')):
+                    raise ValueError('Immutable observed label provenance changed')
+                return False,saved
+            previous=saved['observation_key'] if saved else None
+            revision=connection.execute('SELECT COUNT(*) FROM research_observed_cash_label WHERE sample_key=?',
+                                        (record['sample_key'],)).fetchone()[0]+1
+            record=dict(record,evidence_key=evidence_key,previous_observation_key=previous,revision=revision,
+                observation_key=_sha(dict(evidence_key=evidence_key,previous_observation_key=previous,
+                                         revision_as_of=record['as_of'],revision=revision)))
+            raw=_raw(record)
+            if len(raw)>1_000_000:raise ValueError('Observed label record limit exceeded')
+            fields=('sample_key','observation_key','exchange','symbol','signal_at','horizon','as_of','computed_at','status')
+            connection.execute('''INSERT INTO research_observed_cash_label
+                (sample_key,observation_key,exchange,symbol,signal_at,horizon,as_of,computed_at,status,record_json,record_sha256)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)''',(*[record[key] for key in fields],raw,hashlib.sha256(raw.encode()).hexdigest()))
+        return True,record
+
+    def withdraw(self,*,exchange,symbol,signal_at,horizon,reason,as_of,execute=False):
+        """Invalidate saved labels when current source evidence cannot be rebuilt.
+
+        Retained inputs remain in the historical rows. This writes no new sample
+        and does not invent a calendar, a maturity date, a return, or a loss.
+        """
+        computed=datetime.now(timezone.utc)
+        if (type(execute) is not bool or type(horizon) is not int or horizon not in {3,5}
+                or not _utc(signal_at)<=_utc(as_of)<=_utc(computed)
+                or not isinstance(reason,str) or re.fullmatch(r'[a-z0-9_]{1,100}',reason) is None):
+            raise ValueError('Invalid observed withdrawal identity, reason or cutoff')
+        result=dict(status='blocked_data',changed=0)
+        if not self.path.is_file():return result
+        with self._connect('ro') as connection:
+            rows=connection.execute('''SELECT record_json,record_sha256,sample_key,observation_key,exchange,symbol,
+                signal_at,horizon,as_of,computed_at,status FROM research_observed_cash_label
+                WHERE exchange=? AND symbol=? AND signal_at=? AND horizon=? AND as_of<=?
+                ORDER BY as_of DESC,computed_at DESC,id DESC LIMIT 1001''',
+                (exchange,symbol,_utc(signal_at),horizon,_utc(as_of))).fetchall()
+        if len(rows)>1000:raise ValueError('Observed withdrawal inspection budget exceeded')
+        seen=set()
+        for raw,digest,*metadata in rows:
+            if metadata[0] in seen:continue
+            saved=_decode(raw,digest,metadata);seen.add(saved['sample_key'])
+            if saved['computed_at']>_utc(computed):raise ValueError('Observed withdrawal clock moved backwards')
+            record=dict(saved,as_of=_utc(as_of),computed_at=_utc(computed),status='blocked_data',
+                missing_reason=reason,label=None,label_win=None,holding_calendar=None,
+                source_input_status='unavailable_at_current_cutoff')
+            evidence_key=_sha(dict(sample_key=saved['sample_key'],unavailable_source_reason=reason))
+            if execute:
+                changed,_=self._save_revision(record,evidence_key=evidence_key)
+                result['changed']+=changed
+        return result
 
     def snapshot(self,*,as_of,horizon,max_records=1000,max_bytes=20_000_000,signal_since=None,symbols=None):
         if (type(horizon) is not int or horizon not in {3,5} or type(max_records) is not int or not 1<=max_records<=10000

@@ -10,6 +10,7 @@ from market.services.research_shadow_models import sha
 from market.services.research_short_labels import build_short_return_label
 from market.services.research_target_contracts import validate_cash_target
 from market.services.research_total_return import TAIPEI
+from market.services.research_shadow_outcomes import revision_order
 
 
 def build_initial_cash_dataset(features,labels,*,horizon,as_of=None,target_contract=None,
@@ -39,10 +40,10 @@ def build_initial_cash_dataset(features,labels,*,horizon,as_of=None,target_contr
         if (record['status'] not in {'ready_research_label','pending_maturity','blocked_data'}
                 or not record['signal_at']<=record['as_of']<=record['computed_at']<=_utc(cutoff)):
             raise ValueError('Observed label time chain or state mismatch')
-        old=latest.get(record['sample_key']);rank=(record['as_of'],record['computed_at'])
-        if old is not None and rank==(old['record']['as_of'],old['record']['computed_at']) and envelope['record_sha256']!=old['record_sha256']:
+        old=latest.get(record['sample_key']);rank=revision_order(record)
+        if old is not None and rank==revision_order(old['record']) and envelope['record_sha256']!=old['record_sha256']:
             raise ValueError('Ambiguous observed label revisions')
-        if old is None or rank>(old['record']['as_of'],old['record']['computed_at']):latest[record['sample_key']]=envelope
+        if old is None or rank>revision_order(old['record']):latest[record['sample_key']]=envelope
     for envelope in latest.values():
         contract=envelope['record']['target_contract'];validate_cash_target(contract);contracts[sha(contract)]=contract
     if target_contract is None:

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from io import StringIO
 import json
+import hashlib
 
 import pytest
 from django.core.management import call_command
@@ -68,6 +69,108 @@ def test_constraint_withdrawal_retains_history_and_withdraws_ready_label(system)
     assert len(history)==2
     assert history[0]['record']['status']=='blocked_data' and history[0]['record']['label_win'] is None
     assert history[1]['record']['status']=='ready_research_label'
+
+
+def test_calendar_withdrawal_removes_saved_samples_and_recovery_is_append_only(system):
+    from market.services.research_initial_dataset import build_initial_cash_dataset
+    stores,args,clock=system
+    evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    first=stores[6].snapshot(as_of=clock.current,horizon=3)[0]
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==1
+    clock.current+=timedelta(hours=1)
+    def revise(closed):
+        stores[1].append_calendar(dict(exchange='TWSE',year=2026,closed_dates=closed,
+            source_url='https://www.twse.com.tw/isolated-calendar',fetched_at=_utc(clock.current)),observed_at=clock.current)
+    revise([SIGNAL.date().isoformat()])
+    dry=evaluate_results(*stores,**args,clock=lambda:clock.current)
+    assert dry['labels_inserted']==0 and stores[6].snapshot(as_of=clock.current,horizon=3)==[first]
+    changed=evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    assert changed['labels_inserted']==2
+    latest=stores[6].snapshot(as_of=clock.current,horizon=3)[0]['record']
+    assert latest['status']=='blocked_data' and latest['missing_reason']=='signal_not_scheduled'
+    assert latest['label'] is None and latest['label_win'] is None
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==0
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['labels_inserted']==0
+    clock.current+=timedelta(hours=1);revise([])
+    restored=evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    history=stores[6].snapshot(as_of=clock.current,horizon=3)
+    assert restored['labels_inserted']==2 and history[0]['record']['status']=='ready_research_label'
+    assert history[-1]==first and len(history)==3
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==1
+
+
+def test_unreadable_settlement_source_withdraws_then_restores_same_evidence(system,monkeypatch):
+    from market.services.research_initial_dataset import build_initial_cash_dataset
+    from market.services import research_result_evaluation as module
+    stores,args,clock=system
+    evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    original=module.build_realized_inputs
+    def unreadable(*args,**kwargs):raise OSError('isolated unavailable source')
+    clock.current+=timedelta(hours=1)
+    monkeypatch.setattr(module,'build_realized_inputs',unreadable)
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['labels_inserted']==2
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==0
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['labels_inserted']==0
+    clock.current+=timedelta(hours=1);monkeypatch.setattr(module,'build_realized_inputs',original)
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['labels_inserted']==2
+    history=stores[6].snapshot(as_of=clock.current,horizon=3)
+    assert len(history)==3 and history[0]['record']['status']=='ready_research_label'
+    assert history[0]['record']['evidence_key']==history[-1]['record']['evidence_key']
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==1
+
+
+def test_equal_cutoff_and_clock_use_append_order_for_withdrawal_and_restoration(system,monkeypatch):
+    from market.services.research_initial_dataset import build_initial_cash_dataset
+    from market.services import research_result_evaluation as module
+    stores,args,clock=system
+    original=module.build_realized_inputs
+    evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    def unavailable(*args,**kwargs):raise OSError('isolated temporary outage')
+    monkeypatch.setattr(module,'build_realized_inputs',unavailable)
+    evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==0
+    monkeypatch.setattr(module,'build_realized_inputs',original)
+    evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)
+    history=stores[6].snapshot(as_of=clock.current,horizon=3)
+    assert len({(item['record']['as_of'],item['record']['computed_at']) for item in history})==1
+    assert [item['record']['revision'] for item in history]==[3,2,1]
+    assert build_initial_cash_dataset(stores[4],stores[6],horizon=3,as_of=clock.current)['counts']['unique_samples']==1
+
+
+def test_calendar_failure_withdraws_existing_prediction_result_without_a_false_return(system):
+    from market.services.research_target_contracts import cash_target_contract
+    stores,args,clock=system
+    # A synthetic retained prediction exercises settlement, not model approval.
+    predicted=_utc(SIGNAL+timedelta(seconds=10))
+    record=dict(exchange='TWSE',symbol='2330',model_id='isolated',model_version='v1',horizon=3,
+        signal_at=_utc(SIGNAL),prediction_at=predicted,mode='prospective_shadow',
+        validation_status='research_only',servable=False,target_contract=cash_target_contract(args['profile']))
+    raw=json.dumps(record,sort_keys=True,separators=(',',':'));checksum=hashlib.sha256(raw.encode()).hexdigest()
+    stores[5].initialize()
+    with stores[5]._connect('rw') as connection:
+        connection.execute('''INSERT INTO research_shadow_prediction
+            (exchange,symbol,model_id,model_version,horizon,signal_at,record_json,record_sha256,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?)''',('TWSE','2330','isolated','v1',3,_utc(SIGNAL),raw,checksum,predicted))
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['outcomes_inserted']==1
+    first=stores[7].history(as_of=clock.current)[0]
+    assert first['record']['status']=='settled_research'
+    clock.current+=timedelta(hours=1)
+    # Renaming the test-only calendar simulates a missing source archive.
+    parked=stores[1].path.with_suffix('.unavailable')
+    stores[1].path.rename(parked)
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['outcomes_inserted']==1
+    latest=stores[7].history(as_of=clock.current)[0]['record']
+    assert latest['status']=='blocked_data' and latest['label']['missing_reason']=='missing_calendar_archive'
+    assert latest['label']['net_total_return'] is None and latest['label_win'] is None
+    assert latest['eligible_for_target_matched_research_evaluation'] is False
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['outcomes_inserted']==0
+    clock.current+=timedelta(hours=1);parked.rename(stores[1].path)
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['outcomes_inserted']==1
+    history=stores[7].history(as_of=clock.current)
+    assert len(history)==3 and history[-1]==first
+    assert history[0]['record']['status']=='settled_research'
+    assert history[0]['record']['eligible_for_target_matched_research_evaluation'] is True
+    assert evaluate_results(*stores,**args,execute=True,clock=lambda:clock.current)['outcomes_inserted']==0
 
 
 def test_missing_cost_configuration_never_assumes_a_fee_profile(system):

@@ -33,6 +33,11 @@ class IntradayMinuteReceipt:
         self.validate_source_scope();_utc(as_of)
         if self.received_at>as_of:return None
         payload=json.loads(self.body.decode('utf-8'),parse_float=Decimal)
+        # Some historical responses omit these fields. An explicit identity
+        # must still agree with the reviewed ordinary-stock receipt scope.
+        if isinstance(payload,dict) and any(payload.get(key,expected)!=expected
+            for key,expected in (('exchange','TWSE'),('market','TSE'),('type','EQUITY'))):
+            raise ValueError('Original minute receipt belongs to another market or asset')
         bars=parse_minute_payload(payload,'2330')
         if len(bars)>266 or any(b.started_at.astimezone(TAIPEI).date()!=day for b in bars):
             raise ValueError('Receipt must cover one ordinary-stock session')
@@ -54,7 +59,8 @@ def build_intraday_absolute_cash_label(*,signal_at,actual_signal_at,sessions,hor
     """Entry session counts as day1; horizon3/5 exits day3/5 closing auction.
 
     Earliest supplied traded minute starts strictly after actual signal plus1s.
-    A full-session receipt and both endpoint minute volumes are required.
+    Every post-entry session minute and both endpoint volumes are required;
+    the 13:25-13:29 closing-auction gap is not a missing minute interval.
     The result is a conditional execution scenario, not an eligibility certificate.
     """
     for stamp in (signal_at,actual_signal_at,label_as_of):_utc(stamp)
@@ -114,6 +120,17 @@ def build_intraday_absolute_cash_label(*,signal_at,actual_signal_at,sessions,hor
         if bar.tradable is not True or bar.limit_down is None:return blocked('holding_tradability_or_limits_unknown_or_false')
         if bar.volume_shares is None or bar.volume_shares<=0:return blocked('holding_liquidity_unknown_or_zero')
     remaining=[b for b in entry_minutes if b.started_at>=entry.started_at]
+    # Missing bars are not evidence of no trading. A terminal 13:30 candle
+    # alone cannot establish the low throughout the post-entry risk window.
+    # Keep the original first-observed-minute entry policy; require complete
+    # evidence only after that chosen entry, excluding the closing-auction gap.
+    expected_minutes=[];cursor=entry.started_at
+    regular_end=datetime.combine(day,time(13,25),TAIPEI)
+    while cursor<regular_end:
+        expected_minutes.append(cursor);cursor+=timedelta(minutes=1)
+    expected_minutes.append(datetime.combine(day,time(13,30),TAIPEI))
+    if [b.started_at for b in remaining]!=expected_minutes:
+        return blocked('post_entry_minute_coverage_incomplete')
     if (entry_minutes[-1].close!=path[0].close or terminal.close!=path[-1].close
         or any(not path[0].low<=b.low<=b.high<=path[0].high for b in entry_minutes)
         or sum(b.volume_lots*1000 for b in entry_minutes)>path[0].volume_shares

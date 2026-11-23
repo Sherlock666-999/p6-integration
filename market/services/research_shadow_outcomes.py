@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
 import json
+import re
 
 from market.services.research_price_store import ResearchPriceStore, _utc
 from market.services.research_short_labels import build_short_return_label, LABEL_VERSION
@@ -43,12 +44,25 @@ def _sha(value):
     return hashlib.sha256(_raw(value).encode()).hexdigest()
 
 
+def revision_order(record):
+    """Knowledge cutoff wins over computation order; append sequence breaks ties.
+
+    Existing records have no sequence metadata and retain the legacy rank zero.
+    Their bytes and checksums are not migrated or rewritten.
+    """
+    revision=record.get('revision',0)
+    if type(revision) is not int or revision<0:
+        raise ValueError('Invalid research result revision')
+    return record['as_of'],record['computed_at'],revision
+
+
 def _decode(raw,digest):
     if len(raw)>1_000_000 or hashlib.sha256(raw.encode()).hexdigest()!=digest:
         raise ValueError('Shadow outcome integrity check failed')
     record=json.loads(raw)
     if record.get('schema')!='prospective-outcome-v1' or record.get('servable') is not False:
         raise ValueError('Shadow outcome metadata is inconsistent')
+    revision_order(record)
     return record
 
 
@@ -155,20 +169,72 @@ class ResearchShadowOutcomeStore(ResearchPriceStore):
             raise ValueError('Settlement record exceeds archive limit')
         if not execute:
             return dict(mode='dry_run',changed=False,record=record)
+        changed,record=self._save_revision(record,evidence_key=key)
+        return dict(mode='saved_research_outcome',changed=changed,record=record)
+
+    def _save_revision(self,record,*,evidence_key):
         self.initialize()
         with self._connect('rw') as connection:
             connection.execute('BEGIN IMMEDIATE')
-            previous=connection.execute('SELECT record_json,record_sha256 FROM research_shadow_outcome WHERE settlement_key=?',(key,)).fetchone()
-            if previous:
-                saved=_decode(*previous)
-                if saved['prediction_sha256']!=prediction_sha256 or saved['input_sha256']!=source_sha:
+            query='''SELECT record_json,record_sha256 FROM research_shadow_outcome
+                WHERE prediction_sha256=?'''
+            order=' ORDER BY as_of DESC,computed_at DESC,id DESC LIMIT 1'
+            previous=connection.execute(query+order,(record['prediction_sha256'],)).fetchone()
+            saved=_decode(*previous) if previous else None
+            # Two workers may finish in the reverse order of their start times.
+            # Equal evidence is still one observation, even across that race.
+            if saved and saved.get('evidence_key',saved['settlement_key'])!=evidence_key and saved['as_of']>record['as_of']:
+                previous=connection.execute(query+' AND as_of<=?'+order,
+                    (record['prediction_sha256'],record['as_of'])).fetchone()
+                saved=_decode(*previous) if previous else None
+            if saved and saved.get('evidence_key',saved['settlement_key'])==evidence_key:
+                if saved['prediction_sha256']!=record['prediction_sha256'] or saved['input_sha256']!=record['input_sha256']:
                     raise ValueError('Conflicting settlement identity')
-                return dict(mode='saved_research_outcome',changed=False,record=saved)
+                return False,saved
+            predecessor=saved['settlement_key'] if saved else None
+            revision=connection.execute('SELECT COUNT(*) FROM research_shadow_outcome WHERE prediction_sha256=?',
+                                        (record['prediction_sha256'],)).fetchone()[0]+1
+            record=dict(record,evidence_key=evidence_key,previous_settlement_key=predecessor,revision=revision,
+                settlement_key=_sha(dict(evidence_key=evidence_key,previous_settlement_key=predecessor,
+                                        revision_as_of=record['as_of'],revision=revision)))
+            raw=_raw(record)
+            if len(raw)>1_000_000:raise ValueError('Settlement record exceeds archive limit')
             connection.execute('''INSERT INTO research_shadow_outcome
                 (prediction_sha256,settlement_key,status,computed_at,as_of,record_json,record_sha256)
-                VALUES (?,?,?,?,?,?,?)''',(prediction_sha256,key,status,record['computed_at'],record['as_of'],raw,
-                                        hashlib.sha256(raw.encode()).hexdigest()))
-        return dict(mode='saved_research_outcome',changed=True,record=record)
+                VALUES (?,?,?,?,?,?,?)''',(record['prediction_sha256'],record['settlement_key'],record['status'],
+                    record['computed_at'],record['as_of'],raw,hashlib.sha256(raw.encode()).hexdigest()))
+        return True,record
+
+    def withdraw(self,*,prediction_sha256,reason,as_of,execute=False):
+        """Append an explicit unavailable-evidence revision for an existing result."""
+        computed=datetime.now(timezone.utc)
+        if (type(execute) is not bool or _utc(as_of)>_utc(computed)
+                or not isinstance(prediction_sha256,str) or re.fullmatch('[a-f0-9]{64}',prediction_sha256) is None
+                or not isinstance(reason,str) or re.fullmatch(r'[a-z0-9_]{1,100}',reason) is None):
+            raise ValueError('Invalid outcome withdrawal reason or cutoff')
+        result=dict(status='blocked_data',changed=False)
+        if not self.path.is_file():return result
+        with self._connect('ro') as connection:
+            previous=connection.execute('''SELECT record_json,record_sha256 FROM research_shadow_outcome
+                WHERE prediction_sha256=? AND as_of<=? ORDER BY as_of DESC,computed_at DESC,id DESC LIMIT 1''',
+                (prediction_sha256,_utc(as_of))).fetchone()
+        if previous is None:return result
+        saved=_decode(*previous)
+        if saved['prediction_at']>_utc(as_of) or saved['computed_at']>_utc(computed):
+            raise ValueError('Outcome withdrawal time chain is invalid')
+        label={key:saved['label'][key] for key in ('label_version','exchange','symbol','horizon_sessions','signal_at')
+               if key in saved['label']}
+        label.update(status='blocked_data',missing_reason=reason,net_total_return=None,
+            net_excess_vs_frictionless_total_return_index=None,max_adverse_wealth_bound=None,
+            available_at=None,label_end_at=None,research_only=True,servable=False)
+        record=dict(saved,as_of=_utc(as_of),computed_at=_utc(computed),status='blocked_data',label=label,
+            label_win=None,eligible_for_target_matched_research_evaluation=False,
+            eligible_for_model_calibration=False,source_input_status='unavailable_at_current_cutoff')
+        evidence_key=_sha(dict(prediction_sha256=prediction_sha256,unavailable_source_reason=reason))
+        if execute:
+            result['changed'],record=self._save_revision(record,evidence_key=evidence_key)
+        result['record']=record
+        return result
 
     def history(self,*,as_of=None,limit=100):
         if type(limit) is not int or not 1<=limit<=1000:

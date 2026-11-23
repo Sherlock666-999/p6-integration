@@ -137,6 +137,56 @@ def test_horizon_and_signal_identity_are_not_daily_or_backdated():
         with pytest.raises(ValueError):build_intraday_absolute_cash_label(**dict(data,**changes))
 
 
+@pytest.mark.parametrize('receipt_name',['entry_receipt','exit_receipt'])
+@pytest.mark.parametrize('field,value',[('exchange','TPEX'),('market','OTC'),('type','INDEX')])
+def test_original_receipt_rejects_conflicting_market_or_asset_identity(receipt_name,field,value):
+    data=inputs();original=data[receipt_name];payload=json.loads(original.body)
+    payload[field]=value
+    data[receipt_name]=replace(original,body=json.dumps(payload,separators=(',',':')).encode())
+    with pytest.raises(ValueError,match='another market or asset'):
+        build_intraday_absolute_cash_label(**data)
+
+
+def test_original_receipt_accepts_consistent_explicit_identity():
+    data=inputs()
+    for name in ('entry_receipt','exit_receipt'):
+        original=data[name];payload=json.loads(original.body)
+        payload.update(exchange='TWSE',market='TSE',type='EQUITY')
+        data[name]=replace(original,body=json.dumps(payload,separators=(',',':')).encode())
+    assert build_intraday_absolute_cash_label(**data)['status']=='ready_research_label'
+
+
+@pytest.mark.parametrize('missing_clock',['10:32','11:00','13:24'])
+def test_missing_post_entry_minute_cannot_become_a_ready_cash_label(missing_clock):
+    data=inputs()
+    # The daily low is already 40. Retaining this post-entry low proves a
+    # roughly 60% drawdown; omitting it must not turn that into a 1% bound.
+    full=mutate_receipt(data['entry_receipt'],lambda rows:[r.update(low=40)
+        for r in rows if 'T11:00:' in r['date']])
+    verified=build_intraday_absolute_cash_label(**dict(data,entry_receipt=full))
+    assert verified['status']=='ready_research_label'
+    assert D(verified['max_adverse_wealth_bound'])<D('-.6')
+    sparse=mutate_receipt(full,lambda rows:rows.__setitem__(slice(None),
+        [r for r in rows if 'T'+missing_clock+':' not in r['date']]))
+    blocked=build_intraday_absolute_cash_label(**dict(data,entry_receipt=sparse))
+    assert blocked['status']=='blocked_data'
+    assert blocked['missing_reason']=='post_entry_minute_coverage_incomplete'
+    assert blocked['net_total_return'] is None and blocked['label_win'] is None
+    assert blocked.get('max_adverse_wealth_bound') is None
+
+
+def test_post_entry_coverage_preserves_conditional_entry_and_auction_gap():
+    data=inputs()
+    # The target explicitly uses the first supplied traded minute within its
+    # two-minute window. Earlier missing slots do not alter that contract.
+    entry=mutate_receipt(data['entry_receipt'],lambda rows:rows.__setitem__(slice(None),
+        [r for r in rows if 'T10:31:' not in r['date']]))
+    result=build_intraday_absolute_cash_label(**dict(data,entry_receipt=entry))
+    assert result['status']=='ready_research_label'
+    assert result['label_start_at']=='2026-11-13T02:32:00.000000+00:00'
+    assert len(json.loads(entry.body)['data'])==265  # 13:25–13:29 are not missing evidence.
+
+
 def test_slippage_unknown_volume_and_cash_coverage_proof_are_explicit():
     data=inputs()
     missing=mutate_receipt(data['entry_receipt'],lambda rows:rows[0].update(volume=None))
