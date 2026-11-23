@@ -1,0 +1,90 @@
+"""Real Windows task API previews; tests never register or run a task."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+POWERSHELL = shutil.which('powershell.exe')
+pytestmark = pytest.mark.skipif(not POWERSHELL, reason='Windows PowerShell required')
+
+
+def invoke(root, *arguments):
+    return subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+        '-File', str(root / 'ops/v3-daily-prediction.ps1'), *arguments, '-PythonPath', sys.executable],
+        cwd=root, capture_output=True, timeout=30)
+
+
+@pytest.mark.parametrize('exchange', ['TWSE', 'TPEX'])
+def test_plan_has_twenty_hour_scope_and_no_model_publication(exchange):
+    result = invoke(ROOT, '-Action', 'plan', '-Exchange', exchange)
+    assert result.returncode == 0, result.stderr
+    plan = json.loads(result.stdout.decode('utf-8'))
+    assert plan['schedule'] == 'Daily 20:00 Taipei' and plan['deadline'] == '20:05'
+    assert plan['enabled'] is False
+    assert plan['configuration']['exchange'] == exchange
+    assert plan['configuration']['models'] == []
+    assert plan['configuration']['mysql_writes'] == 0
+    assert plan['configuration']['production_predictions_enabled'] is False
+    assert len(set(plan['configuration']['archives'].values())) == 8
+
+
+@pytest.mark.parametrize('exchange,symbol',[('TWSE','2330'),('TPEX','6488')])
+def test_fugle_profile_has_explicit_source_scope_and_separate_output_archives(exchange,symbol):
+    result=invoke(ROOT,'-Action','plan','-Exchange',exchange,'-PriceProfile','fugle')
+    assert result.returncode==0,result.stderr
+    plan=json.loads(result.stdout.decode('utf-8'))
+    config=plan['configuration']
+    assert plan['task'].endswith('-Fugle') and config['price_source']=='FugleHistoricalProvider'
+    assert config['symbols']==[symbol] and config['models']==[]
+    assert config['archives']['features'].endswith('v3-fugle-daily-feature-observations.sqlite3')
+    assert config['archives']['jobs'].endswith('v3-fugle-daily-prediction-jobs.sqlite3')
+    assert len(set(config['archives'].values()))==8
+
+
+def test_registration_whatif_has_no_filesystem_side_effect(tmp_path):
+    project = tmp_path / 'isolated-project'
+    (project / 'ops').mkdir(parents=True); (project / 'work').mkdir()
+    shutil.copy2(ROOT / 'ops/v3-daily-prediction.ps1', project / 'ops/v3-daily-prediction.ps1')
+    result = invoke(project, '-Action', 'register', '-WhatIf')
+    assert result.returncode == 0, result.stderr
+    assert list((project / 'work').iterdir()) == []
+
+
+def test_unowned_run_config_cannot_execute(tmp_path):
+    config = tmp_path / 'other.json'; config.write_text('{}')
+    result = invoke(ROOT, '-Action', 'run', '-ConfigPath', str(config))
+    assert result.returncode != 0
+    assert b'owned registered configuration' in result.stderr
+
+
+def test_run_passes_eight_separate_path_arguments_to_real_python(tmp_path):
+    project = tmp_path / 'isolated project with spaces'
+    (project / 'ops').mkdir(parents=True); (project / 'work').mkdir()
+    shutil.copy2(ROOT / 'ops/v3-daily-prediction.ps1', project / 'ops/v3-daily-prediction.ps1')
+    preview = invoke(project, '-Action', 'plan')
+    assert preview.returncode == 0, preview.stderr
+    config = json.loads(preview.stdout.decode('utf-8'))['configuration']
+    path = project / 'work/v3-daily-prediction-twse.json'
+    path.write_text(json.dumps(config), encoding='utf-8')
+    # Real Python/argparse, isolated miniature entry: no Django, network or DB.
+    (project / 'manage.py').write_text('''# 主程式
+import argparse, json
+from pathlib import Path
+p=argparse.ArgumentParser()
+p.add_argument('command', choices=['run_daily_research_prediction'])
+p.add_argument('--exchange', choices=['TWSE','TPEX'])
+p.add_argument('--execute', action='store_true')
+for name in ('prices','calendars','companies','features','registry','governance','predictions','jobs'):
+    p.add_argument('--'+name, required=True)
+a=p.parse_args()
+assert len({getattr(a,n) for n in ('prices','calendars','companies','features','registry','governance','predictions','jobs')})==8
+assert a.execute and a.exchange=='TWSE'
+print(json.dumps({'status':'isolated_argument_check','archives':8}))
+''', encoding='utf-8')
+    result = invoke(project, '-Action', 'run', '-ConfigPath', str(path))
+    assert result.returncode == 0, result.stderr
+    assert b'isolated_argument_check' in result.stdout

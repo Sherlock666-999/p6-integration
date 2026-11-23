@@ -1,0 +1,196 @@
+{
+  "case_id": "NCL01",
+  "generated_at": "2026-10-14T01:31:05.834077+08:00",
+  "timezone": "Asia/Taipei",
+  "rule": {
+    "eligible_cache": "status ok, no error, is_close true, not delayed/trial, positive last trade, provider_date equals trade_date, provider weekday",
+    "hold_until": "next Monday-Friday 09:00 Taipei after provider date",
+    "preserve": [
+      "price",
+      "provider_date",
+      "trade_date",
+      "fetched_at"
+    ],
+    "at_checkpoint": "mark cached close stale and resume recheck",
+    "failed_delayed_or_unknown": "release hold and follow TTL/shared retry behavior",
+    "limitation": "No exchange holiday calendar; 09:00 is a project recheck time, not proof that the exchange is open."
+  },
+  "targeted_checks": [
+    {
+      "name": "close-window unit tests",
+      "command": "python -m pytest -q --tb=short tests/test_market_close_window.py",
+      "result": "18 passed, 7 warnings, 0.08s"
+    },
+    {
+      "name": "isolated MySQL regression tests",
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File work/run_ncl01_mysql.ps1",
+      "result": "7 passed, 10 warnings, 1.91s"
+    },
+    {
+      "name": "frontend regression and syntax",
+      "command": "node --check market/static/market/js/app.js; node --check tests/frontend_regressions.cjs; node tests/frontend_regressions.cjs",
+      "result": "exit 0; frontend regression checks passed"
+    }
+  ],
+  "runtime": {
+    "python": "3.12.14",
+    "django": "5.2.18",
+    "mysqlclient": "2.3.0",
+    "pytest": "9.1.1",
+    "node": "v24.15.0",
+    "mysql_server": "8.4.11",
+    "mysql_port": 33308,
+    "production_schema_name": "stock_p6_intraday"
+  },
+  "production_database_protection": {
+    "table_count_before": 11,
+    "table_count_after": 11,
+    "all_rows_and_columns_unchanged": true,
+    "tables_before": {
+      "django_content_type": {
+        "rows": 10,
+        "content_sha256": "c0d9914110a0ac3c62ec5fcbbcc4c518cfc5a0ee06bff236cb2adafd37b60dcb",
+        "columns_sha256": "a4653318cae472652be7ec592d556bada44b1468242084a20bcb81b8038fa8c6"
+      },
+      "django_migrations": {
+        "rows": 7,
+        "content_sha256": "781b6f7d4f6ab84ab3f35a0b045caa644e0826281554c79fbf90859c309e8df4",
+        "columns_sha256": "6e007588c8f91419aea88c8467eb83bff41231c1f240a58da1953723e6f04d8b"
+      },
+      "market_dailyprice": {
+        "rows": 1083,
+        "content_sha256": "7e9e99c99a75227a4468d475f3b3ca1fd8970c12969509005f6b7e9a96667a66",
+        "columns_sha256": "ac44d5bfd7e5d6f16c4d0f15b7c9fa04daf0210a1956433050c00efa8d7f4f94"
+      },
+      "market_historicalcandle": {
+        "rows": 1927,
+        "content_sha256": "011e78be4b3033581005034a88ebe049a0c9bc63f40d6ce7e6d881aaa7fc64fc",
+        "columns_sha256": "94517658adfda17fa9717bb8199c74bf0a158eb7082ec8484c1165528a092796"
+      },
+      "market_historicalseriescache": {
+        "rows": 8,
+        "content_sha256": "be06eef643979665f0a9d8a760bc88d3ab9048d036948ebf91b6461247cb7748",
+        "columns_sha256": "42aa61ba0bb54fcbabc775d96c6a1eb808631699be39404e10d43e39c6f9d6bb"
+      },
+      "market_instrument": {
+        "rows": 1085,
+        "content_sha256": "f90335de75882b13c025ee338555f66772cab9b3e0514ecf52c1800cd77793fc",
+        "columns_sha256": "ed88e6300d869d72a14370ca13c482e49dd4b35440b6520c544272edb2848337"
+      },
+      "market_intradayquotecache": {
+        "rows": 17,
+        "content_sha256": "743da0b55cac89acc18d9cf27ae3386cf7b11fc4580fc53f8c5cbb0afccab6cf",
+        "columns_sha256": "d12f93a1a6ff935ddd05e5656735aac2202f9249bdac3db5320cc850fa18b740"
+      },
+      "market_providercontrol": {
+        "rows": 2,
+        "content_sha256": "7a9668caf700c8ca6ae5e402c7064098a63cd9e6e6d71948054eac125113916a",
+        "columns_sha256": "2bd9412466d904b245ea321760465b44e1e74450e470a83535fb719392512303"
+      },
+      "market_providersymboluse": {
+        "rows": 7,
+        "content_sha256": "9d65f5d90037c39479448130b00da704857530a9242c95bf7c757c14820cd09a",
+        "columns_sha256": "88d44036e492011d4d5779e47b1b4863b8faec93cef19d5cf4d37f0a20626173"
+      },
+      "market_quotecache": {
+        "rows": 1085,
+        "content_sha256": "97f7731ea35f2b3a09272d3db88c3ecb691a72a869160bce03cda2ea6b87a250",
+        "columns_sha256": "8a631a7f2a9bb01c5dbed73c76dc37a47ae5ba13b02df94a986e921c366e288c"
+      },
+      "market_refreshstate": {
+        "rows": 26,
+        "content_sha256": "c6b552b8be555edca861bbac9be4c5405ef82e737bfe6f4ebc940c2ccfd313e3",
+        "columns_sha256": "9a2d07022c7e459a8c35531962c5e5365cc06a2168f1c17c7d64a47fa648a590"
+      }
+    },
+    "tables_after": {
+      "django_content_type": {
+        "rows": 10,
+        "content_sha256": "c0d9914110a0ac3c62ec5fcbbcc4c518cfc5a0ee06bff236cb2adafd37b60dcb",
+        "columns_sha256": "a4653318cae472652be7ec592d556bada44b1468242084a20bcb81b8038fa8c6"
+      },
+      "django_migrations": {
+        "rows": 7,
+        "content_sha256": "781b6f7d4f6ab84ab3f35a0b045caa644e0826281554c79fbf90859c309e8df4",
+        "columns_sha256": "6e007588c8f91419aea88c8467eb83bff41231c1f240a58da1953723e6f04d8b"
+      },
+      "market_dailyprice": {
+        "rows": 1083,
+        "content_sha256": "7e9e99c99a75227a4468d475f3b3ca1fd8970c12969509005f6b7e9a96667a66",
+        "columns_sha256": "ac44d5bfd7e5d6f16c4d0f15b7c9fa04daf0210a1956433050c00efa8d7f4f94"
+      },
+      "market_historicalcandle": {
+        "rows": 1927,
+        "content_sha256": "011e78be4b3033581005034a88ebe049a0c9bc63f40d6ce7e6d881aaa7fc64fc",
+        "columns_sha256": "94517658adfda17fa9717bb8199c74bf0a158eb7082ec8484c1165528a092796"
+      },
+      "market_historicalseriescache": {
+        "rows": 8,
+        "content_sha256": "be06eef643979665f0a9d8a760bc88d3ab9048d036948ebf91b6461247cb7748",
+        "columns_sha256": "42aa61ba0bb54fcbabc775d96c6a1eb808631699be39404e10d43e39c6f9d6bb"
+      },
+      "market_instrument": {
+        "rows": 1085,
+        "content_sha256": "f90335de75882b13c025ee338555f66772cab9b3e0514ecf52c1800cd77793fc",
+        "columns_sha256": "ed88e6300d869d72a14370ca13c482e49dd4b35440b6520c544272edb2848337"
+      },
+      "market_intradayquotecache": {
+        "rows": 17,
+        "content_sha256": "743da0b55cac89acc18d9cf27ae3386cf7b11fc4580fc53f8c5cbb0afccab6cf",
+        "columns_sha256": "d12f93a1a6ff935ddd05e5656735aac2202f9249bdac3db5320cc850fa18b740"
+      },
+      "market_providercontrol": {
+        "rows": 2,
+        "content_sha256": "7a9668caf700c8ca6ae5e402c7064098a63cd9e6e6d71948054eac125113916a",
+        "columns_sha256": "2bd9412466d904b245ea321760465b44e1e74450e470a83535fb719392512303"
+      },
+      "market_providersymboluse": {
+        "rows": 7,
+        "content_sha256": "9d65f5d90037c39479448130b00da704857530a9242c95bf7c757c14820cd09a",
+        "columns_sha256": "88d44036e492011d4d5779e47b1b4863b8faec93cef19d5cf4d37f0a20626173"
+      },
+      "market_quotecache": {
+        "rows": 1085,
+        "content_sha256": "97f7731ea35f2b3a09272d3db88c3ecb691a72a869160bce03cda2ea6b87a250",
+        "columns_sha256": "8a631a7f2a9bb01c5dbed73c76dc37a47ae5ba13b02df94a986e921c366e288c"
+      },
+      "market_refreshstate": {
+        "rows": 26,
+        "content_sha256": "c6b552b8be555edca861bbac9be4c5405ef82e737bfe6f4ebc940c2ccfd313e3",
+        "columns_sha256": "9a2d07022c7e459a8c35531962c5e5365cc06a2168f1c17c7d64a47fa648a590"
+      }
+    },
+    "temporary_test_schema": "test_p6_ncl01_20261014a",
+    "temporary_test_schema_removed": true,
+    "temporary_test_account": "p6ncl_20261014_a",
+    "temporary_test_account_removed": true
+  },
+  "setup_note": "The first attempt using the production application account stopped before test execution with MySQL error 1044 because it lacked CREATE DATABASE permission. No production schema was changed. The successful retry used a unique temporary test account and disposable test_ schema; both were removed and verified absent.",
+  "source_sha256": {
+    "market/services/intraday.py": "4c752c759f365f17e3a72632a75951e4f9b6f6c22029d7349e8480eda4838550",
+    "market/static/market/js/app.js": "3fd763d3ce7a2fd06d0f395a09e209a056f05514ff10ee976dac501097c8fa9f",
+    "tests/test_mysql_integration.py": "ac591b7c9a48097d25cf7a80d6d1fadf8f66382e254f59cb281da2af0a967b60",
+    "tests/test_market_close_window.py": "576c48179423c95bf310a86b6f2e73f54e8e15fb7a00bf239cea54d61c43f8b6",
+    "tests/frontend_regressions.cjs": "bec440b041647c25933fbb03895fd76dd9b5319604d7165958e42f4ccb2c1bc7"
+  },
+  "independent_latest_full_suite": {
+    "result": "208 passed, 11 warnings",
+    "backend_cases": "16 passed: 10 existing cases plus 6 NCL01 cases",
+    "frontend_cases": "32 independent JavaScript cases, 4 quote detail reattachment cases, and frontend_regressions.cjs all passed",
+    "production_app_tables_unchanged": 11,
+    "disposable_schema_and_account_removed": true,
+    "reviewer_reported_python_and_json_hashes_unchanged": true,
+    "latest_app_js_sha256": "3fd763d3ce7a2fd06d0f395a09e209a056f05514ff10ee976dac501097c8fa9f"
+  },
+  "real_market_observation": {
+    "overnight_60_second_observation": "not_run",
+    "planned_window": "2026-10-14 09:00 Asia/Taipei",
+    "verified": false,
+    "required_checks": [
+      "real quote polling resumes",
+      "provider_date, trade_date and fetched_at reflect source values",
+      "provider request count does not grow before checkpoint",
+      "front-end apply and stale status follow the live response"
+    ]
+  }
+}

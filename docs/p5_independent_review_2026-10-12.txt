@@ -1,0 +1,56 @@
+台股網站 P5 F01/F02 修正獨立複驗
+日期：2026-10-12（Asia/Taipei）
+
+結論
+P5 F01/F02 修正通過。本機程式與部署準備交付可接受，未發現本輪剩餘阻擋缺陷。
+P5 的真 MySQL / Docker / 雲端部署完整驗收仍待完成；不將整體產品標為全部完成，不授權開始 P6。
+依原計畫「缺帳號或部署授權時完成本機可驗證部分，列出剩餘控制台步驟」判定，不變更計畫書。
+
+審查對象與完整性
+ZIP：台股行情與交易成本網站_P5_F01F02修正交付_2026-10-12.zip
+位置：C:\Users\abcd2\Documents\Codex\2026-10-11\project-plan-md-14-p0-api\outputs
+SHA-256：5d071e9f888524b4e404dc4d7fc768e0b67869540e024faef75cb79e0c8d339e
+77 檔，CRC 通過，無實際 .env、venv、work 或快取。由 ZIP 解壓到全新的 reviewer work 目錄驗證。
+PROJECT_PLAN.md SHA-256：668991EDA3CAB306FC7DD98009118DF8F4C17BBB14CE356F3CBECB5F213EC36F。
+calculator SHA-256：4564082833F8DE70F99C4033AB4F7E9BC4F04C511D9F452EB2AC0B2D407B1CE6。
+計畫、算法、UI JS/CSS/首頁、Provider、Dockerfile、settings、entrypoint 與上一 P5 包保持相同。Chart.js 唯一內容差異為刪掉失效 sourceMappingURL 註記，原始 JS 本體及 MIT 授權保留。
+
+實際驗證環境
+Python 3.12.14、Django 5.2.18、WhiteNoise 6.12.0，使用 P5 隔離 venv 執行解包內容。
+完整 pytest：105 passed、22 skipped、3 warnings in 2.13s。
+22 個資料庫整合案例沒有執行；3 個警告為 Django 6 CheckConstraint.check 棄用，沒有把 skip 當作通過。
+
+F01 通過：collectstatic 與正式模式資產
+以與 Dockerfile 相同 storage 執行 collectstatic 成功。
+再以新 Python 行程、正常 config.settings、DEBUG=False、虛構帳密與僅供設定檢查的 dummy CA 驗證：
+首頁 200；manifest app.css 200 / 11794 bytes；app.js 200 / 47882 bytes；Chart.js 200 / 208480 bytes。
+未知 Host 400；HTTP 轉 HTTPS 301；check --deploy 只有 security.W021（未啟用 HSTS preload）警告。
+這些是本機 Django/WhiteNoise 設定驗證，沒有執行真 TLS handshake、資料庫登入或 Docker image build。
+證據：p5-fix-production-result.json、p5-fix-production-review.py。
+
+F02 通過：一次性官方資料初始化
+README 與部署文件已明列管理者工作站連同一相容 Aiven/MySQL 的環境設定、CA、migrate、sync_market_data、runserver、搜尋與來源日期確認步驟；可在 Render Free 沒有 SSH 的情況下先完成初始化。失敗、冷卻、busy 的訊息與重試方法均有說明，不將同步塞入 Gunicorn worker 啟動，不載入 demo、不刪表。
+獨立重現使用正常 API/middleware、SQLite 記憶體資料庫與真正 OpenDataProvider parser；僅將 HTTP 上游替換為固定 CSV 回應：
+1. 空 DB 搜尋 count=0、quote=404；尚未呼叫 HTTP 上游。
+2. 首次 timeout 有界重試 3 次後回 UPSTREAM_TIMEOUT，零行情寫入，lease 釋放且共用冷卻 30 分鐘。
+3. 5 分鐘內再執行只回冷卻，不再次呼叫上游；31 分鐘後使用同一同步命令成功。
+4. 同步後測試代碼 0123 可搜尋；quote=200、price=1235.00、trade_date=2026-10-08、source=OpenDataProvider、mode=after_hours。
+5. 次日重複匯入後 Instrument/DailyPrice/QuoteCache 仍為 2/2/1，沒有重複列。
+6. 隨後注入少欄 CSV 回 SOURCE_FORMAT_CHANGED，既有日行情內容與快取價格/日期/擷取時間不變。
+這些價格與代碼是測試 fixture，並非真實股票報價；SQLite 不代替 MySQL 8.4 整合驗收。
+證據：p5-fix-initial-sync-result.json、p5-fix-initial-sync-review.py、p5_fix_review_settings.py。
+
+upsert 調整審查
+為讓需要 conflict target 的 backend 使用 unique_fields，market_data 新增 _bulk_create_upsert；三類資料仍使用原唯一鍵與更新欄位。MySQL/MariaDB 分支不傳 unique_fields，保留原行為；本輪已用 SQLite 真實寫入驗證重複匯入及錯誤保留。
+沒有真 MySQL 執行證據，仍需後續在 MySQL 8.4 重跑 migration、CRUD、共用 lease、冪等與 API 整合，不宣稱已通過。
+
+外部驗收清單
+R07：Django 5.2 + MySQL 8.4 的實際 migration、同步、CRUD、API、lease/併發/冪等及安全隔離測試。
+R08：實際 Docker image build/run、Render/Aiven TLS 與公開 HTTPS URL、正式 Health Check 及手機連線。
+R10：真實備份還原、重啟與重新部署持久性、冷啟動/配額/rollback。
+现有 XAMPP MariaDB 10.4.32 不支援 Django 5.2；本次未對使用者應用 DB migration、寫入或升級。
+計算核心已驗證、本機 UI/修正交付通過與整體產品已完整驗證為不同狀態。
+
+下一步
+接受本次 P5 本機修正交付；P5 外部驗收維持待完成。取得相容環境/帳號及適用授權後，依原計畫補證據並再由 reviewer 檢查。
+未授權 P6，不新增即時行情、自選股或熱門股範圍。按完成通知啟動審查，不恢復定期輪詢。

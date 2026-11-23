@@ -1,0 +1,50 @@
+<section id="v3-status-panel" class="v3-panel" aria-labelledby="v3-title" aria-busy="false">
+  <header class="v3-heading">
+    <div><p class="eyebrow">V3 · 統計模型狀態</p><h2 id="v3-title">投資決策研究</h2><p id="v3-stock">選擇股票以查看最近保存的狀態</p></div>
+    <button id="v3-refresh" class="text-link" type="button" disabled>檢查狀態</button>
+  </header>
+  <p id="v3-feedback" class="status-line" role="status" aria-live="polite" aria-atomic="true">尚未讀取研究狀態。</p>
+  <p class="v3-note">下方與既有規則觀察分開。沒有通過驗證的模型時，暫不提供勝率、價格或買進評級。</p>
+  <div class="v3-grid">
+    <article class="v3-card" aria-labelledby="v3-now-title">
+      <p class="eyebrow">盤中 · 訊號後 3／5 交易日</p><h3 id="v3-now-title">現在買進</h3>
+      <p id="v3-now-status" class="v3-state">等待選股</p>
+      <p id="v3-now-reason">選股後讀取模型狀態，不在查詢時訓練。</p>
+      <dl class="v3-facts"><div><dt>預期淨報酬</dt><dd id="v3-now-return">—</dd></div><div><dt>下檔風險</dt><dd id="v3-now-risk">—</dd></div></dl>
+      <details class="v3-detail"><summary>理由、風險與有效時間</summary><p id="v3-now-detail">尚無有效訊號。形成中的分鐘K不能作為完成K線使用。</p></details>
+    </article>
+    <article class="v3-card" aria-labelledby="v3-limit-title">
+      <p class="eyebrow">下一交易日 · 元／股</p><h3 id="v3-limit-title">隔日掛單</h3>
+      <p id="v3-limit-status" class="v3-state">等待選股</p>
+      <dl class="v3-facts"><div><dt>合理價格／區間</dt><dd id="v3-limit-price">—</dd></div><div><dt>有效期限</dt><dd id="v3-limit-expiry">未建立委託計畫</dd></div></dl>
+      <p id="v3-limit-reason">尚無通過驗證的限價模型。</p>
+      <details class="v3-detail"><summary>成交與失效條件</summary><p id="v3-limit-detail">日線觸及價格不代表委託可成交；未核實成交條件時不提供掛單建議。</p></details>
+    </article>
+    <article class="v3-card" aria-labelledby="v3-periods-title">
+      <p class="eyebrow">各期獨立驗證</p><h3 id="v3-periods-title">短期與長期</h3>
+      <dl id="v3-periods" class="v3-periods" aria-label="各持有期的淨報酬、下檔風險與驗證狀態">
+        <div><dt>3 日</dt><dd>淨報酬 — · 風險 —</dd><dd>待選股</dd></div>
+        <div><dt>5 日</dt><dd>淨報酬 — · 風險 —</dd><dd>待選股</dd></div>
+        <div><dt>6 月</dt><dd>淨報酬 — · 風險 —</dd><dd>待選股</dd></div>
+        <div><dt>12 月</dt><dd>淨報酬 — · 風險 —</dd><dd>待選股</dd></div>
+      </dl>
+      <p class="v3-note">期間不同，不直接比較上漲機率。</p>
+      <details class="v3-detail"><summary>資料截至與缺項</summary><ul id="v3-period-reasons"><li>尚無可用模型；近期待評估不等於中性。</li></ul></details>
+    </article>
+    <article class="v3-card" aria-labelledby="v3-trust-title">
+      <p class="eyebrow">模型與資料 · 不以工程測試代替績效</p><h3 id="v3-trust-title">模型可信度</h3>
+      <p id="v3-trust-status" class="v3-state">待驗證</p><p id="v3-model-summary">尚未取得模型登錄狀態。</p>
+      <dl class="v3-facts"><div><dt>可服務版本</dt><dd id="v3-model-version">無</dd></div><div><dt>封存樣本外／淨勝率區間</dt><dd>尚無核准結果</dd></div><div><dt>成本與校準口徑</dt><dd>尚無核准版本</dd></div></dl>
+      <details class="v3-detail"><summary>研究版本與未通過原因</summary><ul id="v3-model-reasons"><li>等待已保存的審查資料。</li></ul></details>
+      <details class="v3-detail"><summary>研究資料覆蓋與來源限制</summary><p id="v3-coverage-status">尚未讀取研究庫。</p><ul id="v3-coverage"></ul><p class="v3-note">版本列數不等於獨立事件或有效回測樣本；原行情來源見頁面上方。</p></details>
+      <details class="v3-detail" id="v3-observation-detail"><summary>近期研究觀測與歷史重播</summary>
+        <p id="v3-observation-status">選股後讀取已保存的觀測；目前僅提供上市2330研究試行。</p>
+        <ul id="v3-observations"><li>尚未讀取；不以歷史重播冒充事前預測。</li></ul>
+        <p id="v3-observation-links" hidden><a href="/api/v3/research-observations/2330/?horizon=3d">3日完整紀錄</a> · <a href="/api/v3/research-observations/2330/?horizon=5d">5日完整紀錄</a></p>
+        <p class="v3-note">原始模型機率仍屬研究值。自然觀測未成熟或缺證據時不計績效，不提供正式買進評級。</p>
+      </details>
+    </article>
+  </div>
+  <p id="v3-checked-at" class="v3-note">模型預測時間：尚無有效預測。</p>
+  <noscript><p class="v3-note">JavaScript 未啟用，可查看<a href="/api/v3/model-status/">模型狀態 JSON</a>與<a href="/api/v3/data-coverage/">研究資料覆蓋 JSON</a>。沒有已驗證模型時不提供勝率。</p></noscript>
+</section>

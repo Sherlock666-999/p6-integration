@@ -1,0 +1,17 @@
+{
+  "at": "2026-10-14T01:36:34.175Z",
+  "cssUrls": [
+    "/static/market/css/app.css?v=2fa4589732e3530e"
+  ],
+  "hintHeight": 162.6875,
+  "jsUrls": [
+    "/static/market/vendor/chart.umd.min.js",
+    "/static/market/js/app.js?v=3fd763d3ce7a2fd0"
+  ],
+  "minBlockSize": "162.688px",
+  "mode": "fugle",
+  "viewport": {
+    "height": 720,
+    "width": 1280
+  }
+}

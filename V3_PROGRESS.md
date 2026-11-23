@@ -1,0 +1,1021 @@
+# V3.0 進度總表
+
+## 2026-11-22 19:26 2330官方19筆股利整合
+
+本輪只處理TWSE2330普通股TWD、除息日2022-01-01～2026-11-20。19筆對實際下載公司PER COMMON SHARE表五欄完全一致，排除ADR及2026/12/10、2027/03/11未來除息。匯入前CorporateAction0筆，另有1筆2025/03/18 FinMind候選；本輪新增19筆來源可追溯CorporateAction（18件以前未見、1件補齊候選精度），重跑新增0、archive SHA不變。FinMind4.50002保留，公司最終4.50002042另建官方事件，沒有重複入帳。
+
+沿用既有研究SQLite／CorporateAction／lease／cursor／journal，季度、除息日、基準日、發放日分開；Decimal原始精度、URL／body SHA／真實取得時間／revision完整。未修改short-total-return-raw-cash-v2，不把發放日與除息權益加兩次，不用還原價再加現金。只認證現金股利表，通用ActionCoverage仍missing，未假定沒有其他公司行動。
+
+原始董事會可讀頁取得9筆日期證據，另10筆日期待補；全部19筆首次公開精確時間／最終小數金額歷史PIT未認證，announced_at=null、available_at為今天真實入庫。兩頁403未繞過；MOPS舊歷史入口200但65-byte JS導頁；公告datePublished1970等錯誤metadata未採用。仍先補官方已找到原頁／MOPS現行查詢，尚未判定TEJ必要，沒有要求重下載9份TEJ。
+
+完整雙Python各924 passed、52 skipped、10 warnings（132.74／135.45秒）；相關30 passed，含10新案。正式native readonly=1、29表前後筆數相同；TEJ9檔、FinMind原收據、模型registry SHA不變；無migration、訓練／發布或新排程。下一資料優先2330歷史可交易性與非股利行動完整coverage。報告docs/v3/TSMC_2330_DIVIDEND_INTEGRATION_REPORT.md；機器證據work/v3-tsmc-dividend-final-evidence-20261122.json。
+
+
+## 2026-11-22 18:00 TWSE2021暖機驗收，正式訓練保持關閉
+
+已按本次新範圍只驗TWSE。CSV276,705筆／244日與封存payload逐欄對回，年度市場缺日0、重複0、有值OHLCV異常0。歷史TSE上市／下市／轉市場與證券編碼重建後，獨立研究庫新增231,168筆／963檔（2021-01-04～12-30），保留25檔後來下市股票；568筆普通股缺價不補造。非普通股排除44,969筆。原CSV及TEJ9檔雜湊不變，HTTP新增0。
+
+續傳先943筆／1日，再230,225筆／243日，重跑新增0、archive SHA不變。既有ResearchPriceStore／lease／cursor／batch重用。數學暖機MA200／RSI14／MACD各941／960／957檔；再檢查2022/01/03身分、末日與無未解釋缺日，嚴格為834／849／846。113檔缺日待停牌／零成交證據核對。2330對既有Fugle244日OHLC與量差異0，來源未混合。
+
+這是C類事後重建，合格PIT特徵0，2022 as-of實際0筆。原觀測標籤archive缺失，首次精確現金樣本0；2022～2024、2025校準、2026 OOS行情及行動／限制／基準／成本／PIT缺口已逐項盤點。沒有正式訓練／校準／OOS，不用不完整資料宣稱勝率。舊registry15筆與負結果保留，新排程未註冊。此任務不是恢復TPEx／全市場抓取或P2訓練。
+
+完整雙Python各914 passed、52 skipped、10 warnings（173.14／172.54秒）；CSV／指標新測試6 passed，Django check通過、migration無差異。正式native readonly=1、29表聚合筆數一致；52項MySQL opt-in未執行。完整報告 docs/v3/TWSE_2021_WARMUP_VALIDATION_REPORT.md、V3_TRAINING_READINESS_REPORT.md；機器證據 work/v3-warmup-final-evidence-20261122.json。上一暫停回合的TWSE2023日曆補證與239根提升已完成並納入本次回歸，但本次新庫僅TWSE2021。
+
+
+## 2026-11-22 17:04 歷史日K真實小批回補與續傳驗收
+
+本輪實際使用既有Fugle下載2330／6488的2021～2026年小批資料：14次HTTP200、原始回應2,854根。已通過完整窗口檢查的2021、2022、2024上半年、2025批次新增 **1,658根**（另重用同來源42根），研究庫 **9,946根／1,969檔／2021-01-04～2026-11-20**。2023、2024下半年、2026共1,154根仍保留原始收據，年曆缺日未核實前不提升，不補造行情。年曆兩市場四年度共8次HTTP200、8個append版本；非全市場臨時休市完整認證。2025新增444根，不沿用舊報告的新增0。
+
+2021受控停止後續傳新增244根，再次執行新增0／HTTP0／archive SHA不變。共享限流確實阻擋一個2024H2批次於HTTP前，原冷卻後重試；沒有重設配額。新增離線收據驗證／提升與串流覆蓋命令，沿用原價格庫、batch、lease、cursor，未重建行情系統。逐股逐年來源明細在 work/v3-history-coverage-final-20261122.json；歷史普通股全集／下市與轉市場身分尚未認證，全市場覆蓋率=null，不能把今天的1,969檔當歷史全集。
+
+桌面TEJ9份實際為CSV；原始SHA全數不變，只讀必要欄位／彙總，不匯出個資或原始資料。新增日K均為今天實際取得的C類事後研究資料，**合格PIT特徵0、首次精確現金樣本0**。3／5日各ready／pending／blocked已保存筆數0／0／0（archive未建立，並非沒有資料阻礙）；首次此契約訓練與獨立OOS未執行。仍需歷史PIT、完整公司行動、可交易性與漲跌停、成交成本及適用含息基準。保留舊負結果／registry、research_only／servable=false。
+
+完整Python3.12／3.10分別 **899 passed、52 skipped、10 warnings（135.46／140.59秒）**；新增收據／覆蓋／年曆／provider相關33 passed。52項MySQL opt-in未執行，公開網路guard marker0。初輪pytest暫存目錄權限錯誤保留，改用work獨立basetemp；不是修改測試答案。正式native readonly=1、29表筆數與本輪前一致，無migration；TEJ原檔、其他研究archive與舊結果不變。
+
+8125最終十二項HTTP回歸全200／read-only-acceptance，查價仍FugleRestProvider，2330最後交易日11/20，實際取得11/22 16:59:24。首頁／搜尋／熱門股／雙股歷史／新聞／V3讀取可用；本輪未重做視覺驗收。首輪共享冷卻quote503保留，後續已正常，沒有Fixture備援。原本背景程序消失後，僅使用既有啟動腳本恢復原MySQL33308與8125，沒有初始化或替換庫。
+
+此前未交付的明確Fugle來源接線也已包含本輪完整QA：20:00模型無關觀測可明確指定來源／單股範圍，官方預設與舊job key不變；research/backfill可使用已留存年曆與readonly control。ops腳本新增兩市場Fugle增量與獨立觀測profile，**4個新Windows任務尚未註冊**，不可宣稱自然排程端到端通過；原9個任務保留。當前優先歷史缺口，不以增加排程數取代回補。
+
+狀態維持 **IN_PROGRESS**。下一步先核對既有收據缺日的獨立官方證據與歷史普通股生命週期／來源配額，通過後再擴大批次；不再盲目找其他平台，不大量請求授權未明的官方歷史頁。詳細規則、年度表、檔案、限制與操作見 docs/v3/V3_HISTORICAL_OHLCV_BACKFILL_REPORT.md；機器驗收 work/v3-history-final-evidence-20261122.json。不得將這次兩股工程驗收當作全市場、模型或P6全部完成。
+
+
+## 2026-11-22 10:44 唯讀共用配額與真實38根日K入庫
+
+本輪已將唯讀網站與研究 Fugle transport 接到同一本持久控制檔：沿用既有配額／間距／活躍股設定、承接先前限制、完整60秒交接隔離及跨程序 request lease；缺檔或政策不符拒絕外連，不自動重建配額、不重試股利403。正式 ProviderControl 不寫入。兩個實際程序共3次出站（歷史2、報價1），8125十二項API最終全200／唯讀標頭，2330仍為FugleRestProvider，最後成交11/20，取得時間今天10:38:35。
+
+兩檔2330／6488原10/23～11/20請求都HTTP200但缺10/23，父工作維持partial；將已取得、來源SHA／代號／市場驗明且完整的10/27～11/20十九日區段，各19根以原batch／游標離線入庫，額外HTTP0。沒有將子區段當成完整21日暖機。研究日K由8,250增至 **8,288筆、1,969檔、2025-03-03～2026-11-20**；本輪新增2025資料0、真實2026資料38，first_seen／available用今天實際處理時間，不回填歷史。直接Fugle來源各19根，仍缺10/23與尚未發生的11/23；其他價格來源分開，沒有拼接。
+
+合格首次訓練特徵0、精確現金樣本0；3／5日已保存ready／pending／blocked各0／0／0，archive仍未建立。首次新契約真實訓練與獨立OOS未執行，舊負結果與15筆registry不變。完整公司行動、交易限制、成交成本與PIT證據仍欠缺；保持 **IN_PROGRESS／RESEARCH_ONLY／servable=false**。
+
+Python3.12.14／3.10.11、Django5.2.18各 **870 passed、52 skipped、10 warnings**（596.47／622.68秒）；目標51 passed，公開網路guard marker0，MySQL opt-in本輪未跑。Django check通過、migration無差異；正式native readonly=1、29表筆數不變。保留初輪QA的301環境錯誤、交接期quote503、輔助程式誤讀日曆欄位而在HTTP前失敗的證據，沒有僅以exit0冒稱來源成功。
+
+完整報告：`docs/v3/V3_SHARED_READONLY_CONTROL_REPORT.md`；機器證據：`work/v3-shared-control-final-evidence-20261122.json`。既有9個Windows工作保留，本輪未新註冊。**20:00工作仍選官方價格來源，未自動使用本輪Fugle資料；定時Fugle增量／明確來源接線仍未完成**。evaluate仍缺observed輸入、retrain仍blocked_data；不以手動38根入庫宣稱排程端到端通過。下一步優先完成同來源增量與20:00觀測接線、獨立標籤archive及必要結算證據，沒有擴大搜尋平台。
+
+
+## 2026-11-22 10:14 補查完成：2025 櫃買日曆
+
+有限查核官方114年度原始表成功（1次匿名HTTP 200），確認01-23／01-24僅結算不交易。新增2025研究日曆revision 1筆，實收10:13:28、實際入庫可得10:14:14台北時間；年度預定交易日245→243，舊as-of保留，沒有照抄TWSE或認證臨時休市完整性。連同2026，本輪共2次來源請求、2個研究日曆新版本。已達此項缺口的停止搜尋條件，不再擴大找來源。
+
+生產碼自855 passed／52 skipped雙環境QA後未再修改；補查後正式MySQL仍readonly=1、29表筆數相同。新日K／合格特徵／精確現金訓練樣本仍0，首次訓練及獨立OOS未執行，既有負結果保留。8125的09:51真實Fugle驗收證據保留，未為本次補查重打行情。下一步：安全共享配額與同來源暖機，繼續解除公司行動／限制／PIT核算缺口；維持IN_PROGRESS／RESEARCH_ONLY。詳見 `docs/v3/V3_CALENDAR_CORRECTION_REPORT.md`、`work/v3-calendar-two-year-final-evidence-20261122.json`；下方舊檢查點的2025待核對已由本節解除。
+
+
+## 2026-11-22 交易日曆實際修正與 8125 回歸
+
+櫃買年度表的 rowspan／股票結算附註原未正確解析，已修正 `market/providers/trading_calendar.py` 並版本化快取。單次匿名官方 HTTP 200，2026 年增辨識 8 個休市日期，其中平日 4 日（02-12、02-13、04-06、10-26），年度預定交易日 247→243；不是完整實際可交易性認證。研究日曆只 append 1 個 revision，實際 available_at=11/22 09:34:41 台北時間，舊 as-of 不變。
+
+2025 只讀跨市場比對仍差 01-23／01-24，未查核原始來源、未修改；不能照抄另一市場。兩股未來規劃窗口的 Fugle 快取各 18 日，過去缺 10/23、11/20，未來 11/23 未發生；不建立未來特徵、不混合價格來源。
+
+研究日 K 8,250／1,969 檔、2025-03-03～2026-11-20，本輪新日 K 0、合格首次訓練特徵 0、精確現金樣本 0。3／5 日已保存 ready／pending／blocked 各 0／0／0（archive 尚未建立）；首次新目標訓練、獨立 OOS 未執行，舊負結果及 registry 保留。PIT、暖機、公司行動、交易限制、成本與結算證據仍未齊。
+
+目標測試 39 passed；Python 3.12.14／3.10.11、Django 5.2.18 各 **855 passed、52 skipped、10 warnings**（596.32／619.14 秒），QA-only guard 公開網路 marker 0。52 MySQL opt-in 本輪未跑。保留錯誤測試路徑 exit 4 等原始失敗 log。
+
+8125 受控重啟載入修正，五個實際 API 均 200／唯讀標頭；2330 為 FugleRestProvider，成交日 11/20、取得時間今天 09:51:34，未換 Fixture。正式 MySQL native readonly=1、29 表筆數不變；沒有 migration／發布。相對週報基線只改研究日曆及公開來源 journal，其他 archive 不變。完整 [本輪報告](V3_CALENDAR_CORRECTION_REPORT.md)；根目錄引用 `docs/v3/V3_CALENDAR_CORRECTION_REPORT.md`。整體維持 **IN_PROGRESS／RESEARCH_ONLY**。
+
+
+## 2026-11-22 每週報告與測試隔離修復
+
+已新增每週研究證據排程，真實計時觸發寫入 1 報告／1 journal，重跑不重算；正式週報工作保留，一時驗收工作移除。修復舊跨程序測試冷卻過期導致連外，最終雙 QA 各 **849 passed、52 skipped、10 warnings**，QA 外網嘗試 marker 0。正式 MySQL 唯讀、來源 archive SHA／29 表 count 未變，8125 Fugle 保留。
+
+8,250 根／1,969 檔、合格首次精確樣本 0，3／5 日已保存標籤各 0／0／0，尚未首次訓練／獨立 OOS。完整最新證據見 [階段進度](docs/v3/V3_PROGRESS.md) 與 [週報修復報告](docs/v3/V3_WEEKLY_MONITOR_REPORT.md)。原 Goal 仍 IN_PROGRESS，下一步核對未來訊號的同來源暖機接線，不放寬 PIT 或混接來源。
+
+## 2026-11-22 03:42 最新解阻與 P6 實跑
+
+完整最新紀錄以 [docs/v3/V3_PROGRESS.md](docs/v3/V3_PROGRESS.md) 及 [十二項交付報告](docs/v3/V3_MINIMAL_UNLOCK_STATUS.md) 為準，保留以下舊紀錄。研究日 K 8,250 根／1,969 檔；合格首次精確訓練樣本 0、3／5 日已保存 ready／pending／blocked 均 0／0／0，尚未首次訓練／獨立 OOS。
+
+本輪完成 FinMind 最小真實查核、獨立 absolute 核算／adapter、四個新 Windows evaluate／retrain 工作註冊及實際 Start。兩結算 no_inputs、兩再訓練 blocked_data，journal 真實寫入但 fit 0，不能冒稱資料鏈通過。雙 QA 各 842 passed／52 skipped／10 warnings；正式 MySQL readonly=1、29 表 count 未變，8125 仍為 Fugle 真實行情。自然時間觸發及真實前瞻成熟核算仍待驗收，整體 IN_PROGRESS／RESEARCH_ONLY。
+
+
+
+## 2026-11-21 獨立 MySQL 真實整合與更正追蹤修復
+
+原本被略過的 MySQL 整合案例現已實跑。正式帳號建立新 test_v3_ 庫回 1044；scope 證據 created=false／writes=0，沒有提升正式權限或改用正式庫。改用既有 MySQL 8.4.11 執行檔、全新 ASCII 私有 work 資料目錄、獨立 127.0.0.1:33309 與隨機臨時帳號，沒有複製原資料。兩次 Unicode 路徑啟動遇 InnoDB 重複 tablespace 掃描，均中止並保留，沒有刪舊檔或停用檢查；採 ASCII 目錄後啟動成功，根因仍不擴大推斷為已確認的 MySQL bug。另處理本機 root host 與私有 CA 不相符的初始化設定，所有調整只在新測試實例；正式 my.ini、帳號／授權、TLS、datadir 及 33308 服務未改。
+
+新增 DisposableMySQLScope 限制新 test_v3_audit_ 隨機庫：先證明不存在，只有 CREATE 成功才取得清理權；阻擋跨庫寫入、全域設定、OUTFILE 與未知操作，其他測試客戶端僅寫該庫。DB fixture 真正執行 Django setup_databases／現有 migration，測試結束由 Django DROP；失敗遷移的補清理也只能刪本次成功建立的庫。原正式資料庫從未作為測試 NAME，外部 DNS／HTTP 在該測試程序禁用；兩版本各使用不同新庫。實際私有 TLS 使用自身生成 CA 的 VERIFY_CA（僅 DEBUG 測試），記錄 cipher，不能當作正式 VERIFY_IDENTITY 驗收。兩次最後執行各建立／刪除 1 庫，denied=0、remaining=false，SQL/參數不寫入 scope 日誌，來源 hash 與當前一致。
+
+測試過程曾意外在 traceback 顯示臨時測試帳號密碼，這是可避免的操作錯誤。已立即 ALTER USER 撤換，遮蔽工作區日誌；未遮蔽鑑識原件只留私有測試目錄，不交付。新增逐行緩衝 RedactingStream，連跨多次 write／flush 的憑證也遮蔽，5 項隔離測試通過。正式 DB／Fugle 憑證未變或顯示。當前臨時帳號只屬於已關閉的私有實例；instance.json、private-account.sql、憑證 PEM、資料目錄與敏感原始錯誤 log 均不匯出。
+
+真正的產品缺陷：Yahoo 同網址更正改變事件內容簽章後，舊 _snapshot 只以故事簽章追蹤，導致 change_reason 錯標 new_evidence。新增獨立原文 URL 身份 digest 和 news-source-identity-v2；跨簽章仍能辨識 evidence_correction。舊快照格式第一次升級標 source_identity_updated，不冒稱新市場事實。URL marker 僅是輸入來源追蹤，不是額外計分事件；story grouping、新聞情緒規則 news-evidence-v6、獨立事件計分、模型權重與績效均未改。原整合更正案例由失敗到通過，新增兩項單元回歸。
+
+其他失敗屬測試契約／隔離問題，未放寬網站：runner 必須在 Django setup 前允許 testserver；各獨立案例清除其自身程序的 rate limiter 計數，案例內仍使用真實限流。缺大盤／法人／新聞時 composite rating 依既有保護為 null，只能有 preliminary 暫估；更新過時測試，沒有讓缺項產生推薦。歷史 OHLCV 原 API 已輸出兩位小數，修正舊四位字串預期並補明文件。共享額度測試改用一致的合成時鐘，同分鐘確實累積 2、跨分鐘正確重設為 1；不修改真實配額、租約時限或回測資料。保留各輪 31/20、47/4、49/2、50/1 等失敗紀錄，沒有重試後隱藏它們。
+
+最後雙版本獨立 MySQL 各 52 passed／0 skipped／3 migration deprecation warnings；一般完整回歸各 803 passed／52 skipped／10 warnings。52 項 skip 只代表一般純測試命令不連 MySQL，它們已在上述獨立實例另外通過，不能把兩種環境寫成同一命令零略過。完整純測試使用不存在的 unit DB 名與未監聽 65534 埠、空測試密碼／空 Fugle Key，不能意外接入正式庫。新增 30 項 SQL scope／遮蔽測試，加兩項更正單元及一項分鐘邊界參數；不是新策略回測。
+
+私有實例於驗證無 test_v3_audit_ 庫後以 SQL SHUTDOWN 正常關閉，33309 已不監聽；正式 33308 listener 仍原 PID 16656。正式 native readonly=1，29 表聚合筆數在重啟前後及基線一致。8125 依 stop-plan 驗證原 PID 歸屬後以 fugle／ReadOnlyAcceptance 重啟，root PID 7980（listener 20088）、health/ready 正常、無 news writer。六個實際 HTTP 均 200：首頁／2330 搜尋／報價／60 根歷史／30 則已保存新聞／V3 狀態。23:13:34 台北真實 Fugle 重新取得 2330=2000.00，最後成交仍 11/20 13:30、market_state=closed，沒有 fixture fallback 或補造盤中價格；歷史 60 根至 11/19、明示 stale。新更正機制部署，但沒有在正式庫製造更正事件；更正案例僅隔離實例通過，沒有新瀏覽器畫面驗收。
+
+本輪沒有 migration 新檔、正式 schema／資料寫入、模型／績效覆寫、真實訓練或預測。V3／P6 整體 IN_PROGRESS：evaluate／retrain 排程與模型資格接合仍待做，歷史深度、當日限制、完整公司行動與含息基準開盤等缺項仍存在。不能把 MySQL 整合通過當成統計模型已驗證；正常新聞 writer 仍因正式資料零寫入要求而暫停。
+
+實際結果：
+
+- py312：803 passed, 52 skipped, 10 warnings in 105.24s (0:01:45)；獨立 MySQL 52 passed、3 warnings。
+- py310：803 passed, 52 skipped, 10 warnings in 108.22s (0:01:48)；獨立 MySQL 52 passed、3 warnings。
+
+- `work\pytest-mysql-safety-py312-6648f64cde0342898529413dd16afced.log`
+- `work\v3-disposable-mysql-clock-final-py312.log`
+- `work\v3-disposable-mysql-result-ca1091c159cc.json`
+- `work\pytest-mysql-safety-py310-2bb37baacd764158be0b871a130a591f.log`
+- `work\v3-disposable-mysql-clock-final-py310.log`
+- `work\v3-disposable-mysql-result-ff7f2198cea1.json`
+
+
+
+## 2026-11-21 真實來源到期結果接合與撤回
+
+
+
+新增研究專用 `ResearchReturnEvidenceStore`（當日交易限制與含息基準版本），保存市場／代號／有效交易日／來源／原始網址／文件 SHA／attribution／首次觀測與可得時間。Decimal、bool／未知狀態、修訂衝突、checksum、HTTPS 原始交易所及獨立 archive 有驗證。新修訂的未知值會撤回舊限制，不會回退到較早 true；只有指數收盤的證據可保存，但絕不補造開盤。這是保存與型別驗證，不等於自動確認每個網址的使用權或已取得原始文件；來源接入仍須通過取得／授權／receipt 驗證。
+
+
+
+`build_realized_inputs` 從官方日曆選 T+1～T+3／T+5，以明確來源取得原始日線、當日有效限制、公司行動完整性及含息基準，輸出既有精確現金標籤所需型別。晚到交易限制的 available_at 與來源 hash 納入 ReturnBar；禁止套用別日限制、補造 tradable、把預告當完整公司行動或使用前收冒充基準開盤。PriceStore 新增相容的 exclusive end_at，事件區間與觀測截至時間分離，故不會為了限制持有日期而倒填取得時間。既有呼叫不傳 end_at 時保持原結果，來源不跨 Fugle／官方拼接。
+
+
+
+新增批次 `evaluate_results`／`evaluate_research_results` 命令，預設乾跑、近十日／最多一萬筆明確 cohort，超限要求縮小日期，不靜默截斷。對每個已保存特徵分別觀測 3／5 日標籤；對每個事前預測使用該預測自己綁定的成本與股數，寫入既有不可覆寫 outcome。缺費用設定不假設費率，未成熟不算零盈虧；真實更正／撤回新增版本，重跑相同結果新增 0。各股錯誤與缺項隔離，報告區分 no_inputs、pending、blocked 和 ready／settled，最多展示 20 筆細節的限制有標明，總數不截斷。沒有 HTTP、ORM、模型訓練或正式發布。
+
+
+
+工程隔離測試通過：完整合成價格／限制／含息基準／公司行動→PIT 特徵→標籤；手續費及稅後現金獨立核對為買進 100143、賣出 100553，僅合成案例，不是真實績效。事前註冊及 shadow 啟用的合成精確成本模型也能結算，target matched 但 eligible_for_model_calibration=false／servable=false；同結果重跑不重複寫入。撤回限制後原 ready 結果保留，新結果 blocked／label_win=null。期間邊界先紅再綠；一次測試因把 Decimal 的 100143.0 與顯示字串比較失敗，改為精確 Decimal 數值核對；另一輪假時鐘破壞 isinstance／UTC 正規化，已修正隔離時鐘，未改財務核心來配合測試。原始失敗 log 保留。
+
+
+
+實際兩市場命令皆 exit 0、no_inputs（尚無每日合格特徵與前瞻預測），沒有新增研究標籤、outcome、模型或資料表。另七股（2330／2881／2882／2603／2618／1216、TPEX 6488）×3／5日，以 11/16 20:00 為診斷訊號，共 14 窗口為 blocked_data／pending_maturity。這不是事後生成預測；只檢查來源是否足以結算，使用明示且未驗證的標準成本診斷情境，未計算績效。當前缺官方持有期間價格、當日限制與完整公司行動；twse_total_return 真實 feed 仍只有收盤，尚無可核實開盤。action／constraint source 尚未配置，typed evidence archive 沒有建立。八個實際研究 archive SHA（含不存在狀態）前後一致，真實新增標籤 0，研究日線仍 8208。
+
+
+
+8125 四個 HTTP 回應 200；2330 仍 FugleRestProvider／realtime，休市最後成交價 2000.00，最後成交 11/20 13:30 台北；取得時間沿用 11/21 21:15，不冒稱本次新抓取。沒有新瀏覽器畫面驗收。正式 MySQL native readonly=1、29 表聚合筆數與基線一致。未新增依賴、migration、正式資料寫入、模型或回測績效；short-total-return-raw-cash-v2 的含息基準依賴也未偷改。絕對報酬對 benchmark 的過度依賴是既有版本限制，若日後分離需新標籤／target 版本，不能混合訓練。
+
+
+
+整體 V3／P6 仍 IN_PROGRESS。到期評估核心與 CLI 已完成，尚未註冊 evaluate／retrain 背景任務，不能宣稱四類自動化完成。下一步安全工程為版本化評估排程、來源原始 receipt 到 typed evidence 的合法接入與完整公司行動／限制／基準覆蓋，接著初始資料集與重訓作業；未具資料資格的模型持續 research_only。既有兩市場 data_sync 與 daily prediction 任務未改動，真實行情與研究資格分離。
+
+
+
+本輪完整回歸（280 檔來源 SHA 與測試前一致）：
+
+
+
+- py312: 771 passed, 51 skipped, 10 warnings in 444.15s (0:07:24)；`work\pytest-realized-inputs-py312-5d9fc4d16e564cdfa380dab6043d1206.log`
+
+- py310: 771 passed, 51 skipped, 10 warnings in 466.64s (0:07:46)；`work\pytest-realized-inputs-py310-3558392fd7d24e2ca38d12290c554539.log`
+
+
+
+針對測試 `work/v3-evaluate-targeted-final.log`：45 passed。Django check 無問題。51 個 MySQL opt-in 未執行，10 個既有 CheckConstraint 警告保留。
+
+
+
+
+
+
+## 2026-11-21 每日研究作業與真實排程執行
+
+
+
+
+
+完成 `research_daily_prediction.py` 與預設乾跑命令 `run_daily_research_prediction`：以台北當日 20:00／20:05 窗口、官方交易日曆、事前公司主檔及單一市場官方日線建立特徵。每市場最多 2,000 檔，超限明確拒絕；21 個完整交易日不足則列缺項。八個來源／輸出 archive 必須分離。獨立 job lease、同日／設定結果共用、當日錯過不回填、逐股錯誤隔離與批次期限均已測試。模型由明確身份指定，不能用 holdout 選最佳模型；精確現金成本契約及未來持有交易日／費用有效期先檢查，再沿用 registry／governance／shadow 既有控制。沒有模型時僅保留合格輸入，不能生成機率或宣稱已預測。
+
+
+
+
+
+新增兩個 Windows owned prediction 任務，分別 TWSE／TPEX，每日台北 20:00、Interactive／Limited、IgnoreNew、StartWhenAvailable、最長 6 分鐘，不需瀏覽器。實際排程服務人工啟動在 22:01，皆 exit 0；今天週六，journal 分別記錄 22:02:02／22:02:05 `closed`，新特徵／預測／HTTP／MySQL 寫入均 0。自然 20:00 觸發尚未觀察，下次 11/22 20:00；開機但未登入、關機與主機休眠仍有限制，晚恢復不能補造過去預測。目前模型清單為空，排程首版只啟用合格輸入保存／缺項紀錄；自動模型選用、evaluate、retrain 仍待串接，不宣稱四類自動化完成。
+
+
+
+
+
+首次真實啟動 exit 1 暴露 PowerShell `@('--'+$name,$path)` 被解析成單一參數，尚未進入 Python 計算。已改成 `@("--$name",$path)`；新回歸在含空白目錄真正呼叫 Python argparse，先紅再綠。另兩次新增整合測試曾因測試使用錯誤的 append 方法／history wrapper 欄位失敗，已修正測試並保留紀錄；沒有藉此更改研究規則。最終 19 項針對測試通過，涵蓋 real SQLite／完整合成訓練→事前登錄啟用→精確成本推論／重跑 0 次／未啟用拒絕；所有合成樣本僅工程測試，非真實績效。
+
+
+
+
+
+完整雙 Python 回歸結果見下方 log。全套收集後新增了上述一項參數測試，並只修正 scheduler；`source_delta_during_full_suite` 保留這兩檔差異及最終 274 檔 SHA。其餘來源一致，差異由最終 19 案重驗覆蓋；不能把全套數字寫成包含尚未收集的新案例。51 個正式 MySQL opt-in 明確未執行；10 個舊版 CheckConstraint 警告未消失。
+
+
+
+
+
+8125 首頁、V3 model-status 與 data-coverage 三個實際 HTTP 回應皆 200。未改前端、Fugle／fixture 選擇或正式模型；本輪沒有新瀏覽器畫面驗收。正式 MySQL 使用 native readonly=1，29 表聚合筆數與來源驗收基線相同；僅新增獨立研究 job archive，真實研究日線仍 8208、沒有新真實訓練或預測。整體 V3／P6 IN_PROGRESS。下一步：來源到精確成熟標籤的型別 adapter、到期 evaluate、初始資料集與定期 retrain／治理；主檔更新、資料深度、公司行動／交易限制及其他模型驗證仍缺，不能以排程成功當成預測有效。
+
+
+
+
+
+實際完整結果：
+
+
+
+
+
+- py312: 750 passed, 51 skipped, 10 warnings in 451.51s (0:07:31)；`work\pytest-daily-job-py312-091e5cc627274e75a07f985719221233.log`
+
+
+- py310: 750 passed, 51 skipped, 10 warnings in 470.83s (0:07:50)；`work\pytest-daily-job-py310-7ed551de136f44d59ca4b08e6151dda8.log`
+
+
+
+
+
+兩版本針對測試各 19 passed；`work/v3-daily-controller-native-fixed.log`（3.12）及 `work/v3-daily-controller-native-py310.log`（3.10）。Django check 無問題，命令完整 help exit 0。
+
+
+
+
+
+
+
+
+## 2026-11-21 前瞻研究影子核心
+
+
+
+
+
+完成獨立M3 3／5日prospective schema、PIT列時序訓練／校準、21日共享價格特徵、資料證據重算、研究shadow控制及不可覆寫事前紀錄，新增三個預設乾跑命令。新模型不能解除舊fold限制，5分鐘訊號窗防回填；重複請求不重訓／不推論。雙Python各553 passed、51 skipped、10 warnings；隔離fixture全鏈通過。實際七檔ready0／前瞻模型0／新訓練0／新預測0，兩檔未有研究日線、其餘缺PIT視窗；來源檔hash不變。8125仍不可連線，沒有本輪實站通過。見 docs/v3/V3_PROSPECTIVE_SHADOW_CORE_REPORT.md。P6整體仍IN_PROGRESS：成熟標籤／監控、M1、完整資格發布回退及四作業接合待完成。
+
+
+
+
+
+## 2026-11-21 候選審查控制台帳
+
+
+
+
+
+新增獨立append-only治理事件、CAS／冪等、政策版本與產物hash綁定、審查拒絕／停用／退役及Windows rollback乾跑。實際15研究產物新增30控制事件，重跑0；全15未獲發布資格，原registry SHA不變，沒有新模型／預測。唯讀V3 API接入as_of控制metadata；shadow／publish仍缺前瞻runtime與完整核准，不宣稱發布系統完成。詳見 docs/v3/V3_CANDIDATE_REVIEW_LEDGER_REPORT.md。今日MySQL／8125未運行，僅隔離API與直接唯讀服務驗收，未自動重啟。P6整體IN_PROGRESS；下一步為前瞻模型／輸入契約、影子紀錄、完整發布回退及四類作業。
+
+
+
+
+
+## 2026-11-20 運維程序歸屬修復
+
+
+
+
+
+已修復Stop-OwnedService未歸屬仍誤停worker／同埠Python的已確認問題。新增精確PID／建立時間／執行檔／命令樹與listener預檢、子程序先停、PID重用重驗及stop-plan只讀命令；worker啟動不覆蓋活的未歸屬紀錄。隔離mock與真實Windows父子程序生命周期已實跑；雙Python最終全套各496 passed／51 skipped／10 warnings。8125只讀plan識別網站與原新聞worker，服務未重啟、DB未改。完整結果見 docs/v3/V3_PROCESS_OWNERSHIP_REPORT.md、V3_TEST_EVIDENCE.md。這解除先前UI報告列出的運維缺陷，完整發布／回退、影子與四類作業仍待做。
+
+
+
+
+
+## 2026-11-20 首頁V3研究狀態
+
+
+
+
+
+四區塊已接首頁，新增單次overview聚合、60秒／30股快取、請求版本與身份護欄、讀取／預測時間分離及可展開理由。真實8125頁面與V3七股瀏覽器驗收通過；舊v1刷新路徑隔離為受控錯誤，不冒充完整真實行情回歸。七股顯示0.58～0.73秒、連點十次額外V3請求0、兩頁64秒共自動讀取2次、無新事件／模型。1440／390／320零橫向溢出，鍵盤／無JS通過。雙Python全套479 passed、51 skipped、10 warnings；新Node9組、舊11組。見 docs/v3/V3_STATUS_UI_ACCEPTANCE_REPORT.md。新確認Stop-OwnedService未歸屬分支安全缺陷待修；完整治理／影子／自動化及資料限制仍未完成。
+
+
+
+
+
+## 2026-11-20 V3 狀態API與3.12補驗
+
+
+
+
+
+七個獨立GET端點已實作並在8125驗收，原v1保留；15 artifact、發布0，重算報表門檻不信任通過旗標。七股14個狀態請求中位52.41ms／最大81.59ms，只是HTTP時間；全無正式預測。3.10及新3.12.14隔離環境各476 passed、51 skipped、10 warnings。修正先前3.12未安裝的盤點，實際隨附runtime可用且未修改。網站重載與狀態檔UTF8修復後健康／DBready，原新聞worker保留。見 docs/v3/V3_STATUS_API_ACCEPTANCE_REPORT.md；新UI、完整發布／回退及前瞻與排程仍待做。
+
+
+
+
+
+## 2026-11-20 官方除權息與報酬指數
+
+
+
+
+
+新增四個已核對特定政府開放資料的匿名適配器、獨立版本／membership／來源狀態、租約與原子run提交；實際4請求取得119觀測，重跑0請求。上市TR只有14收盤值，沒有補成開盤；105筆預告／參考資料未轉成完整公司行為。長期readiness已接線仍blocked_data，真實長模型0。全套452 passed、51 skipped、10 warnings。見 docs/v3/V3_OFFICIAL_FEED_INTEGRATION_REPORT.md。未註冊排程或部署8125；P4、P5及P6其餘工作持續待辦。
+
+
+
+
+
+## 2026-11-20 公司／日曆與 PIT 特徵接合
+
+
+
+
+
+新增時點公司主檔、年度日曆研究版本、月營收／TTM及60日含現金權益動能組裝，並接至不可覆寫特徵與成熟LongSample。實際1,987快取公司、兩市場2026日曆；七檔v2快照新增6+1，固定時間重跑0。七檔均缺公司行為完整性及價格窗口資料，全部blocked_data／不可服務；真實長模型仍0。最終438 passed、51 skipped、10 warnings。見 docs/v3/V3_PIT_FEATURE_ASSEMBLY_REPORT.md；P4消融、P5資料適配／自動訓練與P6治理仍未完成。
+
+
+
+
+
+## 2026-11-20 長期標籤與基準核心
+
+
+
+
+
+新增公司行動／完整性版本、含現金權益126／252日標籤與儲存、分產業長期Ridge基準及成熟標籤purging。隔離測試驗證，真實模型仍0。另保存26檔6,239根快取日K至新研究庫，重跑0，取得時間不倒填。真實稽核126日名目路徑1,277、PIT特徵窗口0、名目不重疊窗口1；252日皆0。全套425 passed、51 skipped、10 warnings。見 docs/v3/V3_LONG_RETURN_CORE_REPORT.md；特徵組裝、來源適配與工作串接仍待完成。
+
+
+
+
+
+## 2026-11-20 快取新聞研究接線
+
+
+
+
+
+官方、Yahoo與四海外快取已接入獨立研究庫：六檔上市197筆、6488另20筆，重跑上市新增0。來源權限未核實者metadata-only；七檔方向皆null。新增有效時間的跨來源關聯、十稿歸併與否認撤回、v3特徵。真實關聯對0，歸併／更正分支以隔離測試驗證。全套396 passed、51 skipped、10 warnings。見 docs/v3/V3_NEWS_CACHE_INTEGRATION_REPORT.md；歷史消融及8125部署未完成。
+
+
+
+
+
+## 2026-11-20 條件效用選價與模型重現
+
+
+
+
+
+P3 已補固定時序的條件效用選擇器、等待規則、模型 JSON 重現及研究登錄。用 1,859 筆較早訊號訓練，1,837 筆較晚訊號全選等待；沒有候選通過預先固定的效用下限。重新計算模型與全部決策一致，研究庫首次新增 1 筆、重跑零筆；25 檔重載一致。全套 385 passed、51 skipped、10 warnings。見 docs/v3/V3_LIMIT_SELECTION_REPORT.md。仍未通過 PIT、實際可成交性、封存 holdout 與發布關卡。
+
+
+
+
+
+## 2026-11-20 成交模擬與限價基準
+
+
+
+
+
+已新增單日限價契約、嚴格／假設模式、觸價與完整成交估計分離、無量／鎖價／跳空／跨股日期防護。P3 用相同 1,837 筆真實本機 OOS 訊號比較開盤、舊 ATR、新 ATR、固定折價與訓練分位數；假設情境全為負平均收益，嚴格模式缺交易限制資料，無整體績效。新增可重現的 backtest_limit_order_model。全套 373 passed、51 skipped、10 warnings。見 docs/v3/V3_LIMIT_ORDER_COMPARISON_REPORT.md。尚缺條件成交與效用選價、PIT 及真正執行證據，未發布模型或變動 8125。
+
+
+
+
+
+## 2026-11-20 交易成本補強
+
+
+
+
+
+新增同一成本入口的 Decimal 設定版計算、有效日期、折扣／最低費／取整／合法跳動滑價及隔夜當沖防護。原 25 檔固定 OOS 訊號完成 3 日 2,574 筆、5 日 2,472 筆配對比較，三種情境平均皆負。完整測試 346 passed、51 skipped、10 warnings。詳細公式、產物與限制見 docs/v3/V3_COST_SENSITIVITY_REPORT.md。P0 的 PIT、成交限制及其餘階段關卡仍未通過。
+
+
+
+
+
+更新日期：2026-11-20（Asia/Taipei）
+
+
+
+
+
+## 本輪執行範圍
+
+
+
+
+
+已完成 P0 可安全確認的時間邊界修正、成本估算共用化與 P1 自動化設計，並完成 P2/P3 唯讀研究。使用者最新指示已授權不在 P1 後停止；目前按 P4、P5、P6 可安全完成的研究與治理工作持續推進。正式資料庫遷移、回補及外部排程變更仍須先提供可審查方案並取得明確確認。
+
+
+
+
+
+## 階段狀態
+
+
+
+
+
+| 階段 | 狀態 | 現況 |
+
+
+|---|---|---|
+
+
+| P0 時間、成交、成本與資料對齊 | RESEARCH_ONLY | 已補版本化完整費用情境、限價成交防護、原策略共同成本比較及真實本機日線回放；仍缺歷史 PIT、實際券商契約、分鐘／委託簿成交證據。 |
+
+
+| P1 自動化資料系統 | IN_PROGRESS | 版本價格、增量／回補、租約／游標／重試、官方日曆與來源控制接線、新聞／財報研究保存及 Windows 排程腳本已測試；排程未註冊、來源正式批次未啟用，歷史資料與跨來源整併仍待完成。 |
+
+
+| P2 三日／五日模型與驗證 | RESEARCH_ONLY | 已新增離線 Logistic/Ridge walk-forward 研究流程，於 25 檔未調整日 K 上得到 6 個樣本外 folds；模型未勝過訓練基準率與校準門檻，且來源沒有逐列 available_at。不得輸出勝率主張或接正式 API。 |
+
+
+| P3 隔日價格區間 | RESEARCH_ONLY | 25 檔共同基準／分位數比較與條件效用選擇器已執行；後者 1,837 筆全等待，未形成有效交易優勢。仍缺真實執行與封存驗證。 |
+
+
+| P4 新聞事件整合 | IN_PROGRESS（歷史驗證受阻） | 官方／Yahoo／四海外快取、時點關聯及v3特徵已接線；七檔217觀測、方向皆null。仍缺跨網址更正引用、來源完整性及價量融合，無舊OOS消融證據。 |
+
+
+| P5 長期分析 | IN_PROGRESS（歷史驗證受阻） | 公司行動／長標籤／Ridge及PIT基準特徵接合已測試；26檔6,239日K、1,987公司與兩市場年度日曆研究版本。七檔真實特徵均blocked_data，正式行動／TR基準、完整產業財務特徵及自動訓練仍缺，真實模型0。 |
+
+
+| P6 產品化與治理 | IN_PROGRESS（發布受阻） | 研究登錄／歷史重播、門檻重算、八個V3狀態API及首頁四區塊已在8125實測；雙Python全套479通過。完整candidate／shadow／publish／rollback、前瞻觀測、四類排程治理及已確認運維歸屬缺陷仍待完成，模型不正式服務。 |
+
+
+
+
+
+## 已知事實與限制
+
+
+
+
+
+- 工作區包含 Django、行情、新聞、法人、分 K 與評估服務；README 的 v1.1 說明與實際源碼進度不完全一致。舊 TASKS 階段與本 V3 階段不得混為一談。
+
+
+- minute-entry-v1 的舊摘要有 49 筆（訓練 34、保留 15），期間 2026-10-29 至 2026-11-18；時間切點及成本均不完整，不能當作有效樣本外證據。
+
+
+- P0 初期全套非 MySQL 測試為 192 passed、51 skipped、10 warnings。新增 P2/P3 測試後，本輪以鎖定依賴隔離環境全套 pytest 為 201 passed、51 skipped、10 warnings；51 項 MySQL opt-in tests 未對正式資料庫執行。唯讀 coverage 查詢沒有寫入或 migration，細節見 docs/v3/V3_TEST_EVIDENCE.md 及 DATA_COVERAGE_REPORT.md。
+
+
+- 網站 8125 的 /healthz 與 /readyz 曾唯讀回應 HTTP 200；本輪未重啟服務，不能視為新程式已部署驗證。
+
+
+- 工作區沒有 .git，環境沒有 git 命令。原始碼 ZIP 靜態快照已留於 work/p0-baseline-20261119；它不含目前資料庫或環境狀態。
+
+
+- 本機 Python Launcher 目前只列出 Python 3.10.11；本輪依鎖定 requirements 建隔離 venv，使用 Django 5.2.18、pytest 9.1.1。Python 3.12 未安裝，未宣稱以 3.12 驗收。自動測試採隔離設定；本機研究資料庫唯讀回報 MySQL 8.4.11。
+
+
+
+
+
+## 目前結論與可繼續工作
+
+
+
+
+
+目前全套425 passed。下一步為P4來源完整性／研究資料融合、P5 PIT特徵組裝／資料適配及自動標籤訓練串接、P6前瞻紀錄與發布狀態；資料受阻項與可繼續工程分開處理。以下保留歷次紀錄，不代表最新狀態。
+
+
+
+
+
+歷史研究推論紀錄已完成，真實本機 2330 三／五日各一筆保存及重跑去重驗收成功。最新全套 324 passed、51 skipped、10 warnings。前瞻影子推論、完整資料整併、模型發布閘門與網站狀態整合仍待實作。
+
+
+
+
+
+2026-11-20 可重載模型已登錄十二份，重跑零新增，原參數比對全數一致。全套 320 passed，補充後專項 12 passed。影子預測紀錄、推論入口與正式發布閘門仍待實作，模型保持研究資格。
+
+
+
+
+
+2026-11-20 已補齊原始日 K 與各分段樣本 manifest，實際 25 檔內容雜湊已產生。修復前端測試跨日不穩定後全套 316 passed、51 skipped、10 warnings；補充後相關專項 8 passed。完整 PIT 資料、獨立 final holdout、成本與正式模型發布仍待完成。
+
+
+
+
+
+P2 已輸出可重載的分段模型 JSON，本機 3／5 日各六份，2330 兩個日期重載與原計算一致。最新全套 314 passed、51 skipped、10 warnings。逐列資料 manifest、模型產物登錄、獨立 final holdout 與完整成本仍待完成。
+
+
+
+
+
+研究評估登錄層已實作，實際登錄 P2 的 3／5 日報告兩筆，重跑零新增。全套 308 passed，補充命令解析後專項 8 passed。可執行模型產物、影子推論與正式發布流程仍待完成。
+
+
+
+
+
+新聞研究特徵不可變快照已實作並以本機五檔保存驗收，固定時點重跑新增零。最新全套 301 passed、51 skipped、10 warnings。完整多來源特徵、模型產物登錄與發布狀態仍待實作。
+
+
+
+
+
+新聞特徵研究彙總已完成，依 story_id 去重、處理否認與到期，並提供版本及輸入雜湊。全套 296 passed、51 skipped、10 warnings，補充後專項 10 passed。本機公告的五檔查詢均無方向分數。下一步為可信跨來源事件映射、其他來源用途確認及特徵快照保存。
+
+
+
+
+
+已接入本機官方公告研究 metadata，實際保存五件、重跑新增零件。最新全套 287 passed、51 skipped、10 warnings。Yahoo／全球來源的研究用途與接線、跨事件更正關係及新聞特徵彙總仍待完成。
+
+
+
+
+
+新聞事件研究版本表與時點回放已完成隔離驗收。最新全套 284 passed、51 skipped、10 warnings。下一步接入既有新聞 metadata、可信事件分組與特徵彙總，仍須確認各來源研究用途。
+
+
+
+
+
+已從真實本機 2330、2882 快照保存九筆研究財務觀測，重跑新增零筆。正式 MySQL 只有 SELECT。公告時刻未知，資料可用時間採本次 2026-11-19 取得時間。最新全套 276 passed、51 skipped、10 warnings。估值、股利、公司行動及新聞研究版本仍待完成。
+
+
+
+
+
+財報研究版本表與唯讀覆蓋命令已完成隔離測試。儲存層全套 269 passed、51 skipped、10 warnings，補充命令後專項 9 passed。真實財報匯入、公告時間證據及其他研究資料類型仍待完成。
+
+
+
+
+
+backfill_research_data 與 Windows 排程缺漏下載已接線，支援預算耗盡後重跑續補及最近交易日修訂刷新。完整回歸 261 passed、51 skipped、10 warnings。實際來源權利、正式控制資料寫入核准及排程啟用仍需確認，其他研究資料類型仍待實作。
+
+
+
+
+
+長停機缺口規劃已實作，audit_research_coverage 可對照官方日期列出回補窗。最新全套 257 passed、51 skipped、10 warnings。後續接線背景回補、全域預算與缺漏狀態，真實來源授權及控制資料庫寫入仍待核准。
+
+
+
+
+
+Windows 排程入口已實作並通過 plan、status、register WhatIf，任務狀態 not_registered。最新全套 254 passed、51 skipped、10 warnings。真實啟用、長停機缺口探索及研究資料其他類型仍待完成。
+
+
+
+
+
+本輪修復來源恢復舊值被去重丟棄的錯誤，加入重疊批次提交的預期版本檢查。全套 252 passed、51 skipped、10 warnings。Windows 排程與真實來源批次驗收仍待完成。
+
+
+
+
+
+已補齊過期工作接手標記與每批日曆來源證據。最新全套 250 passed、51 skipped、10 warnings。下一步建立獨立 Windows 排程腳本並驗證乾跑，完成來源資料的研究保存與缺項狀態查詢。
+
+
+
+
+
+P1 已新增執行紀錄及內容版本 manifest，成功紀錄與行情、游標原子提交。最新全套 248 passed、51 skipped、10 warnings，補充相關測試 36 passed。下一步補齊強制中斷恢復標記、日曆版本證據及 Windows 排程腳本。
+
+
+
+
+
+同步命令與股票數限制已實作。最新全套 246 passed、51 skipped、10 warnings。真實 TWSE 官方日曆乾跑成功，日期 2026-11-18 至 19。行情來源批次仍待授權與正式 ProviderControl 寫入核准。下一步完成 manifest、工作日誌與獨立排程腳本。
+
+
+
+
+
+P1 已加入租約 token 與提交隔離檢查，研究同步 provider 失敗會更新共享冷卻。最新全套 242 passed、51 skipped、10 warnings，含獨立記憶體資料庫的冷卻持久化測試。下一步完成 active-symbol 保護與同步命令。
+
+
+
+
+
+官方年度休市曆與既有 Fugle 共用配額預約介面已透過 research_sources 接線。五項新測試含完整 fixture 同步。最新全套 238 passed、51 skipped、10 warnings。下一步補齊 shared cooldown、active-symbol 及工作鎖，再提供可受控執行的同步命令。
+
+
+
+
+
+P1 日 K 批次匯入已具備規範化來源版本、官方日期完整性檢查、有上限的重試與等待、dry_run 和游標提交。最新全套測試 233 passed、51 skipped、10 warnings。下一項為既有 provider 共享配額與官方交易日介面的實際接線。
+
+
+
+
+
+最新 P1 批次游標與行情原子提交已通過驗收，完整測試 222 passed、51 skipped、10 warnings。新增 research_job_status 唯讀命令。下一項為來源同步接線與有上限的重試。詳見 docs/v3/V3_P1_REPORT.md。
+
+
+
+
+
+P1 新增行情採集後的版本保存與按時點回放基礎，最新測試為 215 項通過、51 項跳過、10 項既有警告。詳見 docs/v3/V3_P1_REPORT.md 與 docs/v3/V3_TEST_EVIDENCE.md。
+
+
+
+
+
+P2、P3 已完成只讀研究，均維持 RESEARCH_ONLY。P4/P5 因目前儲存資料缺歷史 point-in-time 可得版本而無法做有效樣本外驗證；P6 因模型未達門檻而不可發布。下一步可安全完成文件、隔離研究及歷史資料可得性方案；正式資料庫 migration、正式大量回補、來源授權未確認的擷取或 Windows Task Scheduler 安裝，仍須先提交具體變更與 rollback 方案並取得確認。
+
+
+
+
+
+詳見 docs/v3/V3_PROGRESS.md、docs/v3/V3_DECISIONS.md、docs/v3/V3_TEST_EVIDENCE.md、P0_COMPLETION_REPORT.md 與 P1_AUTOMATION_DESIGN.md。
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 P6 Fugle 真實行情補充驗收
+
+
+
+
+
+
+
+8125 已恢復 Fugle 真實來源，明確標示 MySQL 唯讀驗收；未發布 V3 模型。雙 Python 各 585 passed / 51 skipped / 10 warnings；真實瀏覽器 API 錯誤 0，1440/390/320 無水平溢出。休市日取得 2330 上個交易日 13:30 收盤價 2000 TWD。歷史／新聞保留舊時間，不假稱重新同步。正式背景寫入範圍待確認，整體 P6 尚未完成。詳見 [docs/v3/V3_FUGLE_SOURCE_ACCEPTANCE_REPORT.md](docs/v3/V3_FUGLE_SOURCE_ACCEPTANCE_REPORT.md)。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 3／5 日精確成本標籤增量
+
+
+
+
+
+
+
+沿用共同股東權益與精確費稅路徑，新版短期標籤與原比例費用模型分開版本；未成熟、缺資料或無法確認成交均不列績效。新增 20 案；Python 3.12／3.10 完整測試各 605 passed、51 skipped、10 warnings。未修改正式 MySQL、未訓練或發布模型。真實完整公司行動／基準資料與前瞻到期結算仍未完成，整體 V3／P6 繼續 IN_PROGRESS。規格：V3_SHORT_LABEL_CONTRACT.md（docs/v3/）。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 前瞻到期結算核心與短標籤 v2
+
+
+
+
+
+
+
+PASSED（隔離工程）：新增獨立、冪等、可追溯的影子到期結算；未成熟／缺資料不列勝負，成本修訂保留舊版，23 項新測試。短標籤 v2 補現金流與假設進出場時間；原長期版本保留。最終 Python 3.12／3.10 各 628 passed、51 skipped、10 warnings。真實七檔 ready_inputs=0、prospective model=0，本輪預測／訓練／真實結算均未執行，來源 archive SHA 未變。目標成本契約尚未對齊，結果 eligible_for_model_calibration=false；自動輸入 adapter／evaluate 批次尚未完成。正式 MySQL 未寫入，8125 唯讀 Fugle 模式不變。詳見 docs/v3/V3_SHADOW_OUTCOME_REPORT.md。整體 V3／P6 仍 IN_PROGRESS。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 精確成本模型目標與訓練接線
+
+
+
+
+
+
+
+PASSED（隔離工程）：新增精確成本目標契約、來源證據重建資料列、JSON 訓練接線與影子／結算目標綁定。舊比例費用模型保留；不同成本或股數不混訓。新增 22 案，相關 74 passed；Python 3.12／3.10 完整回歸各 650 passed、51 skipped、10 warnings。真實七檔 ready_inputs=0、prospective model=0，本輪沒有真實訓練／新預測；來源 archive SHA 未變。目標相符只允許同定義研究比較，不是已校準或已通過 OOS。持有期成本／官方日曆 preflight 及自動資料 adapter 仍未接線。正式 MySQL 不寫入，8125 唯讀 Fugle 保留。詳見 docs/v3/V3_CASH_TARGET_TRAINING_REPORT.md，整體 V3／P6 仍 IN_PROGRESS。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 前瞻結果自動組建重訓資料
+
+
+
+
+
+
+
+PASSED（隔離工程）：唯讀連結原預測、特徵、到期結果與日曆，自動形成精確成本訓練／校準 JSON。最新知識優先、同股同日去重、衝突不挑高收益、真實出場日期 purging；相同內容重跑不改檔，禁止覆寫不同版本。17 項新測試；Python 3.12／3.10 各 667 passed、51 skipped、10 warnings。真實 3／5 日預檢均因缺前瞻來源 archive 而 blocked_data，12 份既有研究檔 SHA 未變，未建空庫／訓練／發布。此路徑服務後續重訓，首次初始化仍需獨立於模型的標籤累積；整體 V3／P6 仍 IN_PROGRESS。詳見 docs/v3/V3_CASH_DATASET_ASSEMBLY_REPORT.md。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 無模型標籤累積與首次資料集
+
+
+
+
+
+
+
+PASSED（隔離工程）：新增獨立觀測標籤，沒有模型／預測庫也可構建首次資料；區分當時觀測與事後重建，UTC 輸入先正規化再核算；未成熟／缺資料不計勝負，來源與股數目標須一致。16 項新測試；雙 Python 最終各 683 passed、51 skipped、10 warnings。真實 3／5 日預檢均 blocked_data，缺特徵／觀測標籤 archive；12 份既有研究檔 SHA 未變，未建立空庫／真實標籤／模型。自動來源 adapter 與作業排程仍待完成；Fugle 研究回補現行預算會寫 MySQL，不能繞過共享限流。8125 唯讀行情不變，整體 V3／P6 IN_PROGRESS。詳見 docs/v3/V3_MODEL_FREE_LABEL_REPORT.md。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 櫃買官方日線接線與格式重試
+
+
+
+
+
+
+
+隔離工程：新增官方 CSV 解析、取得當時普通股主檔篩選、研究價格匯入與 dry-run 命令，來源不冒稱 Fugle，次日限價不當作當日限制。12 項新測試；最後 Python 3.12／3.10 各 695 passed、51 skipped、10 warnings，相關 26 passed。實際匿名試探 200／1020 列，但正式同步一次格式檢查失敗，journal 保留舊資料並退避至 19:37:08；立即重跑 requests=0。已修正 CSV 誤送 JSON Accept 標頭，真實原因仍待到期重試；未宣稱匯入成功。真實 promotion 預檢 0 列／blocked_data，研究價格庫 SHA 未變；正式 MySQL 唯讀與 29 表聚合筆數相同。8125 保留既有唯讀 Fugle，模型未發布；一次診斷重試等待中，不等同常駐排程驗收。整體 V3／P6 IN_PROGRESS，詳見 docs/v3/V3_TPEX_DAILY_DATA_INTEGRATION_REPORT.md。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 官方日線真實匯入與研究資料排程
+
+
+
+
+
+
+
+真實資料：1020 列官方回應因 18 列「----」缺值標記曾整批失敗；保留兩次失敗、遵守退避，以同 SHA 回應離線重處理，requests=0／http_status=null，不冒稱新 HTTP 成功。實際匯入 883 檔上櫃普通股各一根 11/20 日 K，排除非主檔 125 列及不完整／零量 12 列；主檔 898 active，4804／8084／8291 本批缺席原因待查。原 6239 根逐列 SHA 一致，總 7122；重跑 0 新增、0 請求。
+
+
+
+
+
+
+
+資料工作與 Windows 排程已接線；OfficialDaily 任務啟用，20:00 由排程服務手動觸發成功，退出碼 0，下一次自然時鐘 20:30 尚待觀察。本次只完成一類資料工作，其他特徵／推論／結算／重訓作業與完整歷史、公司行動、基準、新聞授權及統計資格仍待完成。16 個新增測試，相關 44 passed；安裝任務後修復 WhatIf 測試對實際專案未註冊的假設，改用臨時專案，未刪停真正任務。最後雙 Python 各 711 passed、51 skipped、10 warnings，266 檔來源 SHA 與最後測試版本一致。
+
+
+
+
+
+
+
+正式 MySQL session 唯讀、29 表聚合筆數與基線一致；8125 API 顯示研究價格 7122、15 份模型產物／發布 0，2330 Fugle 休市快取 2000.00（最後成交 11/20 13:30、取得 11/21 14:00）。未宣稱本輪重新驗證上游憑證。noreload 程序尚未載入新日線來源 metadata；既有 p6-local restart 會走正常 worker 啟動，下一步須先補安全唯讀重啟再部署，不能用可能寫 MySQL 的流程。整體 V3／P6 IN_PROGRESS，模型 research_only。詳見 V3_PUBLIC_DAILY_JOB_REPORT.md 與 V3_TPEX_DAILY_DATA_INTEGRATION_REPORT.md。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 唯讀重啟修復、來源部署與時鐘排程驗收
+
+
+
+
+
+
+
+已修復 p6-local restart 遺失唯讀政策並啟動正常寫入 worker 的缺口；增加明示 ReadOnlyAcceptance、沿用已保存 Python、啟動前驗證 Python／env、拒絕 provider 降級及已存在寫入 worker。正常模式保留原行為。7 項新增測試，相關 56 passed；最後雙 Python 各 718 passed、51 skipped、10 warnings，267 檔來源 SHA 與測試前一致。
+
+
+
+
+
+
+
+實際停啟僅處理已驗證的網站程序，8125 重啟後 readonly=true、Fugle=true、新聞 writer 未啟動，正式 MySQL native readonly=1、29 表聚合筆數與基線一致。來源 metadata 已載入（5 類，新增上櫃日線 1020 列），研究價格 7122、模型產物 15／發布 0。2330 真實 Fugle 2000.00，最後成交 11/20 13:30 台北，11/21 20:28:53 重新取得；休市不是盤中新價。瀏覽器 1440／390／320 無溢出、0 頁面／API 錯誤，歷史 60 與既存新聞可讀但更新仍暫停。
+
+
+
+
+
+
+
+20:30 未再手動啟動，依既定每日觸發、Task LastRunTime、退出碼 0 與對應日誌觀察到排程；下一次 11/22 20:30。Operational Event Log 原為停用，未啟用，非依 event 107 作證。兩次背景作業分為 20:00 服務手動觸發驗證與 20:30 自然時點；20:30 requests=0／inserted=0，不能冒稱第二次上游 HTTP 成功。新解析器下次正常 HTTP 取得仍待冷卻到期，模型及其餘作業／歷史覆蓋／統計門檻尚未完成。整體 V3／P6 IN_PROGRESS。詳見 V3_READONLY_RESTART_REPORT.md。
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 上市官方日線與明確市場排程
+
+
+
+
+
+
+
+新增 TWSE 官方 CSV，沿用既有網址與檔名日期驗證；政府資料集 11549 為每日、免費、OGDL 1.0，保留 attribution。實際一次 HTTP 200 取得 1393 列，日期／檔名均 11/20；匯入 1086 根普通股日 K，排除主檔外 306、不完整／零量 1。TWSE 主檔 1089／active 1088，本批含 active 1087，1808 缺席待查。原 7122 根逐列 SHA 不變，現在 8208；與上櫃合計新增兩市場普通股日 K 1969 根，並非多年歷史或可用訓練樣本數。重跑 0 請求、0 新增，可得時間為 11/21 20:56，不回填為 11/20 已知。
+
+
+
+
+
+
+
+上市工作使用獨立 source-key／OfficialSource 與 TWSE 任務名稱；上櫃既有任務、設定與授權範圍不擴張。兩者共用原 provider／journal／退避及 ordinary promotion，來源不混入 Fugle。上市任務已註冊且排程服務手動啟動退出 0，下次 11/22 20:30；上市自然時鐘觸發尚未觀察。新增 9 案，相關 53 passed；完整雙 Python 各 727 passed、51 skipped、10 warnings，268 檔 SHA 穩定。
+
+
+
+
+
+
+
+已按唯讀流程部署 8125，來源 metadata 共 6 類，價格 8208、模型 15／發布 0，2330 Fugle 真實休市價 2000.00、21:15 重新取得。正式 MySQL session readonly=1、29 表聚合筆數相同。未改模型、舊績效、前端或正式 schema；整體 V3／P6 IN_PROGRESS，歷史深度、主檔定期更新、公司行動／執行限制、其餘作業與統計驗證仍待完成。詳見 V3_TWSE_DAILY_INTEGRATION_REPORT.md。
+
+
+
+
+
+
+
+
+
+## 2026-11-21 模型作業啟用前的排程時序差異
+
+
+
+
+
+已核對 research_shadow.py 固定 20:00 訊號／五分鐘推論窗口，而 official_daily 現為 20:30；模型作業啟用前須先安排資料與有限重試窗口在訊號之前。不得回填可得時間或以成功退出碼宣稱完整作業鏈通過。詳見 docs/v3/V3_AUTOMATION_TIMING_FINDING.md。此項下一輪優先實作，整體 goal 保持 active。
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## 2026-11-21 資料先於訊號與有限重試窗口
+
+
+
+
+
+
+
+已實際調整兩個 owned official_daily 任務：每日 18:00 起每 15 分鐘檢查、最後 19:45，19:59 停止，預留 20:00 訊號。Windows 重複期間可能含終點，改用 119 分鐘避免 20:00 新啟動；原 20:00／五分鐘推論契約未改。新 reschedule 僅接受既有相符 action／設定／授權／來源與所有權，拒絕活動中任務，支援 WhatIf，私人 XML 留在 work。完整 Actions／Principals／Settings 節點與設定檔 SHA 前後相同；未改帳號、動作、來源範圍或 MySQL。
+
+
+
+
+
+
+
+8 次是執行機會而非 8 次 HTTP；隔離測試中斷線僅 18:00／18:30／19:30 三次請求，Retry-After 三小時只有第一次，成功後同窗口也僅一次。既有 journal 決定請求與冷卻，未重設 quota。新窗口自然觸發尚待 11/22 18:00；晚恢復時 StartWhenAvailable 可能補抓，晚到資料仍不得回填進 20:00 訊號。
+
+
+
+
+
+
+
+新增 5 案、相關 10 passed；完整雙 Python 各 732 passed、51 skipped、10 warnings，269 檔來源 SHA 穩定。正式 MySQL native readonly=1、29 表聚合筆數一致，8125 health／ready 正常；Fugle、模型及前端未變。此為 data_sync 的時序修正，不是 predict／evaluate／retrain 全部上線。後續先串接交易日、當日資料到站與錯過訊號的明確跳過，再接特徵／模型作業。整體 V3／P6 IN_PROGRESS。詳見 V3_DATA_WINDOW_REPORT.md。
+
+
+
+
+
+## 2026-11-22 21:47 2330 真實資料接入與首次訓練入口驗收
+
+新增官方 CSV 2330 1,182 筆，2022～26 各 246／238／242／243／213；TEJ 15 份 XLSX 全找到，隔離寫入 1,427 筆日K及 56,703 個原單位指標值（不是獨立樣本）。月營收70期、法人／融資融券各1427期；財報23期與資本形成11事件日期保留證據，未冒稱語義／完整性已通過。重跑新增0。2023/12/08 官方下載有DNS缺日，另有Fugle，不混冒來源。
+
+實跑 1,183 個歷史訊號，合格 PIT feature=0；3／5 日首次資料集 blocked_data、合格樣本各0、fit/OOS皆未執行。另抽核兩日兩週期缺交易限制、完整ActionCoverage與含息基準端點；11/20訊號兩週期pending_maturity。未初始化空label archive，已持久化ready/pending/blocked各0；診斷結果與archive筆數分開。保留原成本、目標、切分及research_only。
+
+下一優先是帶證據的歷史as-of重建契約接線，並非再下載相同資料。正式MySQL readonly=1／29表總數一致；8125 Fugle實價HTTP200，原始15 XLSX與9 TEJ CSV SHA未變。未操作使用者下載程序，未訓練／發布新模型。完整證據與限制：`docs/v3/TSMC_2330_FIRST_TRAINING_ACCEPTANCE.md`、`work/v3-2330-actual-training-preflight-20261122.json`。
+
+
+最終驗證：Python 3.12.14 全套 941 passed、52 skipped、10 warnings（203.23 秒）；Python 3.10.11 上一快照全套940 passed、52 skipped，最後接線相關35 passed（不是最終全套941）。QA公開網路阻擋標記0，manage.py check=0 issues。正式MySQL仍readonly，fit/OOS=0；完整紀錄見 TSMC_2330_FIRST_TRAINING_ACCEPTANCE.md。
+
+
+## 2026-11-23 00:32 2330三項接線完成與首次真實研究fit
+
+A研究合格樣本3日0→1110、5日0→1106；B/C仍各0。已實際Logistic/Ridge fit；purge及5交易日embargo後訓練695/693、驗證183/181、校準40/38，2026歷史評估168/164。2026先前已曝光，非新盲測。價格歷史公開事實重建與2026真實取得時間分開，成交量時序未核實先排除；11筆資本變動及19筆股利經來源範圍審查，1179筆條件式成交狀態獨立衍生，原None證據未改寫。
+
+兩模型Brier/LogLoss劣於頻率基準，沒有已證實預測優勢；research_only、servable=false，正式推薦關閉。332筆歷史結果已由8125 `/api/v3/experiments/2330/?horizon=3d` 或 `5d` HTTP200提供，未聲稱已製作圖形實驗室。Fugle行情HTTP200，MySQL session唯讀1、29表筆數不變，無migration。重跑fit=0／新增features與labels=0。Python3.12／3.10完整QA各982/982 passed、52 skipped（未跑正式MySQL寫入測試）。
+
+詳見 `docs/v3/TSMC_2330_FIRST_REAL_FIT_VALIDATION.md`；逐筆2366列在 `work/v3-2330-qualification-after-20261122T161417/`；實際驗收 `work/v3-2330-firstfit-final-validation.json`。剩餘：2026-07-10／10-23日曆與缺價不一致、原始修訂vintage／完整執行證據／含息基準／獨立前瞻統計。既有0樣本與未fit記錄保留為歷史狀態，以上為目前最新結果。
+
+
+## 2026-11-23 01:30 原始Logistic機率研究候選
+
+已依校準交接建立2330 3日/5日raw_probability候選，基礎模型及校準器fit=0。包內原始機率與基準的2025、2026誤差數值重現，精確標籤end及5交易日embargo成員核對完成，與探索列間隔差異保留。相關72 passed。研究限定、servable=false、篩選未通過，不宣稱勝率提升。原17筆registry報告保留，新增2筆研究候選；Ridge連續目標及原報告不變。MySQL唯讀1且29表筆數不變，Fugle及新舊API實站HTTP200。詳見docs/v3/TSMC_2330_RAW_PROBABILITY_CANDIDATE.md，證據work\v3-2330-raw-candidate-20261123T012815。
+
+
+## 2026-11-23 02:52 補充路線圖步驟1有限基準收尾
+
+已完整逐節讀取補充路線圖2026-11-23.1（SHA b1e99f35763514052b134cc6a8def2d44112793d4759ab084056df3200b74261）。本輪實際執行 `work/v3_2330_baseline_acceptance.py` 兩次，最後exit=0；未fit、未修改模型或資料來源。第一次新驗收器曾把所有已知缺口一律排除，以及以未正規化UTC字串接成員資料；查明來源後修正驗收器，沒有改原結果迎合檢查。
+
+**步驟1：DONE_VERIFIED，統計RESEARCH_ONLY。** 既有2366筆訊號／期限列唯一；合格A=1110/1106，訓練695/693、驗證183/181、真正校準40/38、已曝光2026歷史評估168/164。各層資格仍分開，B/C=0，predictive_edge_verified/servable=false。使用原逐筆資格、raw候選validation.json與registry，原API/新API全量結果逐筆與所指版本一致，原registry檔SHA前後不變。沒有再fit或開校準搜尋。
+
+新增 `work/v3-2330-baseline-acceptance/qualification.csv`：symbol、signal、feature_asof、entry、label_end、label_mature_at（沿用現金標籤available_at，未證明券商款項交割）、分割成員、使用旗標、排除、purge原因、來源/特徵/標籤/模型版本與資格。比較表與資料manifest在同目錄acceptance.json，原模型/raw/訓練頻率/訓練動能同日期同標籤。
+
+**差異處理：** 2023-12-08有42個特徵窗口列受官方收據缺日影響，這些未進A；8個持有窗口列使用完整Fugle來源結算路徑，保留來源與回補時間，不混接官方路徑，故可保留。2026-07-10涉及40個特徵窗口、8個持有窗口；10-23涉及38個特徵窗口、8個持有窗口，納入A皆0。上述窗口計數跨3/5期限且可重疊，不能相加當獨立股票日；原各1183分母保留。不猜休市、不補價。精確成員既有證據 `work/v3-2330-raw-candidate-20261123T012815/validation.json` 已覆核，未重跑校準比較。
+
+**步驟2：IN_PROGRESS。** 已有研究結果API查閱；讀碼確認既有daily_prediction/shadow/governance/evaluate仍只允許先前prospective full-cash artifact。raw候選為evaluation_report，且absolute契約、價格限定的量缺值策略與full-cash/全量日量特徵不同，不能直接將其改名shadow或繞過guard。固定成本profile及tick版本目前僅核實至2026-11-20，不能默默套進未來持有期。下一項為最小版本化runtime/target接合及明確blocked/skip、歷史重播、既有job依賴接線；不解除原contract或正式發布門檻。自然20:00預測與首筆成熟結果仍PENDING_OBSERVATION。
+
+**步驟3：尚未執行新fit。** 已先凍結有限實驗協議 `work/v3-2330-bounded-improvement-protocol.json`；C0原L2 .5/1、C1固定5/10，2023下半年/2024上下半年內部前推，真正label_end+5交易日embargo；C2無核准新增歷史特徵版本而BLOCKED_DATA，不新增抓取。判準、資料角色、相依區塊區間及最大組數已先記錄，2026不作選擇。待步驟2工程驗收即執行，不等待自然觀測成熟。
+
+正式MySQL無寫入、migration、授權更動或新worker啟用；本輪僅本機研究只讀盤點、逐筆派生報告、API GET及協議封存。最近相關72 passed仍引用其原log，本輪沒有冒稱新全套回歸。主目標及補充步驟1→2→3持續執行中，不宣告P6或全部目標完成。
+
+
+## 2026-11-23 03:11 補充路線圖步驟1～3實跑
+
+步驟1基準收尾DONE_VERIFIED/RESEARCH_ONLY，2366列明細與API一致。步驟2真實資料歷史predict→save→evaluate、重跑0通過，已接既有shadow/absolute結算/查閱；自然推論仍因成本contract只涵蓋至11/20而BLOCKED_DATA、自然預測/成熟PENDING_OBSERVATION。既有20:00任務仍model-free，未暗中啟用raw配置。步驟3已執行預凍結C0/C1共36fit，3/5日三fold皆小幅改善，配對Brier/LogLoss區塊95%上界<0，可保留研究挑戰者；C2無新增合格PIT版本而BLOCKED_DATA。未新評2026、未發布、未覆寫模型。
+
+完整QA兩Python各1004 passed/52 skipped，最後查閱guard改動各33相關passed；正式MySQL唯讀1、29表筆數不變，Fugle/研究API HTTP200。所有研究局限及真實命令在docs/v3/V3_ROADMAP_2330_BATCH_REPORT.md；證據work/v3-2330-minimal-observation與work/v3-2330-bounded-experiment-3ad8687c9bb8。整體Goal仍IN_PROGRESS，不以補充小批次取代原P0～P6。下一步未來成本版本與既有任務選擇接線，不再開新搜尋輪。
+
+
+## 2026-11-23 04:02 未來成本、官方暖機與C0/C1並行研究接線
+
+已核對留存TWSE/MOF原件，新增11/23～12/31研究成本/tick版本，原經濟參數與歷史target不變；兩期限preflight已無成本缺項。官方最新日線明確連接既有官方批次暖機，價差衝突拒絕；新取得TWSA事後休市證據只append真實取得時間，未重算舊2026。21日預覽現在只缺尚未發生的11/23日K。
+
+固定C1 5/10在原訓練成員共6fit、0校準器，2025分類損失略改善但Ridge RMSE略變差；未新評2026。C0/C1×3/5共4研究runtime接入既有20:00配置，30天有限shadow、不發布。21:00接入原Composite action/conditional session證據，修正不能只讀coverage漏事件的adapter。任務定義未改、配置有備份；實跑waiting/no_inputs、0自然預測與結果，不能宣稱自然端到端完成。
+
+兩Python完整各1017/1017 passed、52 skipped、10 warnings；正式MySQL唯讀1、29表筆數不變。8125十三項HTTP200，真實Fugle/搜尋/熱門/歷史/新聞/研究API保留，無新視覺驗收。詳見docs/v3/V3_FORWARD_OBSERVATION_ACTIVATION_REPORT.md、work/v3-parallel-live-evidence.json及v3-parallel-activation-evidence.json。原Goal IN_PROGRESS；下一步原P6自然資料到站/成熟證據與其他P3～P5獨立缺口，不追加校準或2026調參。
+
+
+## 2026-11-23 04:12 P6近期研究觀測介面
+
+首頁模型可信度新增可展開的3/5日自然觀測/歷史重播/C0-C1版本，沿用黑灰樣式與既有60秒讀取；換股清空、晚回拒絕、重複選不重讀。實站發現中斷後切回的快取缺口已修復。8125 Edge真實API、1440/390/320零水平溢出、鍵盤/無JS/延遲換股及切回皆通過，page errors0；PNG已查看。最後UI相關雙Python各40 passed，Node11套；完整1017快照在UI之前，未混算。正式MySQL唯讀1/29表不變，無fit/2026新評估。詳見docs/v3/V3_RESEARCH_OBSERVATION_UI_REPORT.md與work/v3-observation-ui-20261123T041103/acceptance.json。Goal仍IN_PROGRESS，正式推薦關閉。
+
+
+## 2026-11-23 04:24 P6版本綁定前瞻診斷
+
+新增純讀取prospective monitor，接既有weekly v2：原始機率/實際現金標籤描述統計、註冊/模型/target/成熟時間核對、撤回優先、runtime到期提醒。未成熟/回播/版本不符不計分，不做fit/發布/2026新評估。真實Windows任務Running→Ready/result0，4個effective版本自然樣本皆0、metrics=null；同輸入重跑沿用原報告。不是自然週日觸發或成熟驗收。完整雙Python各1026/1026 passed、52 skipped、10 warnings；正式MySQL唯讀1/29表不變。詳見docs/v3/V3_P6_PROSPECTIVE_MONITOR_REPORT.md、work/v3-prospective-monitor-acceptance.json。Goal仍IN_PROGRESS；不把此工作替代校準漂移、紙上策略/資金回測或長期模型工程。
+
+
+## 2026-11-23 10:31 P5長期研究作業接線
+
+沿用既有long features/labels/Ridge，新增有界dry-run、train、evaluate分離管理命令；原門檻/126-252日契約、purging/embargo不變，manifest/索引身份/環境綁定及重跑不fit已驗證。Composite action adapter接入長期特徵與audit，避免coverage無事件。真實2330 v2候選1筆仍blocked，126/252成熟label0，四入口fit0/登錄0；來源及registry SHA未變。13HTTP200/Fugle保留，正式MySQL唯讀1/29表不變。最終雙Python各1033 passed、52 skipped、10 warnings。詳見docs/v3/V3_LONG_TRAINING_ORCHESTRATION_REPORT.md及work/v3-long-training-orchestration-evidence.json。使用者確認先只做2330、觀察室已找到；前端未再改，未擴股。P5真實資料BLOCKED_DATA/整體Goal IN_PROGRESS，並非短期fit退回0。
+
+
+## 2026-11-23 11:09 2330分鐘保存與覆蓋監控驗收
+
+新增15,951根既有分鐘快取／61日（8/21～11/20），真實取得11/23 10:37，逐批及整批重跑新增0；無原始逐根收據，historical_pit_certified=false，不啟動M1訓練。補分鐘coverage API、週報指紋，並修正fundamental/news/long兩庫未納入輸入指紋問題。正式MySQL唯讀1／29表不變，日K/calendar/registry SHA不變；8125九個GET HTTP200且Fugle即時來源保持。雙環境1049 passed, 52 skipped, 10 warnings in 152.41s／1049 passed, 52 skipped, 10 warnings in 173.98s。本輪fit0、無新標籤／發布／migration／前端變動；週報人工呼叫真實入口成功、重跑沿用，不稱自然觸發。完整證據見 V3_MINUTE_CACHE_PRESERVATION_REPORT.md。Goal IN_PROGRESS；僅2330，觀察室已解決，20:00自然觀測／長期PIT等限制仍保留。
+
+
+## 2026-11-23 11:15 P6凍結參考特徵診斷
+
+新增research_feature_monitor，接原prospective／weekly背景流程；依凍結訓練standardizer檢查事前快照SHA與原21日來源，輸出標準化距離／缺證據，不fit、不校準、不發布。四個2330 C0/C1×3/5真實前瞻向量目前0、pending_prospective_inputs；人工Windows入口成功、重跑沿用，不能宣稱統計漂移驗證或自然觸發。正式MySQL唯讀1／29表、主要archive／registry SHA不變。雙Python 1058 passed, 52 skipped, 10 warnings in 177.43s／1058 passed, 52 skipped, 10 warnings in 181.76s；相關26 passed。完整紀錄 V3_FEATURE_INPUT_MONITOR_REPORT.md、work/v3-feature-distance-acceptance.json。Goal IN_PROGRESS；研究觀察室已解決、只2330、長期與自然成熟等資料限制保留。
+
+
+## 2026-11-23 11:24 M1盤中PIT研究快照
+
+新增獨立intraday-observed-price-input-v1／管理命令，沿用既有價格／日曆／FeatureStore／minute-entry-v2數學，與日線模型分離。完成K、實際到站、歷史同鐘點、10先前交易日及股張單位核對，ready輸入亦不冒充3/5日label。真實11/23 10:30與11/20 10:30均blocked、inserted0；前者分鐘實際取得晚於訊號、後者日曆當時未留存；未建立假快照、fit0。Fugle盤中端點未在共享唯讀allowlist啟用，未繞過或冒險重試403。正式MySQL唯讀1／29表、主要archive／registry SHA不變。雙Python 1063 passed, 52 skipped, 10 warnings in 156.81s／1063 passed, 52 skipped, 10 warnings in 158.51s，相關42 passed。詳見V3_INTRADAY_INPUT_READINESS_REPORT.md及work/v3-intraday-input-acceptance.json。僅2330、觀察室不再修改；Goal IN_PROGRESS，下一步獨立盤中成交與現金標籤工程／合法新分鐘觀測。
+
+
+## 2026-11-23 11:39 M1盤中3/5日獨立現金結算核心
+
+新增research_intraday_labels／research_intraday_settlement／audit_intraday_cash_readiness，沿用費稅與shareholder_path，不改日線v2標籤／模型。明訂entry部分日算day1，訊號後首根分鐘開盤／exit13:30僅條件式情境，入場前低點不算後續風險；原始receipt／當日限制／action缺漏不造交易。實際11/23 10:30候選兩期限未成熟且缺輸入；3日11/25、5日11/27，M1已存標籤0／fit0，不假報ready。正式MySQL唯讀1／29表與主要archive SHA不變。8125四項HTTP200，Fugle真實報價2040.00／研究API仍null機率。相關63 passed，雙Python 1081 passed, 52 skipped, 10 warnings in 152.26s／1081 passed, 52 skipped, 10 warnings in 156.55s。詳見V3_INTRADAY_CASH_LABEL_ENGINE_REPORT.md及work/v3-intraday-label-acceptance.json。Goal IN_PROGRESS；僅2330，尚需M1標籤持久層／訓練與真實資料／成熟，原日線fit保留。
+
+
+## 2026-11-23 12:38:58 台北｜M1 持久層最終驗收（最新檢查點）
+
+狀態 **M1_LABEL_PERSISTENCE_VERIFIED**，**不是 M1_MODEL_READY**。本段為最新狀態，先前數字保留作歷史檢查點。
+Python 3.10／3.12 完整回歸各 1094 passed、52 skipped、10 warnings；兩邊 Django check 0 issues、退出碼皆 0；針對性 36 passed。
+3／5 日各 1 筆稽核、真實 PIT 快照 0、合格標籤 0、可訓練樣本 0、本輪 fit 0；重跑新增 0／重算 0。
+成熟與缺證據獨立、A→撤回→A 恢復及冪等、原始 HTTP SHA 不可由快取 SHA 替代均已通過隔離測試；不代表真實交易績效。
+正式 MySQL session read_only=1、29 表筆數不變；25 原 archive／registry SHA 不變，9 任務 XML 不變；Guard／allowlist／配額政策未改。
+8125 Fugle 真實報價 HTTP200；M1 仍 research_only、servable=false。來源權限 BLOCKED_SOURCE_PERMISSION；下一自然觀測 PENDING_OBSERVATION，不訓練、不註冊排程。
+完整驗收：docs/v3/M1_LABEL_PERSISTENCE_FINAL_ACCEPTANCE_20261123_123858.md；機器證據：work/v3-m1-label-persistence-verified-20261123_123858.json。總 Goal 維持 IN_PROGRESS。

@@ -1,0 +1,20 @@
+{% load static %}
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <meta name="description" content="台股觀測室：即時行情、量價與研究資料。">
+  <title>{% block title %}台股觀測室{% endblock %}｜Market Room</title>
+  <link rel="stylesheet" href="{% static 'market/css/app.css' %}?v=022ce8ef83aefec2">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% block content %}{% endblock %}
+  <footer class="site-footer shell">
+    <p>行情與日線由頁面標示的來源提供。分析資料未就緒時會標示資料狀態，不以示範內容補值。資訊僅供觀察，不構成投資建議。</p>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

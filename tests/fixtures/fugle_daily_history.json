@@ -1,0 +1,26 @@
+{
+  "symbol": "2330",
+  "type": "EQUITY",
+  "exchange": "TWSE",
+  "market": "TSE",
+  "timeframe": "D",
+  "sort": "asc",
+  "data": [
+    {
+      "date": "2026-10-09",
+      "open": 123.0,
+      "high": 124.0,
+      "low": 122.5,
+      "close": 123.5,
+      "volume": 12345678
+    },
+    {
+      "date": "2026-10-12",
+      "open": 124.0,
+      "high": 125.5,
+      "low": 123.5,
+      "close": 125.0,
+      "volume": 8765432
+    }
+  ]
+}

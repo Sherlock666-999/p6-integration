@@ -1,0 +1,42 @@
+P5 本機獨立驗收結果 — 本機通過／外部部署待驗
+
+建立時間：2026-10-12 18:54:51 CST（Asia/Taipei）
+檢驗 chat：檢驗台股網站各階段完整性
+實作 chat：台股網站
+正常網站：http://127.0.0.1:8123/
+被驗證版本：本次 ZIP 的 DELIVERY_MANIFEST.json；基準交付 SHA-256 為
+cd6e0101ef923e7c196688ff3ffc28ecd0b81def34544f8224394fdcbbc85d97。
+
+結論與放行範圍
+P5 本機交付通過：實際 MySQL 8.4 整合、真實盤後行情網站、操作防錯、備份還原及重啟持久性都有證據。可以繼續 P5 的外部部署驗證；Docker、Aiven TLS、Render／公開 HTTPS、雲端 cold start／health／quota／rollback 尚未驗，不能宣稱公開網站或整體 P5 已完整完成。依計畫 P6 需要適用授權與明確範圍，目前不啟動。
+使用者在實作 chat 允許僅因瀏覽器工具限制時繼續；本次實際完成了修正後瀏覽器操作，沒有以該豁免代替畫面驗證。實作 chat 曾因額度中斷，其後檢驗 chat 完成一行程式修正、正常網站 GUI 複驗及最終乾淨封裝，並回報實作 chat。
+
+R07 — 真實 MySQL 8.4
+官方 MySQL 8.4.11 在 127.0.0.1:33306 隔離執行；Python 3.12.14、Django 5.2.18、mysqlclient 2.3.0。contenttypes 0001／0002、market 0001／0002 共四筆 migration；六張表皆 InnoDB。
+實作與檢驗分別使用 test_p5_r07_20261012、test_p5_review_r07_20261012，檢驗完整 pytest 為 127 passed、0 failed、0 skipped、3 個既有 migration 棄用警告，4.75 秒。應用資料逐列雜湊測前／測後相同，一次性測試 schema 不存在。兩個 lease 測試只將固定歷史時間改為 timezone.now()；產品 lease 與算法沒有改動。
+真實同步：Instrument 1,085、DailyPrice 1,083、QuoteCache 1,080、RefreshState 1；2330 的盤後價格 2,540.00 元，來源 OpenDataProvider，來源交易日 2026-10-12。
+
+正常網站 GUI — 日期缺陷修正及回歸
+發現：套用報價時的快照沒有保存 trade_date，導致行情已顯示正確日期，買價來源卻說交易日未提供。
+修正：market/static/market/js/app.js 的 applyQuotePrice() 增加 trade_date: state.quote.trade_date ?? null；只保存原來源日期，不補造日期、不改價格、不改計算核心。
+檢驗使用 Codex In-app Browser，操作正常 config.settings、真實 MySQL、OpenDataProvider（非 BrowserFixture）。重新載入首頁後買價留白；搜尋及選取 2330 不會偷偷填價。兩個明確套用按鈕均成功；套用後顯示 2330／2,540.00／OpenDataProvider／盤後／交易日 2026-10-12。
+重新載入行情保留已帶入日期。切換 2317 保留 2330 買價及原日期，且說明尚未帶入新股票；手動修改 2500 改標手動來源。1 張換算 1,000 股，總支出 2,543,620.00 元；2 張換算 2,000 股，總支出 5,087,239.00 元；兩平價均為 2,555.00 元。
+日收盤圖表及可讀文字表格存在；只有 2026-10-12 一筆時明確提示不足完整日線，沒有製造歷史。先前已核准的 UX01–UX06 與 390／768／1440px 回歸證據仍有效，本次一行來源快照修正不改變版面或算法。保存五組 DOM 紀錄、六項檢查及整頁實測截圖。
+
+R10 — 備份還原及重啟
+實作使用官方 mysqldump 將 stock_p5_local 還原至 stock_p5_restore_20261012；dump 390,804 bytes，SHA-256 5b33e4b95739f1f806e7045b54ee5dec1590726ff82d59aa6bafc78f6bd92cfb。
+檢驗另以 SELECT 查兩個資料庫，四張業務表、django_migrations、django_content_type 的筆數及逐列 SHA-256、日期範圍、2330 來源／價格／日期全部相同。其結果也與 R07 完整 pytest 後保存的應用雜湊相同，確認重啟後資料保留；檢驗沒有對應用資料寫入。
+隔離 MySQL 原 PID 14472 變為 16276；本機網站原 PID 25968 變為 32336。複核 listen：127.0.0.1:33306 為 16276，127.0.0.1:8123 為 32336；XAMPP 3306 仍為原 PID 8900（起始時間 2026-10-11 18:29:51），未修改原 XAMPP。實作保存的重啟後首頁／instruments／quote／history 全部 HTTP 200，本次 GUI 另外驗證重啟後網站可正常使用。
+SQL 備份與實際連線設定只留私人工作目錄，不放入 ZIP。
+
+修正後 production static
+Node --check 通過。重新 collectstatic 成功；新行程以 DEBUG=False、正常設定檔、虛構 production 值及 dummy CA 做資產檢查：首頁 200、CSS 200／11,794 bytes、app JS 200／47,932 bytes、Chart.js 200／208,480 bytes；未知 Host 400，HTTP 轉 HTTPS 301。check --deploy 只有既有 security.W021（HSTS preload），沒有真實 TLS 或雲端連線。
+
+計畫與算法保持核准版
+PROJECT_PLAN.md SHA-256：668991eda3cab306fc7dd98009118df8f4c17bbb14ce356f3cbecb5f213ec36f
+calculator.py SHA-256：4564082833f8de70f99c4033ab4f7e9bc4f04c511d9f452eb2ac0b2d407b1ce6
+沒有新增 migration 或金融算法。此輪產品程式只修復行情快照的日期；另有兩個測試時間修正及 TASKS／REVIEW／acceptance／deployment 文件更新。ZIP 以已接受交付的來源檔白名單封裝，另附受控檢驗證據與 manifest，排除 .env、密鑰、私人 SQL、work、venv、生成 staticfiles 及快取。
+
+下一步仍在 P5
+先驗 Docker image build／run 及 entrypoint，再接續已授權正式環境的 Aiven CA/TLS、Render/public HTTPS、health check、冷啟動、雲端備份還原／重部署持久性／quota／rollback。現有環境缺 Docker 與雲端登入／連線設定，尚未執行這些項目；不要建立帳號、接受條款或啟用付費服務。自選股／熱門股／即時行情仍依原計畫及授權條件，沒有提早加入本輪。
+完成通知才觸發檢驗，不啟用定時待命；原 automation 保持 PAUSED。

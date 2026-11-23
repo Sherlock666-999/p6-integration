@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.production.example
+.venv/
+venv/
+work/
+.git/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.log
+staticfiles/
+tests/
+review_checks/
+P1_REVIEW_APPROVAL.md
+P2_HANDOFF.md

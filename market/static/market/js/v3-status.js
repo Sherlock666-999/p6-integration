@@ -1,0 +1,254 @@
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const panel = $("v3-status-panel");
+  if (!panel) return;
+  const TTL = 60_000;
+  const cache = new Map();
+  const labels = { "3d": "3 日", "5d": "5 日", "6m": "6 月", "12m": "12 月" };
+  const reasons = {
+    no_approved_serving_model: "尚無通過該期間驗證及發布審查的模型。",
+    no_saved_input_snapshot_for_this_product: "尚無完整、已保存的模型輸入。",
+    corporate_action_coverage_not_complete: "除權息、拆併等公司行為歷史與完整性證明不足。",
+    price_calendar_gap_or_unexpected_session: "日線缺日與交易日曆的差異尚未核實。",
+    official_calendar_not_observed_at_cutoff: "尚無當時已取得的官方交易日曆。",
+    company_not_observed_at_cutoff: "尚無當時已取得的公司主檔。",
+    historical_pit_and_execution_not_certified: "資料可得時間與可成交條件尚未完整核實。",
+    sealed_final_holdout_not_certified: "尚無經確認且未用於調參的封存樣本外驗證。",
+    production_runtime_and_review_not_approved: "尚未通過正式服務審查。",
+    frozen_historical_fold_is_not_a_live_model: "此版本用於固定歷史研究，不是目前可服務模型。",
+    no_linked_complete_evaluation_for_this_artifact: "此研究版本尚無完整連結評估。",
+    brier_improvement: "機率預測尚未通過基準比較門檻。",
+    sample_size: "樣本外期間或樣本數尚未達到研究門檻。",
+    all_folds_calibrated: "部分歷史測試尚未完成機率校準。",
+    comparable_baseline_count: "尚未確認與基準使用相同樣本。",
+    calibration_ece: "機率校準尚未通過門檻。",
+    selected_sample_size: "高預測組樣本數不足。",
+    positive_dependent_return_interval: "成本後報酬的不確定區間未支持正收益。",
+  };
+  let selected = null, generation = 0, controller = null, inFlight = false, timer = null;
+  let coverageAt = 0, coverageInFlight = false, coverageController = null, retryAt = 0;
+  const keyOf = (stock) => `${stock.exchange}:${stock.symbol}`;
+  const timeText = (value) => {
+    const date = value ? new Date(value) : null;
+    return date && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("zh-TW", {
+      timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    }).format(date) + " 台北" : "尚無紀錄";
+  };
+  const reasonText = (code) => reasons[code] || "尚缺必要資料或驗證，暫不提供判斷。";
+  function list(id, messages) {
+    const node = $(id);
+    node.replaceChildren();
+    messages.forEach((message) => { const item = document.createElement("li"); item.textContent = message; node.appendChild(item); });
+  }
+  function periods(data = null) {
+    const node = $("v3-periods");
+    node.replaceChildren();
+    Object.entries(labels).forEach(([key, label]) => {
+      const row = document.createElement("div");
+      const heading = document.createElement("dt"); heading.textContent = label;
+      const value = document.createElement("dd"); value.textContent = "淨報酬 — · 風險 —";
+      const status = document.createElement("dd"); status.textContent = data ? "待驗證" : selected ? "讀取中" : "待選股";
+      row.append(heading, value, status); node.appendChild(row);
+    });
+  }
+  function resetStock() {
+    $("v3-observation-status").textContent = selected?.exchange === "TWSE" && selected?.symbol === "2330" ? "正在讀取2330已保存的研究觀測…" : "目前僅提供上市2330研究試行；此股尚無本批次觀測。";
+    list("v3-observations", ["尚無可顯示的事前觀測；歷史重播與自然結果分開統計。"]);
+    $("v3-observation-links").hidden = true;
+    $("v3-stock").textContent = selected ? `${selected.symbol} ${selected.name} · ${selected.exchange === "TPEX" ? "上櫃" : "上市"}` : "選擇股票以查看最近保存的狀態";
+    $("v3-now-status").textContent = $("v3-limit-status").textContent = selected ? "讀取最近狀態…" : "等待選股";
+    $("v3-now-return").textContent = $("v3-now-risk").textContent = $("v3-limit-price").textContent = "—";
+    $("v3-now-reason").textContent = "尚無經驗證的模型輸出。";
+    $("v3-now-detail").textContent = "尚無有效訊號；無法量化進場後的最大跌幅。";
+    $("v3-limit-reason").textContent = "尚無通過驗證的限價模型。";
+    $("v3-limit-expiry").textContent = "未建立委託計畫";
+    list("v3-period-reasons", [selected ? "正在讀取所選股票的資料缺項。" : "選股後查看各期間的資料缺項。"]);
+    $("v3-checked-at").textContent = "模型預測時間：尚無有效預測。";
+    $("v3-feedback").textContent = selected ? "正在讀取這檔股票最近保存的狀態…" : "選擇股票以查看最近保存的狀態。";
+    periods();
+  }
+  function renderModels(data) {
+    if (!data || !Array.isArray(data.models)) throw new Error("invalid model status");
+    $("v3-trust-status").textContent = "待驗證";
+    $("v3-model-version").textContent = "尚無核准版本";
+    $("v3-model-summary").textContent = `全站研究登錄 ${data.registered_artifacts} 筆；目前沒有可服務的 V3 模型。`;
+    const models = [...data.models].sort((a, b) => Number(b.artifact_kind === "evaluation_report") - Number(a.artifact_kind === "evaluation_report"));
+    const messages = models.slice(0, 6).map((model) => {
+      const horizon = model.horizon === 1 ? "隔日" : `${model.horizon} 日`;
+      const blocker = (model.blockers || []).find((code) => code !== "production_runtime_and_review_not_approved");
+      return `${horizon}研究 · ${model.version} · ${reasonText(blocker)} 登錄時間：${timeText(model.created_at)}`;
+    });
+    if (models.length > 6) messages.push(`另有 ${models.length - 6} 筆歷史研究版本，尚非可服務模型。`);
+    list("v3-model-reasons", messages.length ? messages : ["尚無可核對的模型登錄；不產生示範勝率。"]);
+  }
+  function validOverview(data, stock) {
+    const products = { intraday: "3d", next_limit: "1d", "3d": "3d", "5d": "5d", "6m": "6m", "12m": "12m" };
+    return data?.symbol === stock.symbol && data.exchange === stock.exchange && Array.isArray(data.model_status?.models)
+      && Number.isInteger(data.model_status.registered_artifacts) && data.model_status.registered_artifacts >= 0
+      && data.model_status.models.length === data.model_status.registered_artifacts && data.model_status.models.length <= 200
+      && data.model_status.models.every((model) => typeof model.version === "string" && Array.isArray(model.blockers))
+      && Object.entries(products).every(([key, horizon]) => data.products?.[key]?.symbol === stock.symbol
+        && data.products[key].exchange === stock.exchange && data.products[key].horizon === horizon && Array.isArray(data.products[key].missing));
+  }
+  function render(data, { cached = false, stale = false } = {}) {
+    const now = data.products.intraday, limit = data.products.next_limit;
+    $("v3-now-status").textContent = $("v3-limit-status").textContent = "待驗證 · 暫不評級";
+    $("v3-now-reason").textContent = now.reason || reasonText("no_approved_serving_model");
+    $("v3-now-detail").textContent = `模型資料截至：${timeText(now.data_as_of)}。尚無有效訊號，無法量化進場後最大跌幅；不以新聞偏多代替量價或風險驗證。`;
+    $("v3-limit-reason").textContent = limit.reason || "成交條件與淨收益未完成驗證。";
+    periods(data);
+    const periodReasons = Object.entries(labels).map(([key, label]) => {
+      const item = data.products[key];
+      const missing = [...new Set(item.missing || [])].slice(0, 3).map(reasonText).join(" ");
+      return `${label}：${missing} 資料截至：${timeText(item.data_as_of)}。`;
+    });
+    list("v3-period-reasons", periodReasons);
+    renderModels(data.model_status);
+    $("v3-checked-at").textContent = `最近狀態讀取：${timeText(data.as_of)}${cached ? "（沿用已讀狀態）" : ""}。這不是新的模型評估或預測時間。`;
+    $("v3-feedback").textContent = stale ? "較舊紀錄：狀態檢查失敗或尚待更新，不能當成新的買進訊號。" : "已讀取此股票的研究狀態；沒有核准模型，暫不提供 V3 勝率或評級。";
+    const observations = selected && cache.get(keyOf(selected))?.observations;
+    if (observations) renderObservations(observations, stale || cache.get(keyOf(selected)).observationsStale);
+  }
+  function renderObservations(items, stale = false) {
+    const lines = [];
+    items.forEach((data) => {
+      const live = data.prospective, settled = live.filter((r) => r.result_status === "settled_research");
+      lines.push(`${data.horizon}日｜已讀自然事前觀測 ${live.length} 筆、其中已成熟 ${settled.length} 筆（最近最多100筆）；歷史工程重播 ${data.historical_replay.length} 筆（非事前預測）。`);
+      const chosen = data.runtime_status.filter((r) => r.selected_for_next_job);
+      chosen.forEach((r) => lines.push(`${data.horizon}日 · ${r.model_id === "2330-C1-logistic-runtime-v1" ? "C1 固定研究候選" : "C0 保留基準"} · ${r.model_version}：${r.status === "cost_calendar_preflight_ready" ? "成本與日曆預檢就緒，仍需當日資料及有效時間" : "證據或有效時間不足，暫停推論"}。`));
+      if (live.length) {
+        const latest = [...live].sort((a, b) => String(b.signal_at).localeCompare(String(a.signal_at)))[0];
+        lines.push(`${data.horizon}日最近訊號：${timeText(latest.signal_at)}；實際保存：${timeText(latest.prediction_created_at)}。`);
+      }
+    });
+    $("v3-observation-status").textContent = stale ? "沿用較舊研究觀測；尚未確認更新，不是新的評估。" : "2330 · 僅查閱既有研究紀錄，不在選股時訓練；缺成熟結果不代表零報酬。";
+    list("v3-observations", lines);
+    $("v3-observation-links").hidden = false;
+  }
+  async function loadObservations(stock, key, version, signal) {
+    if (stock.exchange !== "TWSE" || stock.symbol !== "2330") return;
+    try {
+      const items = await Promise.all([3, 5].map((h) => json(`/api/v3/research-observations/2330/?horizon=${h}d`, signal)));
+      if (version !== generation || !selected || keyOf(selected) !== key || signal.aborted) return;
+      if (!items.every((d, i) => d.symbol === stock.symbol && d.exchange === stock.exchange && d.horizon === [3, 5][i]
+        && d.research_only === true && d.servable === false && Array.isArray(d.prospective) && d.prospective.length <= 100
+        && Array.isArray(d.historical_replay) && d.historical_replay.length <= 100
+        && Array.isArray(d.runtime_status) && d.runtime_status.length <= 30)) throw new Error("invalid observation identity");
+      const entry = cache.get(key);
+      if (entry) { entry.observations = items; entry.observationsStale = false; }
+      renderObservations(items);
+    } catch (error) {
+      if (version !== generation || !selected || keyOf(selected) !== key) return;
+      const retained = cache.get(key);
+      if (retained?.observations) { retained.observationsStale = true; renderObservations(retained.observations, true); return; }
+      $("v3-observation-status").textContent = "研究觀測暫時無法讀取；不假設已有事前預測或成熟績效。";
+      list("v3-observations", ["行情、新聞及其他模型狀態仍各自運作。"]);
+      $("v3-observation-links").hidden = true;
+    }
+  }
+  async function json(url, signal) {
+    const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal });
+    if (!response.ok) {
+      const error = new Error("status unavailable");
+      error.status = response.status; error.retryAfter = response.headers.get("Retry-After"); throw error;
+    }
+    if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("Content-Type") || "")) throw new Error("non-json status");
+    return response.json();
+  }
+  function schedule(delay = TTL) {
+    if (timer) window.clearTimeout(timer);
+    timer = null;
+    if (selected && !document.hidden) timer = window.setTimeout(() => update(), Math.max(1000, delay));
+  }
+  async function update() {
+    if (!selected || document.hidden || inFlight) return;
+    if (Date.now() < retryAt) { $("v3-feedback").textContent = "查詢頻率已達上限，待允許時間後自動檢查；不產生新評級。"; schedule(retryAt - Date.now()); return; }
+    const stock = selected, key = keyOf(stock), version = generation;
+    const abort = new AbortController(); controller = abort; inFlight = true;
+    panel.setAttribute("aria-busy", "true"); $("v3-refresh").disabled = true;
+    let timedOut = false, delay = TTL;
+    const timeout = window.setTimeout(() => { timedOut = true; abort.abort(); }, 8000);
+    try {
+      const data = await json(`/api/v3/overview/${encodeURIComponent(stock.symbol)}/?market=${encodeURIComponent(stock.exchange)}`, abort.signal);
+      if (version !== generation || !selected || keyOf(selected) !== key || abort.signal.aborted) return;
+      if (!validOverview(data, stock)) throw new Error("stock identity mismatch");
+      const retainedObservations = cache.get(key)?.observations;
+      cache.delete(key); cache.set(key, { data, receivedAt: Date.now(), observations: retainedObservations, observationsStale: true });
+      if (cache.size > 30) cache.delete(cache.keys().next().value);
+      render(data); loadCoverage();
+      await loadObservations(stock, key, version, abort.signal);
+    } catch (error) {
+      if (version !== generation || !selected || keyOf(selected) !== key) return;
+      const old = cache.get(key);
+      if (old) render(old.data, { cached: true, stale: true });
+      else {
+        $("v3-now-status").textContent = $("v3-limit-status").textContent = "暫無法驗證";
+        $("v3-feedback").textContent = timedOut ? "狀態查詢逾時，稍後重試。行情與新聞仍各自更新。" : "V3 狀態暫時無法取得，未產生新評級；行情與新聞仍各自更新。";
+        periods({});
+      }
+      const seconds = Number(error.retryAfter);
+      delay = error.status === 429 && Number.isFinite(seconds) && seconds > 0 ? Math.max(10, Math.min(3600, seconds)) * 1000 : 30_000;
+      if (error.status === 429) retryAt = Date.now() + delay;
+    } finally {
+      window.clearTimeout(timeout);
+      if (version === generation && selected && keyOf(selected) === key) {
+        inFlight = false; controller = null; panel.setAttribute("aria-busy", "false"); $("v3-refresh").disabled = false; schedule(delay);
+      }
+    }
+  }
+  async function loadCoverage() {
+    if (coverageInFlight || document.hidden || coverageAt && Date.now() - coverageAt < 300_000) return;
+    coverageInFlight = true;
+    const abort = new AbortController(); coverageController = abort;
+    const timeout = window.setTimeout(() => abort.abort(), 8000);
+    try {
+      const data = await json("/api/v3/data-coverage/", abort.signal);
+      const names = { prices: "日線", fundamentals: "財報", news: "新聞修訂", companies: "公司主檔", calendars: "交易日曆", corporate_actions: "公司行為", action_coverage: "行為完整證明", long_labels: "成熟長期標籤" };
+      list("v3-coverage", Object.entries(names).map(([key, label]) => {
+        const item = data.research_archives?.[key];
+        return `${label}：${Number.isInteger(item?.known_version_rows) ? `${item.known_version_rows} 版本列` : "未取得"}${item?.data_from ? `；資料 ${item.data_from.slice(0, 10)} 至 ${item.data_to.slice(0, 10)}` : ""}。`;
+      }));
+      $("v3-coverage-status").textContent = "僅列已保存研究資料；缺公司行為與成熟驗證不會自動放行模型。";
+      coverageAt = Date.now();
+    } catch (error) {
+      $("v3-coverage-status").textContent = "覆蓋狀態暫時無法取得；不假設資料完整。";
+      const seconds = Number(error.retryAfter);
+      if (error.status === 429) retryAt = Date.now() + Math.max(10, Number.isFinite(seconds) && seconds > 0 ? Math.min(3600, seconds) : 30) * 1000;
+    } finally { window.clearTimeout(timeout); coverageInFlight = false; coverageController = null; }
+  }
+  function select(stock) {
+    if (!stock || typeof stock.symbol !== "string" || !["TWSE", "TPEX"].includes(stock.exchange)) return;
+    const key = keyOf(stock);
+    if (selected && keyOf(selected) === key && inFlight) return;
+    generation += 1;
+    if (controller) controller.abort();
+    if (timer) window.clearTimeout(timer);
+    controller = null; inFlight = false;
+    selected = { symbol: stock.symbol, exchange: stock.exchange, name: String(stock.name || "") };
+    resetStock(); $("v3-refresh").disabled = false; panel.setAttribute("aria-busy", "false");
+    const old = cache.get(key);
+    if (old) render(old.data, { cached: true, stale: Date.now() - old.receivedAt >= TTL });
+    if (old && Date.now() - old.receivedAt < TTL && (selected.exchange !== "TWSE" || selected.symbol !== "2330" || old.observations)) schedule(TTL - (Date.now() - old.receivedAt));
+    else update();
+  }
+  function clear() {
+    generation += 1; selected = null;
+    if (controller) controller.abort();
+    if (timer) window.clearTimeout(timer);
+    controller = null; timer = null; inFlight = false;
+    panel.setAttribute("aria-busy", "false"); $("v3-refresh").disabled = true;
+    resetStock(); $("v3-feedback").textContent = "選擇股票以查看最近保存的狀態。";
+  }
+  $("v3-refresh").addEventListener("click", () => update());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      generation += 1;
+      if (controller) controller.abort();
+      if (coverageController) coverageController.abort();
+      if (timer) window.clearTimeout(timer);
+      inFlight = false; controller = null; timer = null; panel.setAttribute("aria-busy", "false");
+    } else if (selected) select(selected);
+  });
+  window.TWStockV3 = Object.freeze({ select, clear });
+})();

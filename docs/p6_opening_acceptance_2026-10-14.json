@@ -1,0 +1,111 @@
+{
+  "date": "2026-10-14T09:26:16.814108+08:00",
+  "scope": "Private local P6 actual opening quote/history and presentation acceptance only; cloud not accepted",
+  "opening_trigger": "2026-10-14T09:07:06+08:00",
+  "night_live_test": "skipped by explicit human request; not passed",
+  "actual_gui_follow_prices": [
+    "2409 34.50 -> 34.55",
+    "2330 2505 -> 2510 -> 2515 -> 2520"
+  ],
+  "real_manual_stop_passed": true,
+  "manual_observation_seconds": 50.096,
+  "history_recovered": true,
+  "oui01": {
+    "css_sha256": "2fa4589732e3530e590f3304ab5170c1ccd81a57c0d008ca81dbe8e245f097f3",
+    "js_sha256": "3fd763d3ce7a2fd06d0f395a09e209a056f05514ff10ee976dac501097c8fa9f",
+    "four_width_cases": [
+      {
+        "width": 390,
+        "phases": [
+          "expired",
+          "failure",
+          "follow",
+          "manual",
+          "recovered"
+        ],
+        "max_size_or_relative_position_delta_px": 2.288818353690658e-05,
+        "no_horizontal_document_overflow": true,
+        "no_hint_clipping": true,
+        "focus_and_selection": true,
+        "source_snapshot_present": true,
+        "failure_preserves_buy": true,
+        "recovery_changes_buy": true,
+        "passed": true
+      },
+      {
+        "width": 621,
+        "phases": [
+          "expired",
+          "failure",
+          "follow",
+          "manual",
+          "recovered"
+        ],
+        "max_size_or_relative_position_delta_px": 0.05209350585934658,
+        "no_horizontal_document_overflow": true,
+        "no_hint_clipping": true,
+        "focus_and_selection": true,
+        "source_snapshot_present": true,
+        "failure_preserves_buy": true,
+        "recovery_changes_buy": true,
+        "passed": true
+      },
+      {
+        "width": 768,
+        "phases": [
+          "expired",
+          "failure",
+          "follow",
+          "manual",
+          "recovered"
+        ],
+        "max_size_or_relative_position_delta_px": 0,
+        "no_horizontal_document_overflow": true,
+        "no_hint_clipping": true,
+        "focus_and_selection": true,
+        "source_snapshot_present": true,
+        "failure_preserves_buy": true,
+        "recovery_changes_buy": true,
+        "passed": true
+      },
+      {
+        "width": 1440,
+        "phases": [
+          "expired",
+          "failure",
+          "follow",
+          "manual",
+          "recovered"
+        ],
+        "max_size_or_relative_position_delta_px": 0,
+        "no_horizontal_document_overflow": true,
+        "no_hint_clipping": true,
+        "focus_and_selection": true,
+        "source_snapshot_present": true,
+        "failure_preserves_buy": true,
+        "recovery_changes_buy": true,
+        "passed": true
+      }
+    ],
+    "controlled_fixture_no_db_or_market_requests": true,
+    "measurement_scope": "621 follow-to-expiry measured without user input, focus and scroll unchanged; other cases compared after deliberate viewport set and focus, using relative field geometry. No screenshot operations between paired samples."
+  },
+  "backend_source_unchanged": true,
+  "changed_backend_source": [],
+  "frontend_independent_cases": 36,
+  "frontend_failures": 0,
+  "immutable_backend_suite": 208,
+  "backend_independent_cases": 16,
+  "credentials_output": false,
+  "remaining": [
+    "credential-free archive/manifest acceptance",
+    "P5 cloud TLS and real deployment/operations acceptance"
+  ],
+  "limitations": [
+    "Snapshot request volume is aggregate localhost, cannot attribute individual clients.",
+    "Quote trade age includes last-trade inactivity and provider/local clock skew, not network latency.",
+    "Occasional upstream connection failure and shared throttling retain old data; no uninterrupted-availability guarantee.",
+    "No complete TWSE holiday calendar; weekday09:00 is recheck point."
+  ],
+  "local_acceptance_passed": true
+}

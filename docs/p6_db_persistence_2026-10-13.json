@@ -1,0 +1,79 @@
+{
+  "date": "2026-10-13",
+  "timezone": "Asia/Taipei",
+  "mysql_version": "8.4.11",
+  "port": 33308,
+  "permanent_runtime": "C:\\Users\\abcd2\\Documents\\Codex\\work\\p6-mysql84-runtime",
+  "permanent_data": "C:\\Users\\abcd2\\Documents\\Codex\\work\\p6-mysql84-runtime\\data",
+  "original_temp_data_retained": true,
+  "original_dated_temp_data_retained": true,
+  "binary_files_sha_matched": 275,
+  "offline_data_files_sha_matched": 182,
+  "ordered_row_and_column_hash_match": [
+    "source_vs_logical_restore",
+    "source_vs_migrated_runtime",
+    "source_vs_database_restart"
+  ],
+  "disposable_restore_schema_removed": true,
+  "xampp_pid_unchanged": 34072,
+  "mysql_launcher_pid": 16696,
+  "mysql_listener_pid": 18820,
+  "table_count": 11,
+  "tables": {
+    "django_content_type": {
+      "rows": 10,
+      "content_sha256": "c0d9914110a0ac3c62ec5fcbbcc4c518cfc5a0ee06bff236cb2adafd37b60dcb",
+      "columns_sha256": "a4653318cae472652be7ec592d556bada44b1468242084a20bcb81b8038fa8c6"
+    },
+    "django_migrations": {
+      "rows": 7,
+      "content_sha256": "781b6f7d4f6ab84ab3f35a0b045caa644e0826281554c79fbf90859c309e8df4",
+      "columns_sha256": "6e007588c8f91419aea88c8467eb83bff41231c1f240a58da1953723e6f04d8b"
+    },
+    "market_dailyprice": {
+      "rows": 1083,
+      "content_sha256": "7e9e99c99a75227a4468d475f3b3ca1fd8970c12969509005f6b7e9a96667a66",
+      "columns_sha256": "ac44d5bfd7e5d6f16c4d0f15b7c9fa04daf0210a1956433050c00efa8d7f4f94"
+    },
+    "market_historicalcandle": {
+      "rows": 1443,
+      "content_sha256": "801ca4e134376cf50e0f806f6ab5842f2e7f3f57219a55189099b77769a4d0a1",
+      "columns_sha256": "94517658adfda17fa9717bb8199c74bf0a158eb7082ec8484c1165528a092796"
+    },
+    "market_historicalseriescache": {
+      "rows": 6,
+      "content_sha256": "612b2eecbbb975c4d65c9d4d110f80b0fcda6e684765e79c3ebbb329c652deb1",
+      "columns_sha256": "42aa61ba0bb54fcbabc775d96c6a1eb808631699be39404e10d43e39c6f9d6bb"
+    },
+    "market_instrument": {
+      "rows": 1085,
+      "content_sha256": "f90335de75882b13c025ee338555f66772cab9b3e0514ecf52c1800cd77793fc",
+      "columns_sha256": "ed88e6300d869d72a14370ca13c482e49dd4b35440b6520c544272edb2848337"
+    },
+    "market_intradayquotecache": {
+      "rows": 15,
+      "content_sha256": "2d63fcf792ab4a9f678e833cdb5d555eacb953873a4eb0bae888cdcd4eaf433b",
+      "columns_sha256": "d12f93a1a6ff935ddd05e5656735aac2202f9249bdac3db5320cc850fa18b740"
+    },
+    "market_providercontrol": {
+      "rows": 2,
+      "content_sha256": "1d604449b6c22e1cace56dceb1dae1ee69e94e04ccfed5eef04a02dc4cffac31",
+      "columns_sha256": "2bd9412466d904b245ea321760465b44e1e74450e470a83535fb719392512303"
+    },
+    "market_providersymboluse": {
+      "rows": 11,
+      "content_sha256": "d9e77ed22f41c8f9a572a947d0220c5e3dac545b17d1f5f4282692024367d3b4",
+      "columns_sha256": "88d44036e492011d4d5779e47b1b4863b8faec93cef19d5cf4d37f0a20626173"
+    },
+    "market_quotecache": {
+      "rows": 1085,
+      "content_sha256": "97f7731ea35f2b3a09272d3db88c3ecb691a72a869160bce03cda2ea6b87a250",
+      "columns_sha256": "8a631a7f2a9bb01c5dbed73c76dc37a47ae5ba13b02df94a986e921c366e288c"
+    },
+    "market_refreshstate": {
+      "rows": 22,
+      "content_sha256": "95a592a9e297daa1f91d3cdd73903e0296f644ff54b74de84e184cc8831806fb",
+      "columns_sha256": "9a2d07022c7e459a8c35531962c5e5365cc06a2168f1c17c7d64a47fa648a590"
+    }
+  }
+}

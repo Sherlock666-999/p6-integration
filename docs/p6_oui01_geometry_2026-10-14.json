@@ -1,0 +1,1493 @@
+[
+  {
+    "at": "2026-10-14T01:21:36.759Z",
+    "phase": "621_follow",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.5833740234375
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.1875,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.77084350585935
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.20834350585935
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 606,
+    "disabled": false,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:22:38.321Z",
+    "phase": "390_follow",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 60.25
+      },
+      "calc-result": {
+        "clientHeight": 509,
+        "height": 510.28125,
+        "scrollHeight": 509,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 713.6041870117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 135.40625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 399.8229370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 371.2604370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 290.10418701171875
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 375,
+    "disabled": false,
+    "documentWidth": 375,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 3421.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  {
+    "at": "2026-10-14T01:22:38.693Z",
+    "phase": "768_follow",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 256.03125
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 671.3333740234375,
+        "x": 40.66666793823242,
+        "y": 776.6354370117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 331.1875
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 489.8854370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 461.3229370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 384.3333435058594,
+        "y": 256.03125
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 753,
+    "disabled": false,
+    "documentWidth": 753,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 2733.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 1024,
+      "width": 768
+    }
+  },
+  {
+    "at": "2026-10-14T01:22:39.039Z",
+    "phase": "1440_follow",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 126.375
+      },
+      "calc-result": {
+        "clientHeight": 426,
+        "height": 427.3125,
+        "scrollHeight": 426,
+        "width": 450.46875,
+        "x": 837.1979370117188,
+        "y": 752.625
+      },
+      "price-source-hint": {
+        "clientHeight": 163,
+        "height": 162.6875,
+        "scrollHeight": 163,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 220.5625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 427.8125
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 399.25
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.23959350585935,
+        "x": 1070.4271240234375,
+        "y": 126.375
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 1425,
+    "disabled": false,
+    "documentWidth": 1425,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 1339.3333740234375
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  },
+  {
+    "at": "2026-10-14T01:22:39.393Z",
+    "phase": "621_follow",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.5833740234375
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.1875,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.77084350585935
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.20834350585935
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 606,
+    "disabled": false,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:23:32.387Z",
+    "phase": "621_expired_no_input",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.53125
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.71875
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.15625
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 606,
+    "disabled": true,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "來源資料過期或更新未成功，保留最後有效報價。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:23:32.881Z",
+    "phase": "390_expired",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 60.25
+      },
+      "calc-result": {
+        "clientHeight": 509,
+        "height": 510.28125,
+        "scrollHeight": 509,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 713.6041870117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 135.40625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 399.8229370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 371.2604370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 290.10418701171875
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 375,
+    "disabled": true,
+    "documentWidth": 375,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 3421.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "來源資料過期或更新未成功，保留最後有效報價。",
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  {
+    "at": "2026-10-14T01:23:33.269Z",
+    "phase": "768_expired",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 256.03125
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 671.3333740234375,
+        "x": 40.66666793823242,
+        "y": 776.6354370117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 331.1875
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 489.8854370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 461.3229370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 384.3333435058594,
+        "y": 256.03125
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 753,
+    "disabled": true,
+    "documentWidth": 753,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 2733.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "來源資料過期或更新未成功，保留最後有效報價。",
+    "viewport": {
+      "height": 1024,
+      "width": 768
+    }
+  },
+  {
+    "at": "2026-10-14T01:23:33.823Z",
+    "phase": "1440_expired",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 126.375
+      },
+      "calc-result": {
+        "clientHeight": 426,
+        "height": 427.3125,
+        "scrollHeight": 426,
+        "width": 450.46875,
+        "x": 837.1979370117188,
+        "y": 752.625
+      },
+      "price-source-hint": {
+        "clientHeight": 163,
+        "height": 162.6875,
+        "scrollHeight": 163,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 220.5625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 427.8125
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 399.25
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.23959350585935,
+        "x": 1070.4271240234375,
+        "y": 126.375
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 1425,
+    "disabled": true,
+    "documentWidth": 1425,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 1339.3333740234375
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "來源資料過期或更新未成功，保留最後有效報價。",
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:09.622Z",
+    "phase": "390_failure",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 60.25
+      },
+      "calc-result": {
+        "clientHeight": 509,
+        "height": 510.28125,
+        "scrollHeight": 509,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 713.6041870117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 135.40625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 399.8229370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 371.2604370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 290.10418701171875
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 375,
+    "disabled": true,
+    "documentWidth": 375,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 3421.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "更新失敗；保留上次報價，行情跟隨暫停。",
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:09.996Z",
+    "phase": "621_failure",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.53125
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.71875
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.15625
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 606,
+    "disabled": true,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "更新失敗；保留上次報價，行情跟隨暫停。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:10.357Z",
+    "phase": "768_failure",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 256.03125
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 671.3333740234375,
+        "x": 40.66666793823242,
+        "y": 776.6354370117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 331.1875
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 489.8854370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 461.3229370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 384.3333435058594,
+        "y": 256.03125
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 753,
+    "disabled": true,
+    "documentWidth": 753,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 2733.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "更新失敗；保留上次報價，行情跟隨暫停。",
+    "viewport": {
+      "height": 1024,
+      "width": 768
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:10.721Z",
+    "phase": "1440_failure",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 126.375
+      },
+      "calc-result": {
+        "clientHeight": 426,
+        "height": 427.3125,
+        "scrollHeight": 426,
+        "width": 450.46875,
+        "x": 837.1979370117188,
+        "y": 752.625
+      },
+      "price-source-hint": {
+        "clientHeight": 163,
+        "height": 162.6875,
+        "scrollHeight": 163,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 220.5625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 427.8125
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 399.25
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.23959350585935,
+        "x": 1070.4271240234375,
+        "y": 126.375
+      }
+    },
+    "buy": "2515.00",
+    "clientWidth": 1425,
+    "disabled": true,
+    "documentWidth": 1425,
+    "focus": "quantity",
+    "hint": "行情跟隨已暫停；買進價格保留最近套用的 2330 2,515.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:21:33，等待新鮮且有效的行情。",
+    "scroll": {
+      "x": 0,
+      "y": 1339.3333740234375
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "更新失敗；保留上次報價，行情跟隨暫停。",
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:59.461Z",
+    "phase": "390_recovered",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 60.25
+      },
+      "calc-result": {
+        "clientHeight": 509,
+        "height": 510.28125,
+        "scrollHeight": 509,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 713.6041870117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 135.40625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 399.8229370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 371.2604370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 290.10418701171875
+      }
+    },
+    "buy": "2520.00",
+    "clientWidth": 375,
+    "disabled": false,
+    "documentWidth": 375,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,520.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:24:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 3421.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  {
+    "at": "2026-10-14T01:24:59.803Z",
+    "phase": "621_recovered",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.5833740234375
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.1875,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.77084350585935
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.20834350585935
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2520.00",
+    "clientWidth": 606,
+    "disabled": false,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,520.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:24:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:00.280Z",
+    "phase": "768_recovered",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 256.03125
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 671.3333740234375,
+        "x": 40.66666793823242,
+        "y": 776.6354370117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 331.1875
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 489.8854370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 461.3229370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 384.3333435058594,
+        "y": 256.03125
+      }
+    },
+    "buy": "2520.00",
+    "clientWidth": 753,
+    "disabled": false,
+    "documentWidth": 753,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,520.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:24:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 2733.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 1024,
+      "width": 768
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:00.781Z",
+    "phase": "1440_recovered",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 126.375
+      },
+      "calc-result": {
+        "clientHeight": 426,
+        "height": 427.3125,
+        "scrollHeight": 426,
+        "width": 450.46875,
+        "x": 837.1979370117188,
+        "y": 752.625
+      },
+      "price-source-hint": {
+        "clientHeight": 163,
+        "height": 162.6875,
+        "scrollHeight": 163,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 220.5625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 427.8125
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 399.25
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.23959350585935,
+        "x": 1070.4271240234375,
+        "y": 126.375
+      }
+    },
+    "buy": "2520.00",
+    "clientWidth": 1425,
+    "disabled": false,
+    "documentWidth": 1425,
+    "focus": "quantity",
+    "hint": "買價正跟隨 2330 的有效行情；最近套用 2330 2,520.00 元／股，來源 FugleRestProvider，即時行情來源，交易日 2026-10-14，擷取時間 2026/10/14 09:24:33。手動改價或切換股票會停止跟隨。",
+    "scroll": {
+      "x": 0,
+      "y": 1339.3333740234375
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:23.118Z",
+    "phase": "390_manual",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 71.58333587646484
+      },
+      "calc-result": {
+        "clientHeight": 509,
+        "height": 510.28125,
+        "scrollHeight": 509,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 724.9375
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 146.73959350585938
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 411.15625
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 382.59375
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 317.3333435058594,
+        "x": 28.666667938232425,
+        "y": 301.4375
+      }
+    },
+    "buy": "2500",
+    "clientWidth": 375,
+    "disabled": false,
+    "documentWidth": 375,
+    "focus": "quantity",
+    "hint": "買進價格為手動輸入（2500 元／股）；行情跟隨已停止。",
+    "scroll": {
+      "x": 0,
+      "y": 3410
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:23.509Z",
+    "phase": "621_manual",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": -10.166666984558104
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 524.6666870117188,
+        "x": 40.66666793823242,
+        "y": 567.53125
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 84.02083587646484
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 242.71875
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 254.33334350585935,
+        "x": 40.66666793823242,
+        "y": 214.15625
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 254.33334350585935,
+        "x": 311,
+        "y": -10.166666984558104
+      }
+    },
+    "buy": "2500",
+    "clientWidth": 606,
+    "disabled": false,
+    "documentWidth": 606,
+    "focus": "quantity",
+    "hint": "買進價格為手動輸入（2500 元／股）；行情跟隨已停止。",
+    "scroll": {
+      "x": 0,
+      "y": 3170
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 530,
+      "width": 621
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:24.029Z",
+    "phase": "768_manual",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 256.03125
+      },
+      "calc-result": {
+        "clientHeight": 406,
+        "height": 406.96875,
+        "scrollHeight": 406,
+        "width": 671.3333740234375,
+        "x": 40.66666793823242,
+        "y": 776.6354370117188
+      },
+      "price-source-hint": {
+        "clientHeight": 114,
+        "height": 114.13542175292967,
+        "scrollHeight": 114,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 331.1875
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 489.8854370117187
+      },
+      "quantity-field": {
+        "clientHeight": 123,
+        "height": 122.75,
+        "scrollHeight": 123,
+        "width": 327.66668701171875,
+        "x": 40.66666793823242,
+        "y": 461.3229370117187
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 327.66668701171875,
+        "x": 384.3333435058594,
+        "y": 256.03125
+      }
+    },
+    "buy": "2500",
+    "clientWidth": 753,
+    "disabled": false,
+    "documentWidth": 753,
+    "focus": "quantity",
+    "hint": "買進價格為手動輸入（2500 元／股）；行情跟隨已停止。",
+    "scroll": {
+      "x": 0,
+      "y": 2733.333251953125
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 1024,
+      "width": 768
+    }
+  },
+  {
+    "at": "2026-10-14T01:25:24.529Z",
+    "phase": "1440_manual",
+    "boxes": {
+      "buy-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 126.375
+      },
+      "calc-result": {
+        "clientHeight": 426,
+        "height": 427.3125,
+        "scrollHeight": 426,
+        "width": 450.46875,
+        "x": 837.1979370117188,
+        "y": 752.625
+      },
+      "price-source-hint": {
+        "clientHeight": 163,
+        "height": 162.6875,
+        "scrollHeight": 163,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 220.5625
+      },
+      "quantity": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 427.8125
+      },
+      "quantity-field": {
+        "clientHeight": 161,
+        "height": 160.8125,
+        "scrollHeight": 161,
+        "width": 217.2291717529297,
+        "x": 837.1979370117188,
+        "y": 399.25
+      },
+      "sell-price": {
+        "clientHeight": 43,
+        "height": 44.125,
+        "scrollHeight": 43,
+        "width": 217.23959350585935,
+        "x": 1070.4271240234375,
+        "y": 126.375
+      }
+    },
+    "buy": "2500",
+    "clientWidth": 1425,
+    "disabled": false,
+    "documentWidth": 1425,
+    "focus": "quantity",
+    "hint": "買進價格為手動輸入（2500 元／股）；行情跟隨已停止。",
+    "scroll": {
+      "x": 0,
+      "y": 1339.3333740234375
+    },
+    "selectionEnd": 1,
+    "selectionStart": 1,
+    "status": "報價已更新。",
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  }
+]

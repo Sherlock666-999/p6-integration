@@ -1,0 +1,22 @@
+{
+  "date": "2026-10-12",
+  "type": "EQUITY",
+  "exchange": "TWSE",
+  "market": "TSE",
+  "symbol": "2330",
+  "name": "測試資料，不是真實行情",
+  "previousClose": 777.77,
+  "lastPrice": 888.88,
+  "lastUpdated": 1791782940000000,
+  "lastTrade": null,
+  "lastTrial": {
+    "price": 999.99,
+    "size": 1,
+    "time": 1791782940000000,
+    "serial": 123457
+  },
+  "isTrial": true,
+  "isOpen": false,
+  "isClose": true,
+  "isDelayedClose": false
+}

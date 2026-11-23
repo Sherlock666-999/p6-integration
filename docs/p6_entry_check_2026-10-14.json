@@ -1,0 +1,11 @@
+{
+  "date": "2026-10-14",
+  "normal_start_returned": true,
+  "background_ready": true,
+  "duplicate_pid_retained": true,
+  "restart_new_pid": true,
+  "stop_port_released": true,
+  "invalid_python_exit": 1,
+  "false_ready_claim": false,
+  "tested_port": 8128
+}

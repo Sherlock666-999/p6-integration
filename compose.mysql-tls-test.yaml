@@ -1,0 +1,70 @@
+name: stock-site-p5-tls-probe
+
+services:
+  db:
+    image: mysql:8.4.11
+    command:
+      - --require_secure_transport=ON
+      - --ssl-ca=/run/mysql-tls/ca.pem
+      - --ssl-cert=/run/mysql-tls/server-cert.pem
+      - --ssl-key=/run/mysql-tls/server-key.pem
+    environment:
+      MYSQL_ROOT_PASSWORD: tls-probe-root-only
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: tls_probe
+      MYSQL_USER: tls_probe
+      MYSQL_PASSWORD: tls-probe-app-only
+    volumes:
+      - ${TLS_TEST_CERT_DIR:?Set TLS_TEST_CERT_DIR to the ephemeral certificate directory}/ca.pem:/run/mysql-tls/ca.pem:ro
+      - ${TLS_TEST_CERT_DIR:?Set TLS_TEST_CERT_DIR to the ephemeral certificate directory}/server-cert.pem:/run/mysql-tls/server-cert.pem:ro
+      - ${TLS_TEST_CERT_DIR:?Set TLS_TEST_CERT_DIR to the ephemeral certificate directory}/server-key.pem:/run/mysql-tls/server-key.pem:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=TCP --host=127.0.0.1 --user=root --password=\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    networks:
+      default:
+        aliases:
+          - db-wrong-name
+
+  tls-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["python", "/tmp/mysql_tls_identity_probe.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PYTHON_DOTENV_DISABLED: "1"
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: tls-probe-only-secret-not-for-use-anywhere-000000000000000000000000000000000000000000000000
+      DJANGO_ALLOWED_HOSTS: example.invalid
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://example.invalid
+      MYSQL_DATABASE: tls_probe
+      MYSQL_USER: tls_probe
+      MYSQL_PASSWORD: tls-probe-app-only
+      MYSQL_HOST: db
+      MYSQL_PORT: "3306"
+      MYSQL_CONNECT_TIMEOUT: "5"
+      MYSQL_SSL_CA: /run/mysql-tls/ca.pem
+      MYSQL_SSL_MODE: VERIFY_IDENTITY
+      MYSQL_TEST_WRONG_CA: /run/mysql-tls/wrong-ca.pem
+      MYSQL_TEST_WRONG_HOST: db-wrong-name
+      MARKET_DATA_AUTO_REFRESH: "1"
+      INTRADAY_QUOTE_MODE: disabled
+      FUGLE_API_KEY: ""
+      INTRADAY_PUBLIC_REALTIME_AUTHORIZED: "0"
+      HISTORICAL_PUBLIC_DATA_AUTHORIZED: "0"
+    volumes:
+      - ./tests/mysql_tls_identity_probe.py:/tmp/mysql_tls_identity_probe.py:ro
+      - ${TLS_TEST_CERT_DIR:?Set TLS_TEST_CERT_DIR to the ephemeral certificate directory}/ca.pem:/run/mysql-tls/ca.pem:ro
+      - ${TLS_TEST_CERT_DIR:?Set TLS_TEST_CERT_DIR to the ephemeral certificate directory}/wrong-ca.pem:/run/mysql-tls/wrong-ca.pem:ro
+    networks:
+      - default
+
+networks:
+  default:
+    internal: true
