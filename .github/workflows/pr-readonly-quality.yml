@@ -2,6 +2,8 @@ name: PR read-only quality gate
 
 # Run uncredentialed checks for every proposed change; never deploy or use live financial APIs.
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
