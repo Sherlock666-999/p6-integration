@@ -1026,3 +1026,18 @@ Python 3.10／3.12 完整回歸各 1094 passed、52 skipped、10 warnings；兩�
 正式 MySQL session read_only=1、29 表筆數不變；25 原 archive／registry SHA 不變，9 任務 XML 不變；Guard／allowlist／配額政策未改。
 8125 Fugle 真實報價 HTTP200；M1 仍 research_only、servable=false。來源權限 BLOCKED_SOURCE_PERMISSION；下一自然觀測 PENDING_OBSERVATION，不訓練、不註冊排程。
 完整驗收：docs/v3/M1_LABEL_PERSISTENCE_FINAL_ACCEPTANCE_20261123_123858.md；機器證據：work/v3-m1-label-persistence-verified-20261123_123858.json。總 Goal 維持 IN_PROGRESS。
+
+
+## 2026-11-23 14:53 台北｜重大修復與M1／長期模型資料接線整合驗收
+
+本輪依使用者要求持續處理重大問題並推進資料到訓練。基於main@e82c40c，修復前瞻時間／治理並發、公司行動日期修訂知識時間、完整日K／持有人事件及SQLite WAL來源指紋。長特徵升為long-pit-components-v3-verified-evidence、長標籤升為long-total-return-raw-cash-v2-revision-aware；舊資料保留，不能只改版本文字。
+
+新增M1獨立六維訓練／固定評估入口run_intraday_research_training；training→calibration→validation→test、官方5交易日embargo、實際觀測cutoff、獨立registry與重跑0fit均有回歸。另補長期build_long_research_labels，固定2330／126-252日，成熟label與pending／blocked／恢復journal原子追加，ready精確綁immutable SHA，保留合法歷史source-PIT。預設皆唯讀預檢，顯式訓練與評估分離。
+
+合成端到端：M1由288個PIT快照／576筆成熟觀測真正走到雙期限fit與評估；長期由現版builder的111個特徵產生222個labels，4個Ridge fit／2個期限模型，evaluate與重跑0fit。這些是隔離合成工程證據，沒有操作使用者Windows或以真實行情資料重新訓練。
+
+最終同一快照完整QA：1173 passed、103 skipped、10 warnings，513.14秒，exit0；新增103個永久案例。103個skip為52項MySQL opt-in與51項Windows PowerShell，未列為通過。Node前端13＋12套、Django check 0 issues；413個受驗證專案檔案SHA256穩定，外網attempt0。本輪只驗Linux／Python3.12.14，不冒稱Windows或Python3.10已重新驗收。
+
+本輪列明工程範圍ENGINEERING_VERIFIED，整體Goal仍IN_PROGRESS。既有日線真實fit及C0/C1研究結果保留；上一份真實M1檢查點仍為PIT／label／trainable各0，長期真實資料仍需Windows重新資格盤點。沒有新增來源權限、自然排程、真實2026重評或正式發布；research_only、servable=false。下一步為Windows更新後的唯讀資料／registry驗收，再依真實證據完成研究plan與訓練／評估，不以程式通過取代資料合格。
+
+總報告：docs/v3/V3_MODEL_TRAINING_INTEGRATION_REPORT_20261123.md；機器驗收：docs/v3/evidence/model-training-integration-20261123.json。變更交付修復分支／PR，尚未自行合併或更新使用者的Windows checkout。

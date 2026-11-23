@@ -25,10 +25,11 @@ ON research_long_label(exchange,symbol,horizon_sessions,available_at,signal_at);
 class ResearchLongLabelStore(ResearchPriceStore):
     def initialize(self):
         super().initialize()
+        from market.services.research_long_label_journal import SCHEMA as JOURNAL_SCHEMA
         with self._connect("rw") as connection:
-            connection.executescript(SCHEMA)
+            connection.executescript(SCHEMA + JOURNAL_SCHEMA)
 
-    def append_label(self, label, *, computed_at=None):
+    def _label_values(self, label, *, computed_at=None):
         if (label.get("status")!="ready_research_label" or label.get("servable") is not False
                 or label.get("research_only") is not True):
             raise ValueError("only complete research labels may be saved")
@@ -58,18 +59,35 @@ class ResearchLongLabelStore(ResearchPriceStore):
         payload=json.dumps(label,sort_keys=True,separators=(",",":"),allow_nan=False)
         digest=hashlib.sha256(payload.encode()).hexdigest()
         key=(label["exchange"],label["symbol"],label["horizon_sessions"],signal,label["label_version"],label["input_sha256"])
+        return key,available,computed,payload,digest
+
+    @staticmethod
+    def _insert_label(connection, values):
+        key,available,computed,payload,digest=values
+        previous=connection.execute("""SELECT payload_json FROM research_long_label WHERE
+            exchange=? AND symbol=? AND horizon_sessions=? AND signal_at=? AND label_version=? AND input_sha256=?""",key).fetchone()
+        if previous:
+            if previous[0]!=payload:
+                raise ValueError("long-label input revision has conflicting output")
+            return False
+        connection.execute("""INSERT INTO research_long_label
+            (exchange,symbol,horizon_sessions,signal_at,label_version,input_sha256,available_at,first_computed_at,payload_json,payload_sha256)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",(*key,available,computed,payload,digest))
+        return True
+
+    def append_label(self, label, *, computed_at=None):
+        from market.services.research_long_label_journal import producer_contract
+        values=self._label_values(label,computed_at=computed_at)
         with self._connect("rw") as connection:
             connection.execute("BEGIN IMMEDIATE")
-            previous=connection.execute("""SELECT payload_json FROM research_long_label WHERE
-                exchange=? AND symbol=? AND horizon_sessions=? AND signal_at=? AND label_version=? AND input_sha256=?""",key).fetchone()
-            if previous:
-                if previous[0]!=payload:
-                    raise ValueError("long-label input revision has conflicting output")
-                return False
-            connection.execute("""INSERT INTO research_long_label
-                (exchange,symbol,horizon_sessions,signal_at,label_version,input_sha256,available_at,first_computed_at,payload_json,payload_sha256)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""",(*key,available,computed,payload,digest))
-        return True
+            if producer_contract(connection) is not None:
+                raise ValueError("This archive is producer-bound; append through the long-label observation journal")
+            return self._insert_label(connection,values)
+
+    def observe_batch(self, observations, *, contract, as_of, computed_at, verify_sources):
+        from market.services.research_long_label_journal import append_observations
+        return append_observations(self,observations,contract=contract,as_of=as_of,
+                                   computed_at=computed_at,verify_sources=verify_sources)
 
     def labels_as_of(self, *, exchange, symbol, horizon_sessions, label_version, prediction_at,max_records=10000):
         if type(horizon_sessions) is not int or horizon_sessions not in {126,252}:
@@ -77,6 +95,7 @@ class ResearchLongLabelStore(ResearchPriceStore):
         if type(max_records) is not int or not 1<=max_records<=10000:raise ValueError('Invalid long-label record budget')
         output=[];used=0
         with self._connect("ro") as connection:
+            connection.execute("BEGIN")
             rows=connection.execute("""SELECT SUBSTR(payload_json,1,1000001),payload_sha256,
                 exchange,symbol,horizon_sessions,signal_at,label_version,input_sha256,available_at FROM (
                 SELECT *,ROW_NUMBER() OVER (PARTITION BY signal_at ORDER BY available_at DESC,id DESC) AS rank
@@ -95,4 +114,7 @@ class ResearchLongLabelStore(ResearchPriceStore):
                     _utc(datetime.fromisoformat(label['available_at']))]
                 if declared!=identity:raise ValueError('long-label indexed identity mismatch')
                 output.append(label)
+            from market.services.research_long_label_journal import gate_observations
+            output=gate_observations(connection,output,exchange=exchange,symbol=symbol,horizon=horizon_sessions,
+                label_version=label_version,as_of=prediction_at,max_records=max_records)
         return output

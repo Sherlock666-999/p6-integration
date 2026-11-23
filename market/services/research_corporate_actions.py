@@ -1,6 +1,6 @@
 """Versioned corporate actions and explicit coverage evidence in research SQLite."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import re
@@ -73,6 +73,27 @@ class CorporateAction:
             raise ValueError("action availability precedes observation or announcement")
         return (self.exchange, self.symbol, self.source, self.event_id, self.effective_date.isoformat(), self.kind,
                 str(self.share_factor), str(self.cash_per_old_share), announced, seen, available, self.revision)
+
+
+def _action_record(action):
+    """Full, canonical JSON evidence, including the original observation clock."""
+    return dict(zip((field.name for field in fields(CorporateAction)), action.row()))
+
+
+def _action_from_record(record):
+    if not isinstance(record, dict) or any(not isinstance(record.get(field.name), str)
+            for field in fields(CorporateAction) if field.name != "announced_at"):
+        raise ValueError("complete corporate-action revision evidence is required")
+    announced = record.get("announced_at")
+    if announced is not None and not isinstance(announced, str):
+        raise ValueError("invalid corporate-action revision announcement")
+    action = CorporateAction(record["exchange"], record["symbol"], record["source"], record["event_id"],
+        date.fromisoformat(record["effective_date"]), record["kind"], Decimal(record["share_factor"]),
+        Decimal(record["cash_per_old_share"]), datetime.fromisoformat(announced) if announced else None,
+        datetime.fromisoformat(record["first_seen_at"]), datetime.fromisoformat(record["available_at"]),
+        record["revision"])
+    action.row()
+    return action
 
 
 @dataclass(frozen=True)
@@ -158,17 +179,33 @@ class ResearchActionStore(ResearchPriceStore):
             status = "missing" if covering is None else "complete" if covering[2] else "incomplete"
             if covering and any(not row[2] and row[4] >= covering[4] for row in coverages):
                 status = "incomplete"
-            # Rank revisions before filtering dates: a moved ex-date must remove
-            # the old effective date rather than revive an earlier version.
-            rows = connection.execute("""SELECT event_id,effective_date,kind,share_factor,cash_per_old_share,
-                announced_at,first_seen_at,available_at,revision FROM (
+            # Select the latest event before filtering dates, and retain the
+            # observations that explain why an earlier in-window event moved.
+            # Without that evidence a consumer can backdate its changed result.
+            rows = connection.execute("""WITH observed AS (
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY available_at DESC,id DESC) AS rank
                 FROM research_corporate_action WHERE exchange=? AND symbol=? AND source=? AND available_at<=?
-                ) WHERE rank=1 AND effective_date>=? AND effective_date<=? ORDER BY effective_date,event_id""",
+                ) SELECT latest.event_id,latest.effective_date,latest.kind,latest.share_factor,latest.cash_per_old_share,
+                    latest.announced_at,latest.first_seen_at,latest.available_at,latest.revision,
+                    previous.event_id,previous.effective_date,previous.kind,previous.share_factor,previous.cash_per_old_share,
+                    previous.announced_at,previous.first_seen_at,previous.available_at,previous.revision
+                FROM observed AS latest JOIN observed AS previous ON latest.event_id=previous.event_id
+                WHERE latest.rank=1 AND previous.effective_date>=? AND previous.effective_date<=?
+                ORDER BY latest.effective_date,latest.event_id,previous.available_at,previous.id""",
                 (exchange,symbol,source,cutoff,starts_on.isoformat(),ends_on.isoformat())).fetchall()
-        actions = [CorporateAction(exchange,symbol,source,row[0],date.fromisoformat(row[1]),row[2],Decimal(row[3]),Decimal(row[4]),
-                   datetime.fromisoformat(row[5]) if row[5] else None,datetime.fromisoformat(row[6]),
-                   datetime.fromisoformat(row[7]),row[8]) for row in rows]
+        def action_from_row(row):
+            return CorporateAction(exchange,symbol,source,row[0],date.fromisoformat(row[1]),row[2],Decimal(row[3]),Decimal(row[4]),
+                datetime.fromisoformat(row[5]) if row[5] else None,datetime.fromisoformat(row[6]),
+                datetime.fromisoformat(row[7]),row[8])
+        events = {}
+        for row in rows:
+            latest, previous = action_from_row(row[:9]), action_from_row(row[9:])
+            _, displaced = events.setdefault(latest.event_id, (latest, []))
+            if previous.effective_date != latest.effective_date:
+                displaced.append(_action_record(previous))
+        actions = [action for action, _ in events.values() if starts_on <= action.effective_date <= ends_on]
+        revision_inputs = [{**_action_record(action), "previous_revisions": previous}
+                           for action, previous in events.values() if previous]
         coverage_inputs = ([{"starts_on":row[0],"ends_on":row[1],"complete":bool(row[2]),
                              "document_sha256":row[3],"available_at":row[4],"revision":row[5]}
                             for row in coverages])
@@ -177,4 +214,5 @@ class ResearchActionStore(ResearchPriceStore):
                 "coverage_sha256":covering[3] if covering else None,"coverage_available_at":covering[4] if covering else None,
                 "coverage_revision":covering[5] if covering else None,
                 "actions":actions,
-                **({"coverage_inputs":coverage_inputs} if coverage_inputs else {})}
+                **({"coverage_inputs":coverage_inputs} if coverage_inputs else {}),
+                **({"action_revision_inputs":revision_inputs} if revision_inputs else {})}

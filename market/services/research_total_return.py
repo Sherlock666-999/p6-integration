@@ -7,11 +7,12 @@ import hashlib
 import json
 
 from market.services.research_price_store import _utc
+from market.services.research_corporate_actions import _action_from_record
 from market.services.trading_costs import compute_buy_cash, compute_sell_cash, ordinary_stock_tick
 
 
 TAIPEI = timezone(timedelta(hours=8))
-LABEL_VERSION = "long-total-return-raw-cash-v1"
+LABEL_VERSION = "long-total-return-raw-cash-v2-revision-aware"
 ABSOLUTE_SHORT_VERSION = "short-absolute-net-return-raw-cash-v1"
 
 
@@ -211,8 +212,6 @@ def _build_return_label(*, exchange, symbol, sessions, signal_date, horizon_sess
             raise ValueError("corporate-action identity or source mismatch")
         if _utc(action.available_at)>cutoff:
             return blocked("corporate_action_not_available_at_cutoff")
-        if action.effective_date in actions:
-            return blocked("same_day_actions_require_explicit_composite_accounting")
         if entry_date<action.effective_date<=exit_date:
             if action.kind=='issuer_share_count_change':
                 # Issuance/cancellation for employees or treasury affects issuer
@@ -220,9 +219,36 @@ def _build_return_label(*, exchange, symbol, sessions, signal_date, horizon_sess
                 # Registration on a Sunday is not an ex-rights stock-bar gap.
                 issuer_events.append(action)
                 continue
+            if action.effective_date in actions:
+                return blocked("same_day_actions_require_explicit_composite_accounting")
             if action.effective_date not in expected or action.kind=="unmodeled":
                 return blocked("rights_merger_delisting_or_unmodeled_action")
             actions[action.effective_date]=action
+    revision_inputs = []
+    for proof in action_state.get("action_revision_inputs", []):
+        latest = _action_from_record(proof)
+        if (latest.exchange,latest.symbol,latest.source) != (exchange,symbol,action_state["source"]):
+            raise ValueError("corporate-action revision identity or source mismatch")
+        previous = proof.get("previous_revisions")
+        if not isinstance(previous,list) or not previous:
+            raise ValueError("corporate-action revision must retain displaced input evidence")
+        prior_actions = [_action_from_record(item) for item in previous]
+        for prior, item in zip(prior_actions, previous):
+            if (prior.exchange,prior.symbol,prior.source,prior.event_id) != (
+                    latest.exchange,latest.symbol,latest.source,latest.event_id) or (
+                    item.get("original_source") != proof.get("original_source")):
+                raise ValueError("corporate-action prior revision identity or source mismatch")
+            if (prior.available_at>latest.available_at or prior.revision==latest.revision
+                    or prior.effective_date==latest.effective_date
+                    or not action_state["starts_on"]<=prior.effective_date<=action_state["ends_on"]):
+                raise ValueError("corporate-action displaced revision chronology or interval mismatch")
+        if _utc(latest.available_at)>cutoff:
+            return blocked("corporate_action_revision_not_available_at_cutoff")
+        if (action_state["starts_on"]<=latest.effective_date<=action_state["ends_on"]
+                and not any(action.row()==latest.row() for action in action_state["actions"])):
+            raise ValueError("corporate-action latest revision conflicts with selected inputs")
+        if any(entry_date<action.effective_date<=exit_date for action in [latest,*prior_actions]):
+            revision_inputs.append(proof)
     benchmark = {}
     for bar in benchmark_bars:
         if bar.trade_date not in {entry_date,exit_date}:
@@ -264,7 +290,8 @@ def _build_return_label(*, exchange, symbol, sessions, signal_date, horizon_sess
         benchmark_return=None if absolute else (references[-1].close-references[0].open)/references[0].open
         adverse=min(adverse,net)
         available=max([_utc(bar.available_at) for bar in path]+[action_state["coverage_available_at"]]+
-                      [_utc(action.available_at) for action in [*actions.values(),*issuer_events]]+[_utc(bar.available_at) for bar in references])
+                      [_utc(action.available_at) for action in [*actions.values(),*issuer_events]]+[_utc(bar.available_at) for bar in references]+
+                      [_utc(datetime.fromisoformat(item["available_at"])) for item in revision_inputs])
         evidence={"stock":[asdict(bar) for bar in path],"actions":[asdict(action) for action in actions.values()],
                   "coverage":{"sha256":action_state["coverage_sha256"],"available_at":action_state["coverage_available_at"],
                               "revision":action_state.get("coverage_revision"),"source":action_state["source"]},
@@ -273,6 +300,8 @@ def _build_return_label(*, exchange, symbol, sessions, signal_date, horizon_sess
                   "cost_profile":asdict(profile)}
         if issuer_events:
             evidence['non_entitlement_issuer_events']=[asdict(action) for action in issuer_events]
+        if revision_inputs:
+            evidence['action_revision_inputs']=revision_inputs
         if absolute:
             evidence.update(return_target='absolute_net_return',label_version=label_version)
         digest=hashlib.sha256(json.dumps(evidence,sort_keys=True,default=str,allow_nan=False).encode()).hexdigest()

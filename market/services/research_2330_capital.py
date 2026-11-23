@@ -9,7 +9,8 @@ from decimal import Decimal
 import hashlib,json
 from pathlib import Path
 
-from market.services.research_corporate_actions import CorporateAction,ActionCoverage,ResearchActionStore
+from market.services.research_corporate_actions import (CorporateAction,ActionCoverage,ResearchActionStore,
+    _action_record,_action_from_record)
 from market.services.research_tej_xlsx import read_workbook,source_date,digest
 
 CAPITAL_SOURCE='TEJ2330ReviewedCapitalFormation-v1'
@@ -102,6 +103,14 @@ class Composite2330Actions(ResearchActionStore):
             starts_on=starts_on,ends_on=ends_on,prediction_at=prediction_at) for s in (CASH_SOURCE,CAPITAL_SOURCE)]
         retained=[a for state in states for a in state['actions']]
         provenance=[dict(original_source=a.source,event_id=a.event_id,revision=a.revision) for a in retained]
+        def composite_action(action):
+            return replace(action,source=source,revision=digest(dict(source=action.source,row=list(action.row()))))
+        def composite_record(record):
+            action=_action_from_record(record)
+            return dict(_action_record(composite_action(action)),original_source=action.source)
+        revision_inputs=[dict(composite_record(item),
+            previous_revisions=[composite_record(prior) for prior in item['previous_revisions']])
+            for state in states for item in state.get('action_revision_inputs',[])]
         # No blanket completion: two individually incomplete universes do not
         # become complete just because they are joined. This is a material gate.
         combined=super(Composite2330Actions,self).actions_as_of(exchange=exchange,symbol=symbol,source=COMPOSITE_SOURCE,
@@ -112,7 +121,8 @@ class Composite2330Actions(ResearchActionStore):
             coverage_status=status,coverage_available_at=available,coverage_revision=digest(provenance),
             coverage_sha256=combined['coverage_sha256'],
             original_event_sources=provenance,
-            actions=[replace(a,source=source,revision=digest(dict(source=a.source,row=list(a.row())))) for a in retained])
+            actions=[composite_action(a) for a in retained],
+            **({'action_revision_inputs':revision_inputs} if revision_inputs else {}))
 
 
 def review_composite_coverage(store,review,issuer_html,*,issuer_receipt,now,execute=False):

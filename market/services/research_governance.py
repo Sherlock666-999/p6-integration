@@ -5,6 +5,7 @@ The separate prospective schema permits research shadow only. Qualification
 evidence and production approval remain separate, unfulfilled prerequisites.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -109,6 +110,19 @@ class ResearchGovernance(ResearchPriceStore):
             connection.execute('BEGIN')
             events, _, _ = self._read(connection)
         return events
+
+    @contextmanager
+    def locked_history(self):
+        """Hold control writers until the caller's prediction transaction ends.
+
+        A read transaction alone does not exclude writers in WAL mode. Reserve
+        the writer slot without adding events or creating a missing ledger.
+        New predictions always acquire this lock before their own write lock.
+        """
+        with self._connect('rw') as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            events, _, _ = self._read(connection)
+            yield events
 
     @staticmethod
     def _run(registry, identity):

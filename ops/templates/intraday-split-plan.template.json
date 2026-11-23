@@ -1,0 +1,22 @@
+{
+  "schema": "intraday-frozen-split-v1",
+  "exchange": "TWSE",
+  "symbol": "2330",
+  "horizon": 3,
+  "feature_version": "intraday-observed-price-input-v1",
+  "recipe": "m1-six-feature-logistic05-ridge1-platt005-v1",
+  "embargo_sessions": 5,
+  "target_contract": {
+    "schema": "intraday-absolute-cash-target-v1",
+    "label_version": "intraday-absolute-net-return-raw-cash-v1",
+    "initial_shares": 1000,
+    "horizon_policy": "entry_partial_session_is_day1_exit_day3_or_day5_close",
+    "entry_policy": "first_observed_traded_minute_start_after_actual_signal_plus1s_within2m",
+    "cost_profile": null,
+    "benchmark_policy": "absolute_only_no_market_excess_claim"
+  },
+  "training": {"from": "REVIEWED_TRAINING_START_DATE", "until": "REVIEWED_TRAINING_EXCLUSIVE_CUTOFF"},
+  "calibration": {"from": "REVIEWED_CALIBRATION_START_DATE", "until": "REVIEWED_CALIBRATION_EXCLUSIVE_CUTOFF"},
+  "validation": {"from": "REVIEWED_VALIDATION_START_DATE", "until": "REVIEWED_VALIDATION_EXCLUSIVE_CUTOFF"},
+  "test": {"from": "REVIEWED_TEST_START_DATE", "until": "REVIEWED_TEST_EXCLUSIVE_CUTOFF"}
+}
