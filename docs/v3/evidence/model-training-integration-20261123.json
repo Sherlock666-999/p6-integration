@@ -1,0 +1,118 @@
+{
+  "schema": "v3-model-training-integration-acceptance-v1",
+  "base_commit": "e82c40cbe2f51e0a3ba4a625c4249c770c8abbc8",
+  "branch": "fix/model-training-integrity-20261123",
+  "started_at": "2026-11-23T06:44:38.524641+00:00",
+  "completed_at": "2026-11-23T06:53:12.679083+00:00",
+  "environment": {
+    "python": "3.12.14",
+    "system": "Linux",
+    "django": "5.2.18",
+    "pytest": "9.1.1",
+    "mysqlclient": "2.3.0"
+  },
+  "python": {
+    "summary": "1173 passed, 103 skipped, 10 warnings in 513.14s (0:08:33)",
+    "tests": 1276,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 103,
+    "seconds": 513.082,
+    "passed": 1173,
+    "warnings": 10,
+    "exit_code": 0,
+    "new_tests": {
+      "tests.test_research_action_revision_boundaries": 29,
+      "tests.test_research_intraday_training": 13,
+      "tests.test_research_long_feature_boundaries": 18,
+      "tests.test_research_long_label_producer": 2,
+      "tests.test_research_long_label_producer_boundaries": 16,
+      "tests.test_research_shadow_timing": 19,
+      "tests.test_research_sqlite_fingerprints": 6
+    },
+    "skip_reasons": {
+      "Windows PowerShell is required": 43,
+      "set RUN_MYSQL_INTEGRATION=YES to opt into disposable database tests": 52,
+      "Windows PowerShell required": 8
+    },
+    "log": "qa-training-final-python.log"
+  },
+  "frontend": {
+    "market_suites": 13,
+    "v3_suites": 12,
+    "exit_code": 0
+  },
+  "django_check": {
+    "issues": 0,
+    "exit_code": 0
+  },
+  "frozen_project_files": 413,
+  "changed_during_qa": [],
+  "blocked_network_attempts": 0,
+  "modified_project_sha256": {
+    "docs/v3/V3_LONG_INPUT_INTEGRITY_FIX_REPORT_20261123.md": "9f4be7c09483a88138d9c0328018e0e537138309b005f8894d7dbe03e3337b38",
+    "docs/v3/V3_LONG_LABEL_PRODUCER_REPORT.md": "535d3fdec413701231876a8cbe6b3d6068e5e4dae7872157d7aa880b6554eec9",
+    "docs/v3/V3_M1_TRAINING_ADAPTER_REPORT.md": "5904bc9880e3a3362661409bd62ecbe49a2c6b02fdd5eb307f3af3124d372c1d",
+    "docs/v3/V3_PROSPECTIVE_TIME_CONTROL_FIX_REPORT_20261123.md": "e648916f77ddc0d1f60c4229adb21269d1b3d224f5e3167efe088795654ddaab",
+    "docs/v3/V3_SQLITE_TRAINING_SOURCE_FIX_REPORT_20261123.md": "cabc8a0e1e85c658f64daa1a759c250eac8a247721e950a925209d03717777a1",
+    "market/management/commands/build_long_research_labels.py": "a822a486d69f624be0cddd1bb42554af58c97ef4f646affd17b789d823690746",
+    "market/management/commands/run_intraday_research_training.py": "1511237e099d53d21e8e9fa0c06328260238f04ec1eff1a6b3549e8936aea072",
+    "market/services/research_2330_capital.py": "accb311b3ede54568f7e7b0a4b8f4811e5816a4d5babbdbb215d1f9cc724f11b",
+    "market/services/research_corporate_actions.py": "b62dce192b1b1039285be459e949ba7d2e3540200d334fa25d779a9abe560081",
+    "market/services/research_governance.py": "9b96866080c9dc06bee13c0028511edb3916b83e309d982c39ae6e7d5e807c93",
+    "market/services/research_intraday_dataset.py": "a0e12c232cb8c500bb976351d41f5e14d7a6bd5c5e8ab5588675a0eb86ee4123",
+    "market/services/research_intraday_models.py": "2c22b5a464ecaf8479d1a1962bee55b13f49aff4afe276ce51a3c54795114799",
+    "market/services/research_intraday_training.py": "5600daa9828338dc47704578cebd2bb7b9dc666d1867940c241525a490e5b470",
+    "market/services/research_long_features.py": "c410efb7fc0a54ea40d76174b42034ea5163b52e3c13e39d0adf16e87abca8b3",
+    "market/services/research_long_label_journal.py": "53d0f208e8545cdc0f9bf632b7a0b1ac1c66f811ef7daafed58af4946de074ce",
+    "market/services/research_long_label_producer.py": "30bd20b28fd4906002481eb667bcc72e8ed9849310dcd16d613be6cd09de8e2d",
+    "market/services/research_long_labels.py": "7d92fcbe1f1f7f5345b3403791c54c7e7939fe2dd9355ba0ee620234d7435ed8",
+    "market/services/research_maintenance.py": "d0869c5a573cf36ac6e17077f56cdda3d64586dd20433b970250bf2aa75c3839",
+    "market/services/research_shadow.py": "ee2090f9a4c108372169a94e264f37cb75ac386c1aad0d2025c5f88a10dc6b27",
+    "market/services/research_total_return.py": "868a51132da1a94b543b1451ca5f789a227f9836ed35ba2f53a3b202b6b8beac",
+    "ops/templates/intraday-split-plan.template.json": "39c2070f29ba35f5252b5d2a90f25fb23ebf192ce25fbf1e712467cf38478a6e",
+    "tests/test_research_action_revision_boundaries.py": "2b7142c9b77f8f087e551aafc4fafd947554e5e5254b615ea6c21ed5c3bb6a62",
+    "tests/test_research_intraday_training.py": "95b4a508f7f83fce38c011b5ada7059cd60283d0bb7e7539d642876aba4b328b",
+    "tests/test_research_long_feature_boundaries.py": "a80256248868063c7f58f05dd64771a0d6230ee70c4ee969550708f45d2000c7",
+    "tests/test_research_long_label_producer.py": "748f52158656d68d31340a683397619c07f8681cba883c23251a5d9384544f80",
+    "tests/test_research_long_label_producer_boundaries.py": "8bdff052a30f8d3d7608364ddffb5c94a1e60d717b993e78b13905d2610173d8",
+    "tests/test_research_shadow_timing.py": "3326b76cc1cc53dcb7fdc3bd24b737149de3a6b28a7e7662931c524474a9864d",
+    "tests/test_research_sqlite_fingerprints.py": "e3f5ee38e980f4057c57f970fe59c3c5a3bcf7e1b4ed57fd17d9681bb3a9f5d2"
+  },
+  "full_qa_manifest_sha256": "1b8e88ad54621760d0e85c6bad0cc386a50ca4efc582eadc2b4cdb09d4b0c58b",
+  "synthetic_end_to_end": {
+    "intraday": {
+      "symbol": "TWSE:2330",
+      "horizons": [
+        3,
+        5
+      ],
+      "pit_snapshots": 288,
+      "mature_observations": 576,
+      "numeric_fit_performed": true,
+      "train_evaluate_retry_verified": true
+    },
+    "long": {
+      "symbol": "TWSE:2330",
+      "horizons": [
+        126,
+        252
+      ],
+      "builder_feature_snapshots": 111,
+      "ready_labels": 222,
+      "primary_train_fit_calls": 4,
+      "models": 2,
+      "evaluate_and_retry_fit_calls": 0,
+      "recovery_and_historical_cutoffs_verified": true
+    }
+  },
+  "real_data_training_this_batch": false,
+  "windows_live_acceptance_this_batch": false,
+  "production_mysql_access_this_batch": false,
+  "source_permissions_changed": false,
+  "exposed_2026_real_data_reevaluated": false,
+  "research_only": true,
+  "servable": false,
+  "overall_project_status": "IN_PROGRESS",
+  "post_qa_changes": "Only this acceptance JSON, the integration report and the canonical progress entry were added after the frozen QA run."
+}
