@@ -26,6 +26,10 @@ def original_minute_receipt_proofs(payload,root):
         body=body_path.read_bytes();size+=len(body)
         if size>50000000:raise ValueError('Minute snapshot total source byte budget exceeded')
         meta=json.loads(meta_path.read_text(encoding='utf-8-sig'))
+        from market.services.research_minute_source import receipt_state
+        from market.services.fugle_minute_permission import SOURCE as ORIGINAL_SOURCE
+        state=receipt_state(root,digest,required=payload['provenance']['source']==ORIGINAL_SOURCE)
+        if state and state['status']!='active':raise ValueError('Original minute receipt was withdrawn')
         required={'schema','source_id','source_url','source_version','http_status','document_sha256','received_at','first_seen_at'}
         if (set(meta)!=required or meta['schema']!='original-minute-source-receipt-v1' or meta['source_id']!='FugleMinuteCandleProvider'
             or meta['source_version']!='fugle-stock-1m-original-v1' or meta['http_status']!=200

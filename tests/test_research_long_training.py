@@ -27,7 +27,14 @@ def run(archives,**kwargs):
     options.update(kwargs);return run_long_training(*archives,**options)
 
 @pytest.fixture
-def archive(tmp_path):
+def archive(tmp_path,monkeypatch):
+    # Synthetic archive creation must use its declared evaluation clock. Real
+    # FeatureStore code still records the real current time and rejects future
+    # snapshots; rolling past NOW must not invalidate this historical fixture.
+    class FixtureClock(datetime):
+        @classmethod
+        def now(cls,tz=None):return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+    monkeypatch.setattr('market.services.research_features.datetime',FixtureClock)
     f,l,r,j=stores(tmp_path);f.initialize();l.initialize()
     for horizon in (126,252):
         for index,s in enumerate(samples(horizon)):

@@ -13,6 +13,7 @@ from market.services.research_intraday_inputs import build_intraday_input,FEATUR
 class Command(BaseCommand):
     help='TWSE2330 10:30/11:30/12:30 input snapshot; default dry-run, no 3/5-day label or training claim.'
     def add_arguments(self,p):
+        p.add_argument('--source',choices=['cached-minute:FugleMinuteCandleProvider','FugleMinuteCandleProvider'],default='cached-minute:FugleMinuteCandleProvider')
         for name in ('prices','calendars','features'):p.add_argument('--'+name,type=Path,required=True)
         p.add_argument('--signal-at',type=datetime.fromisoformat,required=True)
         modes=p.add_mutually_exclusive_group();modes.add_argument('--dry-run',action='store_true');modes.add_argument('--execute',action='store_true')
@@ -23,7 +24,7 @@ class Command(BaseCommand):
             prices=ResearchPriceStore(o['prices']);calendars=ResearchCalendarStore(o['calendars']);features=ResearchFeatureStore(o['features'])
             if len({prices.path,calendars.path,features.path})!=3:raise ValueError('Separate archives required')
             if features.path.name!='v3-intraday-feature-observations.sqlite3':raise ValueError('Dedicated intraday archive required')
-            row=build_intraday_input(prices,calendars,signal_at=signal,receipt_root=prices.path.parent)
+            row=build_intraday_input(prices,calendars,signal_at=signal,receipt_root=prices.path.parent,source=o['source'])
             inserted=0
             if o['execute'] and row['status']=='ready_intraday_input':
                 features.initialize()

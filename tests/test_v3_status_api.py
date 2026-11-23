@@ -214,8 +214,11 @@ def test_long_feature_identity_and_recording_time_are_verified(tmp_path):
              "missing_reasons":["corporate_action_coverage_not_complete"]}
     store.save_feature(exchange="TWSE",symbol="2330",prediction_at=before,
         feature_version="long-pit-components-v2-diagnostics",input_sha256="a"*64,source_cutoff=before,features=payload)
+    # Read after the commit, not at a guessed one-second I/O deadline. The
+    # product still hides records created after the requested as-of boundary.
+    after_commit=django_timezone.now()
     assert latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=before) is None
-    assert latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=now+timedelta(seconds=1)) is not None
+    assert latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=after_commit) is not None
     with override_settings(V3_RESEARCH_ROOT=tmp_path),patch("market.v3_views.Instrument.objects.filter") as query:
         query.return_value.order_by.return_value.first.return_value=instrument()
         long=Client().get("/api/v3/long-term/2330/").json()
@@ -225,7 +228,7 @@ def test_long_feature_identity_and_recording_time_are_verified(tmp_path):
     with store._connect("rw") as connection:
         connection.execute("UPDATE research_feature_snapshot SET source_cutoff=?",(_utc(now+timedelta(days=1)),))
     with pytest.raises(ResearchStatusUnavailable):
-        latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=now+timedelta(seconds=1))
+        latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=after_commit)
 
 
 def test_coverage_reports_versions_as_partial_not_prediction_samples(tmp_path):

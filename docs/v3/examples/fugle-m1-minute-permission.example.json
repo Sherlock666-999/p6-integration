@@ -1,0 +1,21 @@
+{
+  "schema": "fugle-2330-minute-permission-v1",
+  "source_id": "FugleMinuteCandleProvider",
+  "exchange": "TWSE",
+  "symbol": "2330",
+  "timeframe": "1",
+  "endpoint": "https://api.fugle.tw/marketdata/v1.0/stock/intraday/candles/2330?timeframe=1&sort=asc",
+  "account_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "api_access_confirmed": false,
+  "operator_probe_authorized": false,
+  "raw_retention_confirmed": false,
+  "private_research_confirmed": false,
+  "reviewed_at": null,
+  "expires_at": null,
+  "evidence": [
+    {
+      "file": "reviewed-account-and-retention-evidence.txt",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

@@ -3,14 +3,14 @@
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request
 
 from market.providers.fugle_http import fugle_urlopen
-from market.providers.intraday import IntradayProviderError, _reject_json_constant
+from market.providers.intraday import IntradayProviderError, _reject_json_constant, _retry_after_seconds, _retry_after_datetime
 from market.providers.historical import _volume
 
 
@@ -26,6 +26,14 @@ class MinuteCandle:
     low: Decimal
     close: Decimal
     volume_lots: int
+
+
+@dataclass(frozen=True)
+class MinuteSourceResponse:
+    body: bytes
+    source_url: str
+    received_at: datetime
+    http_status: int
 
 
 class FugleMinuteCandleProvider:
@@ -48,6 +56,12 @@ class FugleMinuteCandleProvider:
         payload = self._get(f"{self.intraday_url}{quote(symbol, safe='')}?{query}")
         return parse_minute_payload(payload, symbol, expected_timeframe="1")
 
+    def fetch_intraday_receipt(self, symbol='2330',*,probe_only=False):
+        """One request, original bytes and true arrival; no retry or persistence."""
+        if symbol!='2330':raise IntradayProviderError('INVALID_SYMBOL',0)
+        if not self.api_key:raise IntradayProviderError('API_KEY_NOT_CONFIGURED',3600)
+        return self._read_receipt(self.intraday_url+'2330?timeframe=1&sort=asc',probe_only=probe_only)
+
     def fetch_historical(self, symbol, from_date, to_date):
         if not self.api_key:
             raise IntradayProviderError("API_KEY_NOT_CONFIGURED", 3600)
@@ -68,27 +82,47 @@ class FugleMinuteCandleProvider:
         return candles
 
     def _get(self, url):
+        receipt=self._read_receipt(url)
+        try:
+            return json.loads(receipt.body.decode('utf-8'),parse_float=Decimal,parse_constant=_reject_json_constant)
+        except (UnicodeDecodeError,json.JSONDecodeError,ValueError):
+            raise IntradayProviderError('UPSTREAM_FORMAT_ERROR',30) from None
+
+    def _read_receipt(self, url,*,probe_only=False):
         request = Request(url, headers={
             "Accept": "application/json", "X-API-KEY": self.api_key,
             "User-Agent": "StockCostCalculator/1.0",
         })
+        if probe_only is True:request.fugle_minute_probe=True
         try:
             with self.opener(request, timeout=self.timeout) as response:
                 status = getattr(response, "status", 200)
                 if status < 200 or status >= 300:
-                    raise IntradayProviderError("UPSTREAM_HTTP_ERROR", 30)
+                    error=IntradayProviderError("UPSTREAM_HTTP_ERROR",30)
+                    error.http_status=status
+                    raise error
                 body = response.read(_MAX_BODY + 1)
+                received_at=datetime.now(timezone.utc)
             if len(body) > _MAX_BODY:
                 raise IntradayProviderError("UPSTREAM_RESPONSE_TOO_LARGE", 30)
-            return json.loads(body.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_json_constant)
+            return MinuteSourceResponse(body,url,received_at,status)
         except HTTPError as exc:
-            codes = {401: ("UPSTREAM_AUTHENTICATION_FAILED", 3600), 403: ("UPSTREAM_PERMISSION_DENIED", 3600),
-                     404: ("UPSTREAM_NO_HISTORICAL_DATA", 900), 429: ("UPSTREAM_RATE_LIMITED", 60)}
-            code, retry = codes.get(exc.code, ("UPSTREAM_HTTP_ERROR", 30))
-            raise IntradayProviderError(code, retry) from None
+            if exc.code==429:
+                header=exc.headers.get('Retry-After')
+                error=IntradayProviderError('UPSTREAM_RATE_LIMITED',_retry_after_seconds(header),
+                    retry_after_at=_retry_after_datetime(header))
+            else:
+                codes = {401: ("UPSTREAM_AUTHENTICATION_FAILED", 3600), 403: ("UPSTREAM_PERMISSION_DENIED", 3600),
+                         404: ("UPSTREAM_NO_HISTORICAL_DATA", 900)}
+                code,retry=codes.get(exc.code,("UPSTREAM_HTTP_ERROR",30))
+                error=IntradayProviderError(code,retry)
+            error.http_status=exc.code;error.fugle_request_attempted=True
+            raise error from None
         except (TimeoutError, URLError, OSError) as exc:
             timed_out = isinstance(exc, TimeoutError) or (isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError))
-            raise IntradayProviderError("UPSTREAM_TIMEOUT" if timed_out else "UPSTREAM_CONNECTION_FAILED", 30) from None
+            error=IntradayProviderError("UPSTREAM_TIMEOUT" if timed_out else "UPSTREAM_CONNECTION_FAILED",30)
+            error.fugle_request_attempted=bool(getattr(exc,'fugle_request_attempted',False))
+            raise error from None
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
             raise IntradayProviderError("UPSTREAM_FORMAT_ERROR", 30) from None
 
