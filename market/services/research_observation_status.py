@@ -57,8 +57,15 @@ def observation_status(root,*,horizon,as_of):
                 missing=gaps,servable=False))
     return dict(symbol='2330',exchange='TWSE',horizon=horizon,historical_replay=historical,prospective=prospective,
         runtime_status=runtime,
-        first_natural_prediction_status='OBSERVED' if prospective else 'PENDING_OBSERVATION',
-        first_natural_mature_result_status='OBSERVED' if any(r['result_status']=='settled_research' for r in prospective) else 'PENDING_OBSERVATION',
+        first_prospective_prediction_status='OBSERVED' if prospective else 'PENDING_OBSERVATION',
+        first_prospective_mature_result_status='OBSERVED' if any(r['result_status']=='settled_research' for r in prospective) else 'PENDING_OBSERVATION',
+        # A true pre-outcome prediction may have been initiated manually. The
+        # immutable prediction rows do not carry independent scheduler evidence.
+        # Preserve legacy fields without upgrading unknown trigger provenance.
+        first_natural_prediction_status='PENDING_OBSERVATION',
+        first_natural_mature_result_status='PENDING_OBSERVATION',
+        natural_trigger_provenance='not_recorded_in_prediction_archive',
         inspection_limit_per_archive=100,research_only=True,servable=False,
-        limitations=['Historical replay is not a prediction made before the outcome',
+        limitations=['Prospective records alone do not prove a natural scheduler trigger',
+                    'Historical replay is not a prediction made before the outcome',
                     'Pending or missing evidence is not a loss or zero return'])

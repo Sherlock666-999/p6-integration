@@ -306,6 +306,10 @@ def dataset_row(row):
 
 
 def test_training_command_dryrun_fit_and_reuse_do_not_touch_holdout(tmp_path,monkeypatch):
+    # This is a synthetic command lifecycle, not a fit at the machine's current
+    # time. Keep its fixed effective date valid after that date has passed.
+    monkeypatch.setattr('market.management.commands.train_research_shadow.timezone.now',
+                        lambda:SIGNAL-timedelta(minutes=1))
     train,cal=training_rows()
     source=tmp_path/'observed-fixture.json'
     source.write_text(json.dumps(dict(schema='observed-shadow-training-v1',

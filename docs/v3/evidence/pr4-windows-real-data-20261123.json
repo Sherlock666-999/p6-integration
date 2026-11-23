@@ -1,0 +1,421 @@
+{
+  "scope": "TWSE2330",
+  "git_base": "28164904462d10598e8ef8df7cbf283154b00676",
+  "pr3_merged": true,
+  "financial_production_code_changed": false,
+  "real_fit_calls_added": 0,
+  "model_versions_added": 0,
+  "observation_reporting_changed": true,
+  "live_provenance_acceptance": {
+    "checked_at": "2026-11-23T12:19:26.396526+00:00",
+    "checks": [
+      {
+        "horizon": 3,
+        "http_status": 200,
+        "prospective_records": 2,
+        "first_natural_prediction_status": "PENDING_OBSERVATION",
+        "first_prospective_prediction_status": "OBSERVED",
+        "natural_trigger_provenance": "not_recorded_in_prediction_archive"
+      },
+      {
+        "horizon": 5,
+        "http_status": 200,
+        "prospective_records": 2,
+        "first_natural_prediction_status": "PENDING_OBSERVATION",
+        "first_prospective_prediction_status": "OBSERVED",
+        "natural_trigger_provenance": "not_recorded_in_prediction_archive"
+      }
+    ]
+  },
+  "platform_repairs": [
+    "canonical_LF_static_assets",
+    "explicit_Windows_symlink_privilege_skip",
+    "deterministic_synthetic_test_clocks",
+    "barrier_before_reverse_commit_test"
+  ],
+  "provenance_repair": "Prospective record counts do not certify natural task execution; no archive rewritten.",
+  "daily_distinct_dates": 1428,
+  "daily_sources": [
+    [
+      "FugleHistoricalProvider",
+      1108,
+      "2021-01-04T01:00:00.000000+00:00",
+      "2026-11-20T01:00:00.000000+00:00",
+      "2026-11-21T18:02:38.876312+00:00",
+      "2026-11-22T09:11:53.190767+00:00"
+    ],
+    [
+      "TWSEOfficialDailyOpenData",
+      2,
+      "2026-11-19T16:00:00.000000+00:00",
+      "2026-11-22T16:00:00.000000+00:00",
+      "2026-11-21T12:56:25.749565+00:00",
+      "2026-11-23T11:31:30.579740+00:00"
+    ],
+    [
+      "TWSE_MI_INDEX_ALLBUT0999",
+      1182,
+      "2022-01-03T01:00:00.000000+00:00",
+      "2026-11-20T01:00:00.000000+00:00",
+      "2026-11-22T10:46:11.000000+00:00",
+      "2026-11-22T12:58:40.000000+00:00"
+    ],
+    [
+      "cached-daily:FugleHistoricalProvider",
+      240,
+      "2025-11-21T01:00:00.000000+00:00",
+      "2026-11-19T01:00:00.000000+00:00",
+      "2026-11-20T02:46:00.761779+00:00",
+      "2026-11-20T02:46:00.761779+00:00"
+    ]
+  ],
+  "raw_minute_rows": 15951,
+  "daily_cohort_proof": {
+    "3": {
+      "roles": {
+        "training": {
+          "n": 695,
+          "recorded_n": 695,
+          "date_window_matches": true,
+          "current_semantic_sha256": "2590deb7aaaec38cf120af9b98a1f0017453a6040a5911d3d153a4a86463d77e",
+          "retained_semantic_sha256": "2590deb7aaaec38cf120af9b98a1f0017453a6040a5911d3d153a4a86463d77e",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        },
+        "validation": {
+          "n": 183,
+          "recorded_n": 183,
+          "date_window_matches": true,
+          "current_semantic_sha256": "d320373d5e35277b764eb615ae8d3875b9f6ca27ddb82d7dc07576544f6e7384",
+          "retained_semantic_sha256": "d320373d5e35277b764eb615ae8d3875b9f6ca27ddb82d7dc07576544f6e7384",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        },
+        "calibration": {
+          "n": 40,
+          "recorded_n": 40,
+          "date_window_matches": true,
+          "current_semantic_sha256": "f489e28c74a3b733a17adc016e627d5153058cac725a2e5af41a1c8a039eaa2d",
+          "retained_semantic_sha256": "f489e28c74a3b733a17adc016e627d5153058cac725a2e5af41a1c8a039eaa2d",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        }
+      },
+      "already_exposed_2026_not_scored": true,
+      "current_2026_qualified_count": 206,
+      "retained_2026_evaluation_n": 168
+    },
+    "5": {
+      "roles": {
+        "training": {
+          "n": 693,
+          "recorded_n": 693,
+          "date_window_matches": true,
+          "current_semantic_sha256": "e40588330533581d62904d530f0c3810cf7fbed6c30d81344afca89660465e0b",
+          "retained_semantic_sha256": "e40588330533581d62904d530f0c3810cf7fbed6c30d81344afca89660465e0b",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        },
+        "validation": {
+          "n": 181,
+          "recorded_n": 181,
+          "date_window_matches": true,
+          "current_semantic_sha256": "c93f7c958f50104f1d7a22bbbf800557e63fc9aad681848bce6a1bf68e14d440",
+          "retained_semantic_sha256": "c93f7c958f50104f1d7a22bbbf800557e63fc9aad681848bce6a1bf68e14d440",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        },
+        "calibration": {
+          "n": 38,
+          "recorded_n": 38,
+          "date_window_matches": true,
+          "current_semantic_sha256": "bf92242fdf8e18816357c149bf79017401480387f05be27880498092abe67e90",
+          "retained_semantic_sha256": "bf92242fdf8e18816357c149bf79017401480387f05be27880498092abe67e90",
+          "exact_semantic_match": true,
+          "differing_dates": []
+        }
+      },
+      "already_exposed_2026_not_scored": true,
+      "current_2026_qualified_count": 204,
+      "retained_2026_evaluation_n": 164
+    }
+  },
+  "diagnostics_2025": [
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "horizon": 3,
+      "validation_n": 183,
+      "validation_window": {
+        "first": "2025-01-02",
+        "labels_end": "2025-10-15",
+        "last": "2025-10-09"
+      },
+      "raw": {
+        "brier": 0.24900487871392457,
+        "logloss": 0.6912395422219891
+      },
+      "retained_platt_diagnostic": null,
+      "training_frequency": {
+        "brier": 0.24997926352150382,
+        "logloss": 0.693206344485231
+      },
+      "ridge_net_return_rmse": 0.0280418273390981,
+      "training_mean_net_return_rmse": 0.028251689168948553,
+      "conditional_label_positive_rate": 0.453551912568306,
+      "mean_conditional_net_label_return": -0.0027063172447891882,
+      "already_used_2025_diagnostic_not_new_validation": true,
+      "blind_oos": false,
+      "fitted_models_unchanged": true,
+      "fit_calls": 0,
+      "servable": false
+    },
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "horizon": 3,
+      "validation_n": 183,
+      "validation_window": {
+        "first": "2025-01-02",
+        "labels_end": "2025-10-15",
+        "last": "2025-10-09"
+      },
+      "raw": {
+        "brier": 0.2492710118286537,
+        "logloss": 0.691800716559726
+      },
+      "retained_platt_diagnostic": {
+        "brier": 0.26466915726998,
+        "logloss": 0.7252282412130606
+      },
+      "training_frequency": {
+        "brier": 0.24997926352150382,
+        "logloss": 0.693206344485231
+      },
+      "ridge_net_return_rmse": 0.02803894730725311,
+      "training_mean_net_return_rmse": 0.028251689168948553,
+      "conditional_label_positive_rate": 0.453551912568306,
+      "mean_conditional_net_label_return": -0.0027063172447891882,
+      "already_used_2025_diagnostic_not_new_validation": true,
+      "blind_oos": false,
+      "fitted_models_unchanged": true,
+      "fit_calls": 0,
+      "servable": false
+    },
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "horizon": 5,
+      "validation_n": 181,
+      "validation_window": {
+        "first": "2025-01-02",
+        "labels_end": "2025-10-15",
+        "last": "2025-10-07"
+      },
+      "raw": {
+        "brier": 0.24703574252101412,
+        "logloss": 0.6871284267837287
+      },
+      "retained_platt_diagnostic": null,
+      "training_frequency": {
+        "brier": 0.25073208411808573,
+        "logloss": 0.6946270777698728
+      },
+      "ridge_net_return_rmse": 0.0366401724146147,
+      "training_mean_net_return_rmse": 0.03693732842872544,
+      "conditional_label_positive_rate": 0.48066298342541436,
+      "mean_conditional_net_label_return": 0.0007940474124388392,
+      "already_used_2025_diagnostic_not_new_validation": true,
+      "blind_oos": false,
+      "fitted_models_unchanged": true,
+      "fit_calls": 0,
+      "servable": false
+    },
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "horizon": 5,
+      "validation_n": 181,
+      "validation_window": {
+        "first": "2025-01-02",
+        "labels_end": "2025-10-15",
+        "last": "2025-10-07"
+      },
+      "raw": {
+        "brier": 0.24725955824024223,
+        "logloss": 0.6875755996508561
+      },
+      "retained_platt_diagnostic": {
+        "brier": 0.2610509164245682,
+        "logloss": 0.7184929629284442
+      },
+      "training_frequency": {
+        "brier": 0.25073208411808573,
+        "logloss": 0.6946270777698728
+      },
+      "ridge_net_return_rmse": 0.03663910614888929,
+      "training_mean_net_return_rmse": 0.03693732842872544,
+      "conditional_label_positive_rate": 0.48066298342541436,
+      "mean_conditional_net_label_return": 0.0007940474124388392,
+      "already_used_2025_diagnostic_not_new_validation": true,
+      "blind_oos": false,
+      "fitted_models_unchanged": true,
+      "fit_calls": 0,
+      "servable": false
+    }
+  ],
+  "source_sync": {
+    "requests": 1,
+    "http_status": 200,
+    "source_key": "twse_daily_quotes",
+    "response_sha256": "bcb1628a44da67ab8e9cc53c83c2697f7c15fcb612a753e63af943ae055d252a",
+    "fetched_at": "2026-11-23T11:31:30.579740+00:00",
+    "raw_rows": 1394,
+    "ordinary_rows_promoted": 1087
+  },
+  "known_daily_input_coverage": {
+    "checked_at": "2026-11-23T11:33:16.326395+00:00",
+    "mode": "known_input_coverage_before_signal_not_a_prediction",
+    "official_calendar_status": "available",
+    "expected_sessions": 21,
+    "present_sessions": 21,
+    "missing_sessions": [],
+    "price_conflicts": [],
+    "counts_by_source": {
+      "TWSEOfficialDailyOpenData": 2,
+      "TWSE_MI_INDEX_ALLBUT0999": 20
+    },
+    "latest": {
+      "source": "TWSEOfficialDailyOpenData",
+      "trade_date": "2026-11-23",
+      "close": "2030.00",
+      "first_seen_at": "2026-11-23T11:31:30.579740+00:00",
+      "available_at": "2026-11-23T11:31:30.579740+00:00",
+      "bar_completed_at": "2026-11-23T05:30:00.000000+00:00",
+      "revision": "bc68ec07ab988f4b47e9653ee6c05fccb255bbdf7d991ea55ea1319ae69ff20b"
+    },
+    "future_snapshot_written": false,
+    "predictions": 0,
+    "fit_calls": 0,
+    "source_requests": 0
+  },
+  "qa": {
+    "310": {
+      "passed": 1224,
+      "skipped": 53,
+      "warnings": 10,
+      "seconds": 920.19,
+      "pytest_exit": 0,
+      "django_check_exit": 0,
+      "log_sha256": "6dff552c61e4530e655fe1251fa22c8403b9e63e4bc4e1e5ac3d521657747154"
+    },
+    "312": {
+      "passed": 1224,
+      "skipped": 53,
+      "warnings": 10,
+      "seconds": 943.98,
+      "pytest_exit": 0,
+      "django_check_exit": 0,
+      "log_sha256": "b895933dfafabfbb816f35930cf2824b47d687dc218ce4b0cfcf68d396492881"
+    }
+  },
+  "targeted_passed": 56,
+  "formal_mysql_read_only": true,
+  "formal_table_counts_unchanged": 29,
+  "registry_unchanged": true,
+  "windows_task_definition_changes": 0,
+  "minute_source_permission": "BLOCKED_SOURCE_PERMISSION",
+  "natural_predictions": "BLOCKED_TASK_POWER_CONDITION",
+  "real_forward_acceptance": {
+    "checked_at": "2026-11-23T12:01:03.473972+00:00",
+    "mode": "manual_existing_approved_job",
+    "real_forward_records": 4,
+    "real_daily_feature_snapshots": 1,
+    "records": [
+      {
+        "model_id": "2330-raw-logistic-runtime-v1",
+        "model_version": "v1-238098a793c004832d4f-raw-v1-forward-cost-v1",
+        "horizon": 5,
+        "signal_at": "2026-11-23T12:00:00.000000+00:00",
+        "prediction_at": "2026-11-23T12:00:52.006948+00:00",
+        "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+        "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+        "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+        "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+        "record_sha256": "2a7c9c6118c2a2d433acf7545335b36c933543f2de5117cb540c6ead4a066b13"
+      },
+      {
+        "model_id": "2330-C1-logistic-runtime-v1",
+        "model_version": "7da9c9514288bf6287d7-5d-forward-v1",
+        "horizon": 5,
+        "signal_at": "2026-11-23T12:00:00.000000+00:00",
+        "prediction_at": "2026-11-23T12:00:51.915419+00:00",
+        "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+        "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+        "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+        "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+        "record_sha256": "7d3483d043195c08062cd384620aac62e3ea42d7af183db7fba4495fc08fa9de"
+      },
+      {
+        "model_id": "2330-raw-logistic-runtime-v1",
+        "model_version": "v1-80b4da172970a50ace1d-raw-v1-forward-cost-v1",
+        "horizon": 3,
+        "signal_at": "2026-11-23T12:00:00.000000+00:00",
+        "prediction_at": "2026-11-23T12:00:51.823871+00:00",
+        "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+        "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+        "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+        "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+        "record_sha256": "123fd007e38d4095b213b5539b29e47f6d46f88f90599d64bff114e579e6b362"
+      },
+      {
+        "model_id": "2330-C1-logistic-runtime-v1",
+        "model_version": "7da9c9514288bf6287d7-3d-forward-v1",
+        "horizon": 3,
+        "signal_at": "2026-11-23T12:00:00.000000+00:00",
+        "prediction_at": "2026-11-23T12:00:51.730343+00:00",
+        "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+        "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+        "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+        "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+        "record_sha256": "315a1aef657c2b2ddd2e38eb4015f9fa3fce2789a7e097eb81b4f842ecaff3ac"
+      }
+    ],
+    "input_snapshot_created_at": "2026-11-23T12:00:51.629208+00:00",
+    "feature_source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+    "repeat_reused_without_insert": true,
+    "mature_forward_results": 0,
+    "metrics": null,
+    "fit_calls": 0,
+    "new_model_versions": 0,
+    "mysql_writes": 0,
+    "source_requests": 0,
+    "model_recommendations_enabled": false,
+    "research_only": true,
+    "servable": false
+  },
+  "post_signal_evaluate_summary": {
+    "feature_signals": 1,
+    "prediction_records": 4,
+    "states": {
+      "observed:blocked_data": 2,
+      "prediction:pending_maturity": 4
+    },
+    "missing": {
+      "observed_cost_profile_not_configured": 2,
+      "holding_period_not_matured_at_cutoff": 4
+    }
+  },
+  "post_signal_retrain_summary": {
+    "3": [
+      "missing_labels_archive"
+    ],
+    "5": [
+      "missing_labels_archive"
+    ]
+  },
+  "research_only": true,
+  "servable": false,
+  "limitations": [
+    "2025 diagnostics already exposed, not a new validation or blind OOS.",
+    "2026 retained evaluation cohort/results were not changed or rescored.",
+    "Conditional cash labels are not verified broker executions or strategy performance.",
+    "Windows task battery restrictions retained; manual sync is not a natural trigger."
+  ]
+}
