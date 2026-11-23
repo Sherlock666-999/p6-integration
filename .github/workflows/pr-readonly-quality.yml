@@ -1,0 +1,86 @@
+name: PR read-only quality gate
+
+# Run uncredentialed checks for every proposed change; never deploy or use live financial APIs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-readonly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-qa:
+    name: Python ${{ matrix.python-version }} / isolated QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DJANGO_DEBUG: "1"
+      DJANGO_SECRET_KEY: ci-only-not-a-secret
+      DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost,testserver
+      MYSQL_DATABASE: ci_no_production_database
+      MYSQL_USER: ci_unprivileged
+      MYSQL_PASSWORD: ""
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "65534"
+      MYSQL_CONNECT_TIMEOUT: "1"
+      MYSQL_TEST_ALLOW_DROP: "NO"
+      RUN_MYSQL_INTEGRATION: "NO"
+      MARKET_DATA_AUTO_REFRESH: "0"
+      INTRADAY_QUOTE_MODE: disabled
+      FUGLE_API_KEY: ""
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-test.txt
+
+      - name: Django system checks (no database writes)
+        run: python manage.py check
+
+      - name: Run complete Python tests without production MySQL or network credentials
+        run: python -m pytest -q
+
+  frontend-qa:
+    name: JavaScript / simulated frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: JavaScript syntax
+        run: |
+          node --check market/static/market/js/app.js
+          node --check market/static/market/js/v3-status.js
+
+      - name: Exercise isolated UI regression suites
+        run: |
+          node tests/frontend_regressions.cjs
+          node tests/v3_frontend_regressions.cjs
