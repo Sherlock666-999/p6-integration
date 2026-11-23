@@ -12,7 +12,7 @@ from market.services.research_price_store import _utc
 from market.services.research_total_return import ReturnBar, TAIPEI, shareholder_path
 
 
-FEATURE_VERSION = "long-pit-components-v2-diagnostics"
+FEATURE_VERSION = "long-pit-components-v3-verified-evidence"
 
 
 def _digest(value):
@@ -66,9 +66,17 @@ def build_long_features(*, exchange, symbol, prediction_at, price_source, action
                             start_at=datetime.combine(sessions[0], time(0), TAIPEI), prediction_at=prediction_at)
         by_day = {}
         for row in rows:
-            day = row.bar_start_at.astimezone(TAIPEI).date()
+            start = row.bar_start_at.astimezone(TAIPEI)
+            end = row.bar_end_at.astimezone(TAIPEI)
+            day = start.date()
             if day > sessions[-1]:
                 continue
+            row.row()
+            # Retained D rows may predate this consumer's stricter contract.
+            # Both midnight and market-open origins must cover the full session
+            # on one Taipei date before ReturnBar discards their timestamps.
+            if end.date() != day or start.time() > time(9) or end.time() < time(13, 30):
+                raise ValueError("Long features require a complete same-day daily bar")
             if day in by_day:
                 raise ValueError("multiple daily bar starts for the same session")
             by_day[day] = row
@@ -87,6 +95,7 @@ def build_long_features(*, exchange, symbol, prediction_at, price_source, action
         if state.get("coverage_available_at"):
             times.append(state["coverage_available_at"])
         times.extend(row["available_at"] for row in state.get("coverage_inputs", []))
+        times.extend(row["available_at"] for row in state.get("action_revision_inputs", []))
         times.extend(_utc(action.available_at) for action in state["actions"])
         if state["coverage_status"] != "complete":
             missing.append("corporate_action_coverage_not_complete")
@@ -99,20 +108,29 @@ def build_long_features(*, exchange, symbol, prediction_at, price_source, action
             for bar in path:
                 bar.validate()
             if state["coverage_status"] == "complete":
-                by_date = {}
-                for action in state["actions"]:
-                    if action.effective_date in by_date:
-                        raise ValueError("ambiguous multiple corporate actions on one date")
-                    by_date[action.effective_date] = action
-                accounting = shareholder_path(path, by_date, 1000)
-                if accounting["status"] != "ready":
-                    missing.append(accounting["missing_reason"])
+                # The position begins at the first close; issuer-only changes
+                # do not alter its shares/cash, but remain in the provenance.
+                holding_actions = [action for action in state["actions"]
+                    if sessions[0] < action.effective_date <= sessions[-1]
+                    and action.kind != "issuer_share_count_change"]
+                if any(action.effective_date not in sessions or action.kind == "unmodeled"
+                       for action in holding_actions):
+                    missing.append("rights_merger_delisting_or_unmodeled_action")
                 else:
-                    with localcontext() as context:
-                        context.prec = 34
-                        initial = Decimal(1000)*path[0].close
-                        momentum = str((accounting["final_shares"]*path[-1].close
-                                        + accounting["cash_entitlements"]-initial)/initial)
+                    by_date = {}
+                    for action in holding_actions:
+                        if action.effective_date in by_date:
+                            raise ValueError("ambiguous multiple corporate actions on one date")
+                        by_date[action.effective_date] = action
+                    accounting = shareholder_path(path, by_date, 1000)
+                    if accounting["status"] != "ready":
+                        missing.append(accounting["missing_reason"])
+                    else:
+                        with localcontext() as context:
+                            context.prec = 34
+                            initial = Decimal(1000)*path[0].close
+                            momentum = str((accounting["final_shares"]*path[-1].close
+                                            + accounting["cash_entitlements"]-initial)/initial)
 
     releases = fundamentals.releases_as_of(exchange=exchange, symbol=symbol, prediction_at=prediction_at)
     fiscal, used = financial_features(releases, prediction_at=prediction_at,
