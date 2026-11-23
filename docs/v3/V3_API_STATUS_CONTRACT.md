@@ -48,3 +48,16 @@ V3 與 v1 共用既有 API 限流及 error envelope，沒有停用 CSRF。回傳
 即使這些摘要數字全通過，也只回 `reported_statistical_gate_passed=true`，**不能證明 PIT、成交、封存final holdout、外部審查、前瞻模型或生產核可**。因此此版仍 `predictive_edge_verified=false`、`site_recommendation_enabled=false`、`servable=false`。完整 candidate→shadow→qualified→serving／退役與可稽核 publish／rollback 尚未實作，不是用常數取代完成該流程的宣稱。
 
 登錄讀取先以同一 SQLite 讀取交易限制最多200項、10 MB內容，再驗hash／載入；API另有25 MB registry檔案上限。歷史查詢依市場／代號／期限直接索引查詢，單筆100 KB上限且重驗checksum。這些是專案資源防護，不是行情來源限制。
+
+## 2026-11-23｜事前紀錄與自然排程證據分離
+
+`research-observations/2330/` 的 `first_prospective_prediction_status` 與
+`first_prospective_mature_result_status` 分別表示已保存事前研究預測及已結算結果；
+它們不證明 Windows 排程曾自然觸發。手動執行既有核准工作也可能產生真正的事前紀錄。
+
+預測 archive 尚未保存獨立的排程觸發證據，因此相容欄位
+`first_natural_prediction_status`、`first_natural_mature_result_status` 保持
+`PENDING_OBSERVATION`，另回傳
+`natural_trigger_provenance=not_recorded_in_prediction_archive`。
+不能以紀錄數、排程 LastTaskResult=0 或程序退出碼單獨提升自然驗收狀態。
+此變更只修正唯讀呈現，不改原始預測、模型或研究／發布門檻。

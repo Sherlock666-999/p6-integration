@@ -195,20 +195,36 @@ def test_two_workers_record_one_new_observation(seed,tmp_path):
 
 def test_equal_evidence_workers_finishing_in_reverse_order_append_once(seed,tmp_path,monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
+    from threading import Event,Barrier
     labels=ResearchObservedLabelStore(tmp_path/'fresh.sqlite3');labels.initialize()
     args=(seed[0],seed[1],labels,seed[3])
-    early=datetime.now(timezone.utc);later=early+timedelta(microseconds=1)
-    later_saved=Event();save=labels._save_revision
+    computed=datetime.now(timezone.utc)
+    class ObservationClock(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            return computed.astimezone(tz) if tz is not None else computed.replace(tzinfo=None)
+    monkeypatch.setattr('market.services.research_observed_labels.datetime',ObservationClock)
+    # Both synthetic cutoffs are truly in the past even with coarse Windows
+    # wall-clock resolution; the product must still reject future cutoffs.
+    early=computed-timedelta(seconds=1);later=early+timedelta(microseconds=1)
+    later_saved=Event();assembled=Barrier(2);save=labels._save_revision
     def in_reverse(record,**kwargs):
+        # Both workers must finish source assembly before imposing commit order.
+        # Slow preparation under Windows QA load is not a storage-order failure.
+        assembled.wait(timeout=30)
         if record['as_of']==_utc(early):
-            assert later_saved.wait(5)
+            assert later_saved.wait(30)
             return save(record,**kwargs)
         try:return save(record,**kwargs)
         finally:later_saved.set()
     monkeypatch.setattr(labels,'_save_revision',in_reverse)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results=list(pool.map(lambda cutoff:observe(args,as_of=cutoff,execute=True),(early,later)))
+        futures=[pool.submit(observe,args,as_of=cutoff,execute=True) for cutoff in (early,later)]
+        results=[];errors=[]
+        for future in futures:
+            try:results.append(future.result())
+            except Exception as error:errors.append(repr(error))
+    assert not errors,errors
     assert sum(item['changed'] for item in results)==1
     assert len(labels.snapshot(as_of=datetime.now(timezone.utc),horizon=3))==1
 

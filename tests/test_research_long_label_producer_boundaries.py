@@ -213,7 +213,13 @@ def test_canonical_source_paths_cannot_alias_the_output_archive(tmp_path,alias):
     if alias=="relative":
         path=Path(os.path.relpath(stores[0].path,Path.cwd()))
     else:
-        path=tmp_path/"source-alias.sqlite3";path.symlink_to(stores[0].path)
+        path=tmp_path/"source-alias.sqlite3"
+        try:
+            path.symlink_to(stores[0].path)
+        except OSError as error:
+            if os.name=="nt" and getattr(error,"winerror",None)==1314:
+                pytest.skip("Windows symlink privilege unavailable (WinError 1314); real symlink alias not verified")
+            raise
     output=ResearchLongLabelStore(path)
     assert output.path==stores[0].path
     with pytest.raises(ValueError,match="separate archives"):

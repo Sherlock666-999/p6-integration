@@ -1,0 +1,4 @@
+# The templates version first-party assets by their canonical byte SHA.
+# Keep those bytes stable on Windows even when core.autocrlf is enabled.
+market/static/market/js/*.js text eol=lf
+market/static/market/css/*.css text eol=lf
