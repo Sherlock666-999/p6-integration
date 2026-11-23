@@ -157,9 +157,9 @@ def build_intraday_cash_dataset(store,*,as_of,horizon,target_contract=None,max_r
     if not rows:result['missing']=['no_mature_verified_intraday_examples'];return result
     document=dict(schema=result['schema'],horizon=horizon,target_contract=target_contract,
         feature_names=list(FEATURE_NAMES),examples=rows,as_of=_utc(as_of),
-        split_status='chronological_train_validation_calibration_oos_split_required',
+        split_status='explicit_frozen_training_calibration_validation_test_split_required',
         observation_dependence='multiple_signals_per_day_and_overlapping_horizons_not_independent')
     if len(json.dumps(document).encode())>5000000:raise ValueError('M1 dataset document budget exceeded')
     result.update(status='eligible_examples_only_not_training_ready',document=document,dataset_sha256=_sha(document),
-        missing=['frozen_chronological_split_and_m1_estimator_adapter_required'])
+        missing=['explicit_frozen_split_plan_required_use_run_intraday_research_training'])
     return result
