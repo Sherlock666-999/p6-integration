@@ -53,6 +53,12 @@
     });
   }
   function resetStock() {
+    const showResearch = selected?.exchange === "TWSE" && selected?.symbol === "2330";
+    $("v3-research-progress").hidden = $("v3-research-progress-note").hidden = !showResearch;
+    for (const horizon of [3, 5]) $("v3-progress-" + horizon + "d").textContent = "讀取中";
+    $("v3-research-progress-note").textContent = showResearch
+      ? "正在核對已保存的自然事前觀測。資料未成熟或無法驗證時不計績效。"
+      : "";
     $("v3-observation-status").textContent = selected?.exchange === "TWSE" && selected?.symbol === "2330" ? "正在讀取2330已保存的研究觀測…" : "目前僅提供上市2330研究試行；此股尚無本批次觀測。";
     list("v3-observations", ["尚無可顯示的事前觀測；歷史重播與自然結果分開統計。"]);
     $("v3-observation-links").hidden = true;
@@ -122,6 +128,19 @@
         lines.push(`${data.horizon}日最近訊號：${timeText(latest.signal_at)}；實際保存：${timeText(latest.prediction_created_at)}。`);
       }
     });
+    if (selected?.exchange === "TWSE" && selected?.symbol === "2330") {
+      const summaries = [];
+      for (const data of items) {
+        const natural = data.prospective.length;
+        const mature = data.prospective.filter((record) => record.result_status === "settled_research").length;
+        $("v3-progress-" + data.horizon + "d").textContent = `觀測${natural}筆 · 結算${mature}筆`;
+        const chosen = data.runtime_status.filter((record) => record.selected_for_next_job);
+        const ready = chosen.filter((record) => record.status === "cost_calendar_preflight_ready").length;
+        summaries.push(`${data.horizon}日已選候選${ready}/${chosen.length}通過成本與日曆預檢；近期歷史重播${data.historical_replay.length}筆`);
+      }
+      $("v3-research-progress-note").textContent =
+        `${stale ? "沿用較舊資料；" : ""}${summaries.join("。")}。近期最多100筆；歷史重播不是事前預測，預檢通過也不代表正式買進勝率。`;
+    }
     $("v3-observation-status").textContent = stale ? "沿用較舊研究觀測；尚未確認更新，不是新的評估。" : "2330 · 僅查閱既有研究紀錄，不在選股時訓練；缺成熟結果不代表零報酬。";
     list("v3-observations", lines);
     $("v3-observation-links").hidden = false;
@@ -142,6 +161,8 @@
       if (version !== generation || !selected || keyOf(selected) !== key) return;
       const retained = cache.get(key);
       if (retained?.observations) { retained.observationsStale = true; renderObservations(retained.observations, true); return; }
+      $("v3-progress-3d").textContent = $("v3-progress-5d").textContent = "無法驗證";
+      $("v3-research-progress-note").textContent = "觀測資料讀取失敗；未知不算0筆，也不代表沒有成熟結果。";
       $("v3-observation-status").textContent = "研究觀測暫時無法讀取；不假設已有事前預測或成熟績效。";
       list("v3-observations", ["行情、新聞及其他模型狀態仍各自運作。"]);
       $("v3-observation-links").hidden = true;

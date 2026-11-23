@@ -154,6 +154,10 @@ async function testAutomaticPollDisplaysNewFixtureVersionWithoutReload() {
 async function testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests() {
   const r = runtime(); r.window.TWStockV3.select(stock()); await flush();
   assert.ok(r.get("v3-observations").textContent.includes("自然事前觀測 0 筆"));
+  assert.equal(r.get("v3-research-progress").hidden, false);
+  assert.equal(r.get("v3-progress-3d").textContent, "觀測0筆 · 結算0筆");
+  assert.equal(r.get("v3-progress-5d").textContent, "觀測0筆 · 結算0筆");
+  assert.ok(r.get("v3-research-progress-note").textContent.includes("歷史重播不是事前預測"));
   assert.ok(r.get("v3-observations").textContent.includes("工程重播 1 筆（非事前預測）"));
   assert.ok(r.get("v3-observations").textContent.includes("isolated-C1-v1"));
   for (let i = 0; i < 10; i++) r.window.TWStockV3.select(stock());
@@ -161,6 +165,7 @@ async function testObservationsSeparateReplayAndReuseWithoutExtraSelectionReques
   assert.equal(r.calls.filter((url) => url.includes("research-observations")).length, 2);
   assert.ok(r.get("v3-observations").textContent.includes("isolated-C1-v1"));
   r.window.TWStockV3.select(stock("2881")); await flush();
+  assert.equal(r.get("v3-research-progress").hidden, true);
   assert.ok(!r.get("v3-observations").textContent.includes("isolated-C1-v1"));
   assert.equal(r.get("v3-observation-links").hidden, true);
   r.window.TWStockV3.select(stock()); await flush();
@@ -182,12 +187,32 @@ async function testLateObservationResponseNeverLeaksIntoAnotherStock() {
   await flush();
   assert.ok(r.get("v3-observations").textContent.includes("isolated-C1-v1"));
 }
+
+async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled() {
+  const r = runtime((url) => {
+    if (!url.includes("research-observations")) return null;
+    const horizon = Number(new URL(url, "http://test").searchParams.get("horizon").slice(0, -1));
+    const data = observations(horizon);
+    data.prospective = horizon === 3
+      ? [{ result_status: "pending_maturity_or_evidence" }, { result_status: "settled_research" }]
+      : [{ result_status: "blocked_data" }];
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
+  assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");
+  assert.ok(r.get("v3-research-progress-note").textContent.includes("預檢通過也不代表正式買進勝率"));
+  assert.equal(r.get("v3-now-return").textContent, "—");
+  assert.equal(r.get("v3-limit-price").textContent, "—");
+  r.window.TWStockV3.clear();
+  assert.equal(r.get("v3-research-progress").hidden, true);
+}
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
     testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
     testTimeoutAndWrongIdentityRemainUnverified, testSafeTextAndBoundedThirtyStockCache,
     testAutomaticPollDisplaysNewFixtureVersionWithoutReload, testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests,
-    testLateObservationResponseNeverLeaksIntoAnotherStock]) await test();
-  console.log("V3 frontend status checks passed (11 suites)");
+    testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled]) await test();
+  console.log("V3 frontend status checks passed (12 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
