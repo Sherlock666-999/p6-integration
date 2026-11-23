@@ -24,15 +24,26 @@ def _implementation_hash():
 def _fingerprint(stores,context):
     files=[];total=0
     for store in stores:
-        digest=None
-        if store.path.is_file():
-            total+=store.path.stat().st_size
-            if total>200_000_000:raise ValueError('Maintenance input byte budget exceeded')
-            hasher=hashlib.sha256()
-            with store.path.open('rb') as stream:
-                while chunk:=stream.read(1_000_000):hasher.update(chunk)
-            digest=hasher.hexdigest()
-        files.append([str(store.path),digest])
+        # A committed WAL revision need not change the main database file.
+        # The shared-memory index is volatile reader/lock state, not input data.
+        for suffix in ('','-wal','-journal'):
+            path=Path(str(store.path)+suffix);digest=None
+            if path.is_symlink():raise ValueError('Maintenance input sidecar alias rejected')
+            if path.exists():
+                if not path.is_file():raise ValueError('Maintenance input must be a regular file')
+                size=path.stat().st_size
+                if total+size>200_000_000:raise ValueError('Maintenance input byte budget exceeded')
+                # SQLite may create an empty WAL on a read-only open. Treat
+                # empty sidecars as absent without conflating empty main files.
+                if size or not suffix:
+                    hasher=hashlib.sha256()
+                    with path.open('rb') as stream:
+                        while chunk:=stream.read(1_000_000):
+                            total+=len(chunk)
+                            if total>200_000_000:raise ValueError('Maintenance input byte budget exceeded')
+                            hasher.update(chunk)
+                    digest=hasher.hexdigest()
+            files.append([str(path),digest])
     return sha(dict(context=context,files=files))
 
 
