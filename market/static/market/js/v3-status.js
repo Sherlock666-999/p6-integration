@@ -120,7 +120,7 @@
     const lines = [];
     items.forEach((data) => {
       const live = data.prospective, settled = live.filter((r) => r.result_status === "settled_research");
-      lines.push(`${data.horizon}日｜已讀自然事前觀測 ${live.length} 筆、其中已成熟 ${settled.length} 筆（最近最多100筆）；歷史工程重播 ${data.historical_replay.length} 筆（非事前預測）。`);
+      lines.push(`${data.horizon}日｜已保存事前研究觀測 ${live.length} 筆、其中已成熟 ${settled.length} 筆（最近最多100筆；排程觸發方式未驗證）；歷史工程重播 ${data.historical_replay.length} 筆（非事前預測）。`);
       const chosen = data.runtime_status.filter((r) => r.selected_for_next_job);
       chosen.forEach((r) => lines.push(`${data.horizon}日 · ${r.model_id === "2330-C1-logistic-runtime-v1" ? "C1 固定研究候選" : "C0 保留基準"} · ${r.model_version}：${r.status === "cost_calendar_preflight_ready" ? "成本與日曆預檢就緒，仍需當日資料及有效時間" : "證據或有效時間不足，暫停推論"}。`));
       if (live.length) {
@@ -131,9 +131,9 @@
     if (selected?.exchange === "TWSE" && selected?.symbol === "2330") {
       const summaries = [];
       for (const data of items) {
-        const natural = data.prospective.length;
+        const observed = data.prospective.length;
         const mature = data.prospective.filter((record) => record.result_status === "settled_research").length;
-        $("v3-progress-" + data.horizon + "d").textContent = `觀測${natural}筆 · 結算${mature}筆`;
+        $("v3-progress-" + data.horizon + "d").textContent = `觀測${observed}筆 · 結算${mature}筆`;
         const chosen = data.runtime_status.filter((record) => record.selected_for_next_job);
         const ready = chosen.filter((record) => record.status === "cost_calendar_preflight_ready").length;
         summaries.push(`${data.horizon}日已選候選${ready}/${chosen.length}通過成本與日曆預檢；近期歷史重播${data.historical_replay.length}筆`);

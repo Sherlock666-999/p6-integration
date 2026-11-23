@@ -153,7 +153,7 @@ async function testAutomaticPollDisplaysNewFixtureVersionWithoutReload() {
 }
 async function testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests() {
   const r = runtime(); r.window.TWStockV3.select(stock()); await flush();
-  assert.ok(r.get("v3-observations").textContent.includes("自然事前觀測 0 筆"));
+  assert.ok(r.get("v3-observations").textContent.includes("事前研究觀測 0 筆"));
   assert.equal(r.get("v3-research-progress").hidden, false);
   assert.equal(r.get("v3-progress-3d").textContent, "觀測0筆 · 結算0筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測0筆 · 結算0筆");
@@ -201,6 +201,8 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   r.window.TWStockV3.select(stock()); await flush();
   assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");
+  assert.ok(r.get("v3-observations").textContent.includes("排程觸發方式未驗證"));
+  assert.ok(!r.get("v3-observations").textContent.includes("自然事前觀測"));
   assert.ok(r.get("v3-research-progress-note").textContent.includes("預檢通過也不代表正式買進勝率"));
   assert.equal(r.get("v3-now-return").textContent, "—");
   assert.equal(r.get("v3-limit-price").textContent, "—");
