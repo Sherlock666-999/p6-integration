@@ -27,7 +27,17 @@ def run(archives,**kwargs):
     options.update(kwargs);return run_long_training(*archives,**options)
 
 @pytest.fixture
-def archive(tmp_path):
+def archive(tmp_path,monkeypatch):
+    # The repository's feature store records the real wall clock at insert time.
+    # An isolated 2026 cohort must use the SAME frozen clock as the run cutoff;
+    # otherwise tests start failing when executed after the fixture's date.
+    class FixtureDatetime(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            instant=NOW-timedelta(seconds=1)
+            return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr('market.services.research_features.datetime',FixtureDatetime)
     f,l,r,j=stores(tmp_path);f.initialize();l.initialize()
     for horizon in (126,252):
         for index,s in enumerate(samples(horizon)):
@@ -53,6 +63,21 @@ def test_missing_data_dry_run_creates_nothing(tmp_path):
     a=stores(tmp_path);result=run(a)
     assert result['status']=='blocked_data' and result['fit_calls']==0
     assert list(tmp_path.iterdir())==[]
+
+
+def test_future_created_feature_does_not_enter_frozen_historical_run(archive):
+    # A late-created snapshot cannot be made eligible by backdating its signal.
+    features=archive[0]
+    with features._connect('rw') as connection:
+        connection.execute('UPDATE research_feature_snapshot SET created_at=?',
+                           (_utc(NOW+timedelta(seconds=1)),))
+    planned=run(archive)
+    assert planned['status']=='blocked_data'
+    assert planned['fit_calls']==planned['registered_reports']==0
+    for horizon in ('126','252'):
+        assembly=planned['horizons'][horizon]['assembly']
+        assert assembly['exclusions']['feature_not_yet_computed_at_research_run']>0
+        assert planned['horizons'][horizon]['sectors']['nonfinancial']['counts']['training']==0
 
 
 def test_retained_archive_train_evaluate_and_repeat_are_separate(archive):
