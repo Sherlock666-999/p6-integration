@@ -1,6 +1,10 @@
 """Real SQLite fixtures for proxy warmup, no real API calls or M1 writes."""
 from datetime import date,datetime,time,timedelta
 from decimal import Decimal
+import json
+from market.providers.minute_candles import MinuteSourceResponse
+from market.services.fugle_minute_permission import MINUTE_URL
+from market.services.research_minute_source import ResearchMinuteSourceStore
 from market.services import research_historical_minute_proxy_inputs as proxy
 from market.services.research_historical_minute_backfill import ARCHIVE,SOURCE
 from market.services.research_minute_cache import SOURCE as LEGACY
@@ -40,21 +44,22 @@ def fixture(root):
             (today if d==day else history if source==SOURCE else cache).append(row)
             rows.append(MinuteBar(start,p,p,p,p,10+i))
         groups[d]=rows
-    historical.append(history);legacy.append(cache+today)
+    historical.append(history);legacy.append(cache)
+    # Ingest a synthetic original response through the actual receipt path.
+    packet=dict(symbol='2330',exchange='TWSE',market='TSE',type='EQUITY',timeframe='1',
+        date=day.isoformat(),data=[dict(date=_utc(r.bar_start_at),open=int(r.open),high=int(r.high),
+            low=int(r.low),close=int(r.close),volume=r.volume_shares//1000) for r in today])
+    received=signal-timedelta(seconds=35)
+    store=ResearchMinuteSourceStore(legacy.path)
+    store.ingest(MinuteSourceResponse(json.dumps(packet).encode(),MINUTE_URL,received,200),
+        permission_sha256='b'*64,now=received)
     return days,signal,groups
 
 
 def test_proxy_uses_identical_feature_transform_with_current_original(tmp_path,monkeypatch):
     days,signal,groups=fixture(tmp_path)
-    proofs=[]
-    def verify(payload,root):
-        assert payload['provenance']['source']==proxy.ORIGINAL_SOURCE
-        assert all(row[3]==proxy.ORIGINAL_SOURCE and row[4][:10]==_utc(signal)[:10] for row in payload['provenance']['minute_rows'])
-        proofs.append(payload)
-        return [{'sha256':'a'*64}]
-    monkeypatch.setattr(proxy,'original_minute_receipt_proofs',verify)
     result=proxy.build_proxy_input(tmp_path,signal)
-    assert result['status']=='ready_proxy_input' and proofs
+    assert result['status']=='ready_proxy_input'
     assert result['features']==_features(groups,days,10,signal)
     assert len(result['provenance']['sessions'])==11
     assert result['provenance']['sessions'][-1]['source']==proxy.ORIGINAL_SOURCE
@@ -72,3 +77,13 @@ def test_proxy_does_not_use_legacy_current_or_unverified_receipt(tmp_path,monkey
     monkeypatch.setattr(proxy,'original_rows',lambda *a:[])
     result=proxy.build_proxy_input(tmp_path,signal)
     assert result['missing']==['current_original_minute_missing']
+
+
+def test_future_arrival_is_not_current_signal_evidence(tmp_path,monkeypatch):
+    days,signal,_=fixture(tmp_path)
+    real=proxy.original_rows
+    def hide_current(root,first,last,as_of):
+        rows=real(root,first,last,as_of)
+        return [] if first==days[-1] else rows
+    monkeypatch.setattr(proxy,'original_rows',hide_current)
+    assert proxy.build_proxy_input(tmp_path,signal)['missing']==['current_original_minute_missing']

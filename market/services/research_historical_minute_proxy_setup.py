@@ -1,8 +1,7 @@
 """Explicit local operator setup, independent scope, no provider certificate fabricated."""
 from contextlib import closing
-from datetime import date,datetime,timedelta,timezone
+from datetime import date,datetime,time,timedelta,timezone
 import hashlib,json,sqlite3
-from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
@@ -36,7 +35,7 @@ def account():
 
 def prepare(root,*,versions,confirm=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
-    if set(versions)!={3,5} or type(confirm) is not bool:
+    if set(versions)!={3,5} or type(confirm) is not bool or now>datetime.now(timezone.utc):
         raise ValueError('Explicit versions required')
     for v in versions.values():check_sha(v)
     runs=registered(root,now)
@@ -51,11 +50,11 @@ def prepare(root,*,versions,confirm=False,clock=lambda:datetime.now(timezone.utc
     if denied and _utc(grant['reviewed_at'])<=denied:
         return dict(result,status='blocked_previous_provider_denial')
     history=json.loads(historical.read_text(encoding='utf-8-sig'))
+    if live.is_symlink():
+        raise ValueError('Live permission alias rejected')
     if not live.exists() and confirm:
         # The operator confirms the separate intraday scope explicitly. Do not
         # silently turn historical access into intraday access or renew expiry.
-        if live.is_symlink():
-            raise ValueError('Live permission alias rejected')
         body=('Operator attestation, not provider-issued evidence. Explicitly confirms '
               'TWSE2330 intraday minute access, private retention and research use. '
               'Historical account-bound grant SHA256: '+grant['sha256']+'\nRecorded at: '+_utc(now)).encode()
@@ -64,7 +63,7 @@ def prepare(root,*,versions,confirm=False,clock=lambda:datetime.now(timezone.utc
         doc=dict(schema='fugle-2330-minute-permission-v1',source_id=SOURCE,exchange='TWSE',
             symbol='2330',timeframe='1',endpoint=MINUTE_URL,account_sha256=control.account,
             api_access_confirmed=True,operator_probe_authorized=False,raw_retention_confirmed=True,
-            private_research_confirmed=True,reviewed_at=history['reviewed_at'],expires_at=history['expires_at'],
+            private_research_confirmed=True,reviewed_at=_utc(now),expires_at=history['expires_at'],
             evidence=[dict(file=evidence.name,sha256=hashlib.sha256(body).hexdigest())])
         with live.open('x',encoding='utf-8') as stream:json.dump(doc,stream,sort_keys=True)
     if live.exists():
@@ -77,7 +76,7 @@ def prepare(root,*,versions,confirm=False,clock=lambda:datetime.now(timezone.utc
     calendar=ResearchCalendarStore(root/'v3-calendar-observations.sqlite3')
     if not calendar.path.is_file():
         return dict(result,status='blocked_calendar')
-    first=local.date()+(timedelta(days=1) if local.hour>=9 else timedelta())
+    first=local.date()+(timedelta(days=1) if local.time()>=time(12,29,10) else timedelta())
     cal=calendar.sessions_as_of(exchange='TWSE',since=first,until=first+timedelta(days=7),prediction_at=now)
     if cal['status']!='available' or not cal['sessions']:
         return dict(result,status='blocked_calendar')
