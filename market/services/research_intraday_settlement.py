@@ -27,10 +27,12 @@ def assemble_intraday_cash_inputs(root,*,signal_at,horizon,as_of,profile,entry_r
     actions=action_store_type(COMPOSITE_SOURCE)(root/'v3-corporate-actions.sqlite3')
     evidence=evidence_store_type(CONSTRAINT_SOURCE)(root/'v3-return-evidence.sqlite3')
     source=settlement_price_source('TWSE',price_source)
-    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root)
-    missing=['input:'+reason for reason in rebuilt['missing_reasons']]
     snapshot=None
     if features.path.is_file():snapshot=features.load_feature(exchange='TWSE',symbol='2330',prediction_at=signal_at,feature_version=FEATURE_VERSION)
+    from market.services.research_minute_cache import SOURCE as CACHE_SOURCE
+    minute_source=snapshot['features'].get('provenance',{}).get('source',CACHE_SOURCE) if snapshot else CACHE_SOURCE
+    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root,source=minute_source)
+    missing=['input:'+reason for reason in rebuilt['missing_reasons']]
     if snapshot is None:missing.append('observed_intraday_feature_snapshot_missing')
     elif (snapshot['features']!=rebuilt or snapshot['input_sha256']!=rebuilt['input_sha256']
           or snapshot['source_cutoff']!=rebuilt['source_cutoff']):raise ValueError('Stored intraday source provenance differs from reconstruction')

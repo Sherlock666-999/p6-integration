@@ -30,7 +30,8 @@ SQL+='CREATE INDEX IF NOT EXISTS ix_intraday_cash_sample ON research_intraday_ca
 def calculation_fingerprint():
     folder=Path(__file__).parent
     names=('research_intraday_inputs.py','research_intraday_labels.py','research_intraday_settlement.py',
-        'research_intraday_lineage.py','research_calendar.py','intraday_entry_model.py','trading_costs.py','research_total_return.py')
+        'research_intraday_lineage.py','research_minute_source.py','fugle_minute_permission.py',
+        'research_calendar.py','intraday_entry_model.py','trading_costs.py','research_total_return.py')
     return _sha([[n,hashlib.sha256((folder/n).read_bytes()).hexdigest()] for n in names])
 
 

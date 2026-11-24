@@ -3,6 +3,7 @@ from datetime import date,datetime,time,timedelta
 from decimal import Decimal,localcontext
 from market.services.intraday_entry_model import MinuteBar,classify_completed_bars
 from market.services.research_minute_cache import SOURCE
+from market.services.fugle_minute_permission import SOURCE as ORIGINAL_SOURCE
 from market.services.research_price_store import _utc,PriceObservation
 from market.services.research_shadow_models import sha
 from market.services.research_total_return import TAIPEI
@@ -12,10 +13,10 @@ FEATURE_VERSION='intraday-observed-price-input-v1'
 FEATURE_NAMES=('day_return','short_trend','volume_ratio','minute_volume_ratio','ohlc_vwap_proxy_gap','breakdown')
 
 
-def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='2330',receipt_root=None):
+def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='2330',receipt_root=None,source=SOURCE):
     """Fixed 10:30/11:30/12:30 cohort. Inputs never certify returns or fills."""
     _utc(signal_at);local=signal_at.astimezone(TAIPEI)
-    if (exchange,symbol)!=('TWSE','2330') or local.time() not in (time(10,30),time(11,30),time(12,30)):
+    if (source not in {SOURCE,ORIGINAL_SOURCE} or (exchange,symbol)!=('TWSE','2330') or local.time() not in (time(10,30),time(11,30),time(12,30))):
         raise ValueError('Reviewed TWSE2330 fixed intraday signal required')
     base=dict(schema=FEATURE_VERSION,feature_version=FEATURE_VERSION,exchange=exchange,symbol=symbol,
         prediction_at=_utc(signal_at),product='intraday_observed_3d_5d',status='blocked_data',
@@ -32,7 +33,7 @@ def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='23
             'Missing minute slots are not filled with zero-volume bars or assumed no-trade evidence.',
             'Input readiness alone does not qualify a 3/5-day training sample.'])
     provenance=dict(identity=dict(exchange=exchange,symbol=symbol,feature_version=FEATURE_VERSION),
-        signal_at=_utc(signal_at),source=SOURCE,volume_unit='shares_converted_exactly_to_board_lots',
+        signal_at=_utc(signal_at),source=source,volume_unit='shares_converted_exactly_to_board_lots',
         calendar=None,expected_sessions=[],minute_rows=[])
     def finish():
         base.update(provenance=provenance,input_sha256=sha(provenance))
@@ -49,7 +50,7 @@ def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='23
     if base['missing_reasons']:return finish()
     if not prices.path.is_file():base['missing_reasons'].append('missing_minute_archive');return finish()
     if prices.path.stat().st_size>100_000_000:raise ValueError('Minute research read budget exceeded')
-    rows=prices.as_of(exchange=exchange,symbol=symbol,timeframe='1m',source=SOURCE,
+    rows=prices.as_of(exchange=exchange,symbol=symbol,timeframe='1m',source=source,
         start_at=datetime.combine(sessions[0],time(9),TAIPEI),prediction_at=signal_at)
     if len(rows)>10000:raise ValueError('Minute research row budget exceeded')
     groups={day:[] for day in sessions};cutoffs=[calendar['available_at']]
@@ -113,7 +114,7 @@ def validate_intraday_input(payload,*,receipt_root=None):
         raise ValueError('Invalid ready intraday snapshot identity')
     evidence=payload['provenance']
     if (evidence['identity']!=dict(exchange='TWSE',symbol='2330',feature_version=FEATURE_VERSION)
-        or evidence['source']!=SOURCE or evidence['signal_at']!=_utc(signal)
+        or evidence['source'] not in {SOURCE,ORIGINAL_SOURCE} or evidence['signal_at']!=_utc(signal)
         or evidence['volume_unit']!='shares_converted_exactly_to_board_lots'
         or payload['input_sha256']!=sha(evidence)):
         raise ValueError('Intraday provenance hash or identity mismatch')
@@ -143,7 +144,7 @@ def validate_intraday_input(payload,*,receipt_root=None):
         if len(raw)!=14 or any(type(value) is not str for value in raw[9:13]):raise ValueError('Intraday Decimal text evidence required')
         row=PriceObservation(*raw[:4],*map(datetime.fromisoformat,raw[4:8]),raw[8],*map(Decimal,raw[9:13]),raw[13]);row.row()
         when=row.bar_start_at.astimezone(TAIPEI)
-        if ((row.exchange,row.symbol,row.timeframe,row.source)!=('TWSE','2330','1m',SOURCE)
+        if ((row.exchange,row.symbol,row.timeframe,row.source)!=('TWSE','2330','1m',evidence['source'])
             or row.available_at is None or row.available_at>signal or row.bar_end_at>signal or row.bar_start_at in seen
             or when.date() not in groups or when.second or when.microsecond or not time(9)<=when.time()<local.time()
             or row.volume_shares is None or row.volume_shares%1000
