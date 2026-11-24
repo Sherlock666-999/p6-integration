@@ -74,6 +74,9 @@
     $("v3-observation-dashboard").hidden = !isResearchStock();
     $("v3-chart-status").textContent = message;
     for (const h of [3, 5]) chartEmpty($("v3-chart-" + h + "d"), message);
+    $("v3-intraday-dashboard").hidden = !isResearchStock();
+    $("v3-intraday-chart-status").textContent = message;
+    for (const h of [3, 5]) chartEmpty($("v3-intraday-chart-" + h + "d"), message);
   }
   function numericRatio(value, low = -Infinity, high = Infinity) {
     if (typeof value !== "number" && (typeof value !== "string" ||
@@ -274,9 +277,71 @@
     details.appendChild(entries); block.appendChild(details);
     return block;
   }
+  function renderMinuteCharts(items, stale) {
+    $("v3-intraday-dashboard").hidden = !isResearchStock();
+    $("v3-intraday-chart-status").textContent = stale
+      ? "沿用較舊分鐘研究紀錄，不代表最新盤中預測。"
+      : "讀取獨立歷史模型與真正事前保存的代理分數；不在網頁內訓練。";
+    const metric = (value) => {
+      const n = numericRatio(value, 0); return n === null ? "—" : n.toFixed(4);
+    };
+    for (const data of items) {
+      const node = $("v3-intraday-chart-" + data.horizon + "d");
+      const minute = data.intraday_bootstrap;
+      if (!minute || minute.status === "unavailable" || minute.scope !== "TWSE2330" ||
+          minute.horizon !== data.horizon || minute.research_only !== true || minute.servable !== false ||
+          minute.probability_calibrated !== false || !Array.isArray(minute.models) || minute.models.length > 200 ||
+          !Array.isArray(minute.forward_scores) || minute.forward_scores.length > 100) {
+        chartEmpty(node, "分鐘研究資料尚未取得或無法驗證。"); continue;
+      }
+      const models = minute.models.filter(m => /^[a-f0-9]{64}$/.test(m?.version) &&
+        observationTime(m.trained_at) !== null && Number.isInteger(m.holdout?.rows) && m.holdout.rows > 0);
+      if (models.length !== minute.models.length) {
+        chartEmpty(node, "分鐘模型格式無法核對。"); continue;
+      }
+      if (!models.length) { chartEmpty(node, "尚無已登錄歷史分鐘模型。"); continue; }
+      const latest = [...models].sort((a,b) => observationTime(b.trained_at)-observationTime(a.trained_at))[0];
+      const scores = minute.forward_scores.filter(row => row?.scope === "TWSE2330" && row.horizon === data.horizon &&
+        row.research_only === true && row.servable === false && row.probability_calibrated === false &&
+        row.forward_cost_certified === false && models.some(m => m.version === row.version) &&
+        /^[a-f0-9]{64}$/.test(row.record_sha256) && observationTime(row.signal_at) !== null &&
+        observationTime(row.created_at) !== null && observationTime(row.created_at) >= observationTime(row.signal_at));
+      if (scores.length !== minute.forward_scores.length) {
+        chartEmpty(node, "分鐘影子紀錄無法核對，暫不繪圖。"); continue;
+      }
+      const block = chartNode("div", "v3-chart-block");
+      block.append(chartNode("h5", "", "歷史留置診斷（最近登錄版本，非自動選擇）"),
+        chartNode("p","v3-chart-muted",latest.since+" ～ "+latest.until+" · "+latest.version.slice(0,12)),
+        chartNode("p","v3-chart-muted", "模型共 "+models.length+" 版；訓練 "+(Number.isInteger(latest.training_rows) ? latest.training_rows+" 筆" : "筆數未隨舊模型封存")+"；留置 "+latest.holdout.rows+" 筆。"));
+      const comparison = chartNode("div","v3-chart-stats");
+      comparison.append(statsTile("Brier／基準",metric(latest.holdout.brier)+"／"+metric(latest.holdout.baseline_brier)),
+        statsTile("RMSE／基準",percentText(numericRatio(latest.holdout.rmse,0))+"／"+percentText(numericRatio(latest.holdout.baseline_rmse,0))));
+      block.append(comparison, chartNode("p","v3-chart-muted", latest.beats_baselines === true ?
+        "本次歷史三項損失低於基準，仍未證實交易優勢。" : "歷史測試未全面超越基準。"));
+      const live = chartNode("div","v3-chart-block");
+      live.append(chartNode("h5","","最近事前影子分數"),
+        chartNode("p","v3-chart-muted","已保存 "+scores.length+" 筆（最近最多100筆）；非正式推薦。"));
+      if (scores.length) {
+        const row = [...scores].sort((a,b) => observationTime(b.created_at)-observationTime(a.created_at))[0];
+        const p = numericRatio(row.output?.raw_proxy_probability,0,1);
+        live.append(chartNode("p","v3-chart-muted",timeText(row.created_at)+" · "+row.version.slice(0,12)));
+        const metrics = chartNode("div","v3-chart-stats");
+        metrics.append(statsTile("未校準代理機率",percentText(p)),
+          statsTile("歷史成本情境報酬分數",percentText(numericRatio(row.output?.historical_cost_scenario_return_score),true)));
+        live.append(metrics);
+        const result = row.outcome;
+        live.append(chartNode("p","v3-chart-muted",result?.status === "settled_price_only_proxy" ?
+          "價格代理結算："+percentText(numericRatio(result.net_proxy_return),true) :
+          result?.status === "blocked_data" ? "結算證據不足" : result?.status === "excluded_holder_action" ?
+          "持有期間公司行動，依價格代理目標排除" : "尚未成熟或未結算"));
+      } else live.append(chartNode("p","v3-chart-empty","尚未保存任何真實盤中事前分數。"));
+      node.replaceChildren(block,live);
+    }
+  }
   function renderObservationCharts(items, stale) {
     if (!isResearchStock()) { resetCharts(""); return; }
     $("v3-observation-dashboard").hidden = false;
+    renderMinuteCharts(items, stale);
     $("v3-chart-status").textContent = stale
       ? "沿用較舊研究紀錄；更新未驗證，圖表不是新預測。"
       : "已讀取保存紀錄；自動更新沿用現有狀態查詢，不額外請求行情。";
