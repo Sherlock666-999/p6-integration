@@ -300,6 +300,26 @@ async function testChartStaleCacheAndMalformedIdentityFailClosed() {
   assert.ok(failed.get("v3-chart-status").textContent.includes("未知不算0"));
   assert.ok(!failed.get("v3-chart-3d").textContent.includes("0筆"));
 }
+async function testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch() {
+  const r = runtime((url) => {
+    if (!url.includes("research-observations")) return null;
+    const h = Number(new URL(url,"http://test").searchParams.get("horizon").slice(0,-1));
+    const data = observations(h);
+    data.intraday_bootstrap = {scope:"TWSE2330",horizon:h,research_only:true,servable:false,
+      probability_calibrated:false,models:[{version:"a".repeat(64),trained_at:"2026-11-20T06:00:00+00:00",
+        since:"2026-08-21",until:"2026-11-20",training_rows:81,beats_baselines:false,
+        holdout:{rows:36,brier:.2637,baseline_brier:.1887,rmse:.0573,baseline_rmse:.049}}],forward_scores:[]};
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.equal(r.get("v3-intraday-dashboard").hidden,false);
+  assert.ok(r.get("v3-intraday-chart-3d").textContent.includes("0.2637"));
+  assert.ok(r.get("v3-intraday-chart-3d").textContent.includes("尚未保存任何真實盤中事前分數"));
+  assert.equal(r.get("v3-now-return").textContent,"—");
+  r.window.TWStockV3.select(stock("2881")); await flush();
+  assert.equal(r.get("v3-intraday-dashboard").hidden,true);
+  assert.ok(!r.get("v3-intraday-chart-3d").textContent.includes("0.2637"));
+}
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
@@ -308,6 +328,6 @@ async function testChartStaleCacheAndMalformedIdentityFailClosed() {
     testAutomaticPollDisplaysNewFixtureVersionWithoutReload, testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests,
     testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled,
     testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
-    testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed]) await test();
-  console.log("V3 frontend status checks passed (16 suites)");
+    testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch]) await test();
+  console.log("V3 frontend status checks passed (17 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

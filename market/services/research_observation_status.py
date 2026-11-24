@@ -1,6 +1,6 @@
 """Bounded read-only observation view; historical replay never becomes live evidence."""
 from pathlib import Path
-import json
+import json,sqlite3
 from datetime import datetime
 from market.services.research_predictions import ResearchPredictionStore
 from market.services.research_shadow import ResearchShadowStore
@@ -55,7 +55,14 @@ def observation_status(root,*,horizon,as_of):
             runtime.append(dict(model_id=run['model_id'],model_version=run['version'],selected_for_next_job=identity in selected,
                 status='blocked_evidence' if gaps else 'cost_calendar_preflight_ready',
                 missing=gaps,servable=False))
+    # Corrupted minute evidence must not suppress the independently saved daily view.
+    try:
+        from market.services.research_historical_minute_shadow import status as minute_status
+        minute=minute_status(root,horizon=horizon,as_of=as_of)
+    except (ValueError,KeyError,TypeError,OSError,ArithmeticError,sqlite3.Error):
+        minute=dict(status='unavailable',models=[],forward_scores=[],research_only=True,servable=False)
     return dict(symbol='2330',exchange='TWSE',horizon=horizon,historical_replay=historical,prospective=prospective,
+        intraday_bootstrap=minute,
         runtime_status=runtime,
         first_prospective_prediction_status='OBSERVED' if prospective else 'PENDING_OBSERVATION',
         first_prospective_mature_result_status='OBSERVED' if any(r['result_status']=='settled_research' for r in prospective) else 'PENDING_OBSERVATION',
