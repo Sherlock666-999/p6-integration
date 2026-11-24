@@ -36,8 +36,8 @@
       <p id="v3-trust-status" class="v3-state">待驗證</p><p id="v3-model-summary">尚未取得模型登錄狀態。</p>
       <dl class="v3-facts"><div><dt>可服務版本</dt><dd id="v3-model-version">無</dd></div><div><dt>封存樣本外／淨勝率區間</dt><dd>尚無核准結果</dd></div><div><dt>成本與校準口徑</dt><dd>尚無核准版本</dd></div></dl>
       <dl id="v3-research-progress" class="v3-facts" aria-label="2330日線AI研究的實際觀測進度" hidden>
-        <div><dt>3日 · 自然觀測／結算</dt><dd id="v3-progress-3d">讀取中</dd></div>
-        <div><dt>5日 · 自然觀測／結算</dt><dd id="v3-progress-5d">讀取中</dd></div>
+        <div><dt>3日 · 事前觀測／結算</dt><dd id="v3-progress-3d">讀取中</dd></div>
+        <div><dt>5日 · 事前觀測／結算</dt><dd id="v3-progress-5d">讀取中</dd></div>
       </dl>
       <p id="v3-research-progress-note" class="v3-note" role="status" hidden>僅顯示已保存且可核對的研究觀測；歷史重播不算真正事前預測。</p>
       <details class="v3-detail"><summary>研究版本與未通過原因</summary><ul id="v3-model-reasons"><li>等待已保存的審查資料。</li></ul></details>
@@ -46,10 +46,32 @@
         <p id="v3-observation-status">選股後讀取已保存的觀測；目前僅提供上市2330研究試行。</p>
         <ul id="v3-observations"><li>尚未讀取；不以歷史重播冒充事前預測。</li></ul>
         <p id="v3-observation-links" hidden><a href="/api/v3/research-observations/2330/?horizon=3d">3日完整紀錄</a> · <a href="/api/v3/research-observations/2330/?horizon=5d">5日完整紀錄</a></p>
-        <p class="v3-note">原始模型機率仍屬研究值。自然觀測未成熟或缺證據時不計績效，不提供正式買進評級。</p>
+        <p class="v3-note">原始模型機率仍屬研究值。事前觀測未成熟或缺證據時不計績效，不提供正式買進評級。</p>
       </details>
     </article>
   </div>
+  <section id="v3-observation-dashboard" class="v3-research-dashboard" aria-labelledby="v3-research-chart-title" hidden>
+    <header class="v3-research-header">
+      <div>
+        <p class="eyebrow">2330 · 日線研究觀測</p>
+        <h3 id="v3-research-chart-title">研究模型與觀測圖表</h3>
+        <p class="v3-note">事前研究值，非正式買進建議。排程觸發方式未驗證。</p>
+      </div>
+      <span class="v3-research-tag">研究限定</span>
+    </header>
+    <p id="v3-chart-status" class="v3-note" role="status">選股後讀取已保存研究紀錄。</p>
+    <div class="v3-research-grid">
+      <article class="v3-research-card" aria-labelledby="v3-chart-title-3d">
+        <h4 id="v3-chart-title-3d">3日持有期</h4>
+        <div id="v3-chart-3d"><p class="v3-chart-empty">尚未讀取。</p></div>
+      </article>
+      <article class="v3-research-card" aria-labelledby="v3-chart-title-5d">
+        <h4 id="v3-chart-title-5d">5日持有期</h4>
+        <div id="v3-chart-5d"><p class="v3-chart-empty">尚未讀取。</p></div>
+      </article>
+    </div>
+    <p class="v3-note">圖表使用最近最多100筆事前觀測；3日與5日各自統計。模型機率不是歷史勝率；下檔代理值不是最大損失保證。歷史工程重播不納入事前趨勢、結算或績效。</p>
+  </section>
   <p id="v3-checked-at" class="v3-note">模型預測時間：尚無有效預測。</p>
   <noscript><p class="v3-note">JavaScript 未啟用，可查看<a href="/api/v3/model-status/">模型狀態 JSON</a>與<a href="/api/v3/data-coverage/">研究資料覆蓋 JSON</a>。沒有已驗證模型時不提供勝率。</p></noscript>
 </section>

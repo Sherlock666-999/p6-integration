@@ -52,15 +52,256 @@
       row.append(heading, value, status); node.appendChild(row);
     });
   }
+
+  // All chart values come from the already-fetched, bounded observation API.
+  // In particular, a historical replay, pending result or missing number is
+  // never a zero return, a calibrated win rate or a prospective data point.
+  const chartModels = [
+    { id: "2330-raw-logistic-runtime-v1", label: "C0 基準", series: "c0" },
+    { id: "2330-C1-logistic-runtime-v1", label: "C1 候選", series: "c1" },
+  ];
+  const isResearchStock = () => selected?.exchange === "TWSE" && selected?.symbol === "2330";
+  function chartNode(tag, className, value) {
+    const node = document.createElement(tag);
+    if (className) node.setAttribute("class", className);
+    if (value !== undefined) node.textContent = String(value);
+    return node;
+  }
+  function chartEmpty(node, message) {
+    node.replaceChildren(chartNode("p", "v3-chart-empty", message));
+  }
+  function resetCharts(message) {
+    $("v3-observation-dashboard").hidden = !isResearchStock();
+    $("v3-chart-status").textContent = message;
+    for (const h of [3, 5]) chartEmpty($("v3-chart-" + h + "d"), message);
+  }
+  function numericRatio(value, low = -Infinity, high = Infinity) {
+    if (typeof value !== "number" && (typeof value !== "string" ||
+      !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value))) return null;
+    const number = Number(value);
+    return Number.isFinite(number) && Number.isFinite(number * 100) && number >= low && number <= high ? number : null;
+  }
+  function percentText(value, signed = false) {
+    if (value === null) return "—";
+    const pct = value * 100;
+    return (signed && pct > 0 ? "+" : "") + pct.toFixed(2) + "%";
+  }
+  function observationTime(value) {
+    if (typeof value !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? time : null;
+  }
+  function chartRecord(row, data) {
+    const signal = observationTime(row?.signal_at), created = observationTime(row?.prediction_created_at);
+    const model = chartModels.find((item) => item.id === row?.model_id);
+    return row?.symbol === data.symbol && row?.horizon === data.horizon &&
+      row?.is_prospective_prediction === true && row?.mode === "prospective_shadow" &&
+      row?.research_only === true && row?.servable === false &&
+      model && typeof row.model_version === "string" && row.model_version.length > 0 &&
+      typeof row.record_sha256 === "string" && /^[a-f0-9]{64}$/.test(row.record_sha256) &&
+      signal !== null && created !== null && created >= signal &&
+      row.output && typeof row.output === "object" && !Array.isArray(row.output) &&
+      typeof row.result_status === "string"
+      ? { row, model, signal, created, probability: numericRatio(row.output.probability, 0, 1) }
+      : null;
+  }
+  function resultKind(record) {
+    const status = record.row.result_status;
+    if (status === "settled_research") return "settled";
+    if (status === "blocked_data") return "blocked";
+    if (status === "pending_maturity" || status === "pending_maturity_or_evidence") return "pending";
+    return "unknown";
+  }
+  function realizedValue(record) {
+    const label = record.row.realized_label;
+    return resultKind(record) === "settled" && label?.status === "ready_research_label"
+      ? numericRatio(label.net_total_return) : null;
+  }
+  function statsTile(label, value) {
+    const tile = chartNode("div", "v3-chart-stat");
+    tile.append(chartNode("span", "v3-chart-muted", label), chartNode("strong", "v3-chart-number", value));
+    return tile;
+  }
+  function barSegment(kind, ratio) {
+    const segment = chartNode("span", "v3-chart-segment v3-chart-" + kind);
+    segment.setAttribute("style", "width:" + (ratio * 100).toFixed(4) + "%");
+    return segment;
+  }
+  function chartMetrics(records, replayCount) {
+    const block = chartNode("div", "v3-chart-progress");
+    const counts = { settled: 0, pending: 0, blocked: 0, unknown: 0 };
+    records.forEach((record) => { counts[resultKind(record)] += 1; });
+    const stats = chartNode("div", "v3-chart-stats");
+    stats.append(statsTile("事前觀測", records.length + "筆"), statsTile("已結算", counts.settled + "筆"),
+      statsTile("歷史重播", replayCount + "筆"));
+    block.appendChild(stats);
+    if (records.length) {
+      const parts = [["settled", "已結算"], ["pending", "待成熟／證據"], ["blocked", "缺資料"], ["unknown", "未知"]];
+      const bar = chartNode("div", "v3-chart-track");
+      bar.setAttribute("aria-hidden", "true");
+      const legend = chartNode("div", "v3-chart-legend");
+      for (const [kind, label] of parts) {
+        if (counts[kind]) bar.appendChild(barSegment(kind, counts[kind] / records.length));
+        const item = chartNode("span", "v3-chart-legend-item");
+        const dot = chartNode("span", "v3-chart-dot v3-chart-" + kind);
+        dot.setAttribute("aria-hidden", "true");
+        item.append(dot, chartNode("span", "", label + " " + counts[kind]));
+        legend.appendChild(item);
+      }
+      block.append(bar, legend);
+    } else {
+      block.appendChild(chartNode("p", "v3-chart-empty", "尚無事前觀測；不以歷史重播替代。"));
+    }
+    return block;
+  }
+  // If a model has multiple saved versions for a signal, show its last saved
+  // version (stable tie-break by SHA). All rows still count in maturity status.
+  function recordsBySignal(records) {
+    const sorted = [...records].sort((a, b) => a.signal - b.signal || a.created - b.created ||
+      a.row.record_sha256.localeCompare(b.row.record_sha256));
+    const groups = new Map();
+    for (const record of sorted) {
+      if (!groups.has(record.signal)) groups.set(record.signal, new Map());
+      groups.get(record.signal).set(record.model.id, record);
+    }
+    return [...groups].map(([signal, models]) => ({ signal, models }));
+  }
+  function latestComparison(group) {
+    const block = chartNode("section", "v3-chart-section");
+    block.append(chartNode("h5", "", "最近訊號 · 模型比較"),
+      chartNode("p", "v3-chart-muted", timeText(new Date(group.signal).toISOString())),
+      chartNode("p", "v3-chart-muted", "研究正淨報酬機率（0–100%，非實測勝率）"));
+    for (const model of chartModels) {
+      const record = group.models.get(model.id);
+      const item = chartNode("div", "v3-chart-model");
+      if (!record) {
+        item.append(chartNode("strong", "", model.label), chartNode("p", "v3-chart-empty", "此訊號尚無該模型的保存紀錄。"));
+        block.appendChild(item); continue;
+      }
+      const output = record.row.output;
+      const title = chartNode("div", "v3-chart-model-heading");
+      title.append(chartNode("strong", "", model.label), chartNode("strong", "v3-chart-probability", percentText(record.probability)));
+      item.appendChild(title);
+      if (record.probability !== null) {
+        const track = chartNode("div", "v3-chart-track");
+        track.setAttribute("aria-hidden", "true");
+        track.appendChild(barSegment(model.series, record.probability));
+        item.appendChild(track);
+      } else {
+        item.appendChild(chartNode("p", "v3-chart-empty", "機率缺值或無效，未繪圖。"));
+      }
+      item.appendChild(chartNode("p", "v3-chart-version", "版本 " + record.row.model_version));
+      const values = chartNode("dl", "v3-chart-model-values");
+      for (const [label, value] of [
+        ["預期淨報酬", percentText(numericRatio(output.expected_net_return), true)],
+        ["下檔風險代理", percentText(numericRatio(output.max_adverse_proxy, -Infinity, 0))],
+        ["結算研究淨報酬", realizedValue(record) !== null ? percentText(realizedValue(record), true)
+          : resultKind(record) === "settled" ? "—（缺值）" : "—（未結算）"],
+      ]) {
+        const pair = chartNode("div", "");
+        pair.append(chartNode("dt", "", label), chartNode("dd", "", value)); values.appendChild(pair);
+      }
+      item.appendChild(values);
+      block.appendChild(item);
+    }
+    block.appendChild(chartNode("p", "v3-chart-muted", "同一訊號內，每個模型顯示最後保存版本；不同持有期不直接比較。"));
+    return block;
+  }
+  function svgNode(tag, attributes = {}, value) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.entries(attributes).forEach(([key, val]) => node.setAttribute(key, String(val)));
+    if (value !== undefined) node.textContent = value;
+    return node;
+  }
+  function historyChart(groups) {
+    const block = chartNode("section", "v3-chart-section");
+    block.appendChild(chartNode("h5", "", "事前機率趨勢"));
+    const recent = groups.slice(-20);
+    const points = recent.flatMap((g) => [...g.models.values()]);
+    const plotted = points.filter((r) => r.probability !== null);
+    if (new Set(plotted.map((r) => r.signal)).size < 2) {
+      block.appendChild(chartNode("p", "v3-chart-empty", "有效機率不足兩個訊號時間，暫無趨勢線。"));
+      return block;
+    }
+    const width = 560, height = 190, left = 47, right = 18, top = 14, bottom = 34;
+    const first = recent[0].signal, last = recent[recent.length - 1].signal;
+    const x = (signal) => left + (width - left - right) * (signal - first) / (last - first);
+    const y = (ratio) => top + (height - top - bottom) * (1 - ratio);
+    const svg = svgNode("svg", { viewBox: "0 0 " + width + " " + height, class: "v3-chart-svg",
+      role: "img", "aria-label": "最近最多20個訊號時間的事前研究機率；C0和C1獨立，0至100%，不跨版本或缺資料連線。詳細數值可展開下方表格。" });
+    for (const ratio of [0, 0.5, 1]) {
+      svg.append(svgNode("line", { x1: left, x2: width - right, y1: y(ratio), y2: y(ratio), class: "v3-chart-gridline" }),
+        svgNode("text", { x: left - 7, y: y(ratio) + 4, "text-anchor": "end", class: "v3-chart-axis" }, Math.round(ratio * 100) + "%"));
+    }
+    const shortDate = (value) => new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "2-digit", day: "2-digit" }).format(new Date(value));
+    for (const [signal, anchor] of [[first, "start"], [last, "end"]]) {
+      svg.appendChild(svgNode("text", { x: x(signal), y: height - 8, "text-anchor": anchor, class: "v3-chart-axis" }, shortDate(signal)));
+    }
+    for (const model of chartModels) {
+      let previous = null;
+      for (const group of recent) {
+        const record = group.models.get(model.id);
+        if (!record || record.probability === null) { previous = null; continue; }
+        const cx = x(record.signal), cy = y(record.probability);
+        if (previous && previous.row.model_version === record.row.model_version) {
+          svg.appendChild(svgNode("line", { x1: x(previous.signal), y1: y(previous.probability),
+            x2: cx, y2: cy, class: "v3-chart-line v3-chart-" + model.series }));
+        }
+        const point = svgNode("circle", { cx, cy, r: 4, class: "v3-chart-point v3-chart-" + model.series });
+        point.appendChild(svgNode("title", {}, model.label + " · " + timeText(record.row.signal_at) + " · " + percentText(record.probability)));
+        svg.appendChild(point); previous = record;
+      }
+    }
+    const legend = chartNode("div", "v3-chart-legend");
+    for (const model of chartModels) {
+      const item = chartNode("span", "v3-chart-legend-item");
+      const dot = chartNode("span", "v3-chart-dot v3-chart-" + model.series);
+      dot.setAttribute("aria-hidden", "true");
+      item.append(dot, chartNode("span", "", model.label));
+      legend.appendChild(item);
+    }
+    block.append(svg, legend, chartNode("p", "v3-chart-muted", "以真實訊號時間排列；缺值或模型版本改變處不連線。"));
+    const details = chartNode("details", "v3-detail");
+    details.appendChild(chartNode("summary", "", "查閱圖表數值與結算紀錄"));
+    const entries = chartNode("ul", "v3-chart-history-values");
+    for (const group of [...recent].reverse()) for (const model of chartModels) {
+      const record = group.models.get(model.id); if (!record) continue;
+      const settled = realizedValue(record);
+      const message = model.label + " · " + timeText(record.row.signal_at) + " · 機率 " + percentText(record.probability) +
+        " · 結算研究淨報酬 " + (settled === null ? "—" : percentText(settled, true));
+      entries.appendChild(chartNode("li", "", message));
+    }
+    details.appendChild(entries); block.appendChild(details);
+    return block;
+  }
+  function renderObservationCharts(items, stale) {
+    if (!isResearchStock()) { resetCharts(""); return; }
+    $("v3-observation-dashboard").hidden = false;
+    $("v3-chart-status").textContent = stale
+      ? "沿用較舊研究紀錄；更新未驗證，圖表不是新預測。"
+      : "已讀取保存紀錄；自動更新沿用現有狀態查詢，不額外請求行情。";
+    for (const data of items) {
+      const node = $("v3-chart-" + data.horizon + "d");
+      const records = data.prospective.map((row) => chartRecord(row, data));
+      if (records.some((row) => row === null) ||
+        new Set(records.map((row) => row.row.record_sha256)).size !== records.length) {
+        chartEmpty(node, "觀測身分或格式無法核對，暫不繪圖。"); continue;
+      }
+      const groups = recordsBySignal(records);
+      node.replaceChildren(chartMetrics(records, data.historical_replay.length));
+      if (groups.length) node.append(latestComparison(groups[groups.length - 1]), historyChart(groups));
+    }
+  }
   function resetStock() {
-    const showResearch = selected?.exchange === "TWSE" && selected?.symbol === "2330";
+    const showResearch = isResearchStock();
+    resetCharts(showResearch ? "正在讀取2330已保存研究紀錄…" : "此股尚無本批次研究圖表。");
     $("v3-research-progress").hidden = $("v3-research-progress-note").hidden = !showResearch;
     for (const horizon of [3, 5]) $("v3-progress-" + horizon + "d").textContent = "讀取中";
     $("v3-research-progress-note").textContent = showResearch
-      ? "正在核對已保存的自然事前觀測。資料未成熟或無法驗證時不計績效。"
+      ? "正在核對已保存的事前研究觀測。資料未成熟或無法驗證時不計績效。"
       : "";
     $("v3-observation-status").textContent = selected?.exchange === "TWSE" && selected?.symbol === "2330" ? "正在讀取2330已保存的研究觀測…" : "目前僅提供上市2330研究試行；此股尚無本批次觀測。";
-    list("v3-observations", ["尚無可顯示的事前觀測；歷史重播與自然結果分開統計。"]);
+    list("v3-observations", ["尚無可顯示的事前觀測；歷史重播與事前結果分開統計。"]);
     $("v3-observation-links").hidden = true;
     $("v3-stock").textContent = selected ? `${selected.symbol} ${selected.name} · ${selected.exchange === "TPEX" ? "上櫃" : "上市"}` : "選擇股票以查看最近保存的狀態";
     $("v3-now-status").textContent = $("v3-limit-status").textContent = selected ? "讀取最近狀態…" : "等待選股";
@@ -144,6 +385,7 @@
     $("v3-observation-status").textContent = stale ? "沿用較舊研究觀測；尚未確認更新，不是新的評估。" : "2330 · 僅查閱既有研究紀錄，不在選股時訓練；缺成熟結果不代表零報酬。";
     list("v3-observations", lines);
     $("v3-observation-links").hidden = false;
+    renderObservationCharts(items, stale);
   }
   async function loadObservations(stock, key, version, signal) {
     if (stock.exchange !== "TWSE" || stock.symbol !== "2330") return;
@@ -161,6 +403,7 @@
       if (version !== generation || !selected || keyOf(selected) !== key) return;
       const retained = cache.get(key);
       if (retained?.observations) { retained.observationsStale = true; renderObservations(retained.observations, true); return; }
+      resetCharts("觀測資料暫時無法取得；未知不算0，也不繪製示範數據。");
       $("v3-progress-3d").textContent = $("v3-progress-5d").textContent = "無法驗證";
       $("v3-research-progress-note").textContent = "觀測資料讀取失敗；未知不算0筆，也不代表沒有成熟結果。";
       $("v3-observation-status").textContent = "研究觀測暫時無法讀取；不假設已有事前預測或成熟績效。";
@@ -204,6 +447,7 @@
       const old = cache.get(key);
       if (old) render(old.data, { cached: true, stale: true });
       else {
+        if (isResearchStock()) resetCharts("狀態查詢失敗；研究圖表暫時無法驗證。");
         $("v3-now-status").textContent = $("v3-limit-status").textContent = "暫無法驗證";
         $("v3-feedback").textContent = timedOut ? "狀態查詢逾時，稍後重試。行情與新聞仍各自更新。" : "V3 狀態暫時無法取得，未產生新評級；行情與新聞仍各自更新。";
         periods({});

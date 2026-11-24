@@ -8,7 +8,7 @@ class Node {
   constructor() { this.children = []; this._text = ""; this.disabled = false; this.attributes = {}; this.events = {}; }
   set textContent(value) { this.children = []; this._text = String(value); }
   get textContent() { return this._text + this.children.map((item) => item.textContent).join(""); }
-  replaceChildren() { this.children = []; this._text = ""; }
+  replaceChildren(...nodes) { this.children = [...nodes]; this._text = ""; }
   appendChild(node) { this.children.push(node); }
   append(...nodes) { this.children.push(...nodes); }
   setAttribute(key, value) { this.attributes[key] = value; }
@@ -36,7 +36,7 @@ function runtime(handler = null) {
   const nodes = new Map(), events = new Map(), calls = [], timers = new Map();
   let now = Date.parse("2026-11-20T07:00:00Z"), timerId = 0;
   const get = (id) => { if (!nodes.has(id)) nodes.set(id, new Node()); return nodes.get(id); };
-  const document = { hidden: false, getElementById: get, createElement: () => new Node(), addEventListener: (name, callback) => events.set(name, callback) };
+  const document = { hidden: false, getElementById: get, createElement: () => new Node(), createElementNS: (_ns, tag) => { const node = new Node(); node.tag = tag; return node; }, addEventListener: (name, callback) => events.set(name, callback) };
   const window = { setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, at: now + delay }); return id; }, clearTimeout: (id) => timers.delete(id) };
   class FakeDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
   const fetch = async (url, options) => {
@@ -209,12 +209,105 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   r.window.TWStockV3.clear();
   assert.equal(r.get("v3-research-progress").hidden, true);
 }
+
+function chartFixture(horizon, model = "C0", opts = {}) {
+  const date = opts.date || "2026-11-18";
+  const signal = date + "T12:00:00+00:00";
+  return {
+    symbol: "2330", horizon, model_id: model === "C1" ? "2330-C1-logistic-runtime-v1" : "2330-raw-logistic-runtime-v1",
+    model_version: "isolated-" + model + "-v1", mode: "prospective_shadow",
+    signal_at: signal, prediction_created_at: date + "T12:00:01+00:00",
+    output: { probability: model === "C0" ? "0.42" : "0.61", expected_net_return: "0.012", max_adverse_proxy: "-0.021" },
+    result_status: "pending_maturity", realized_label: null,
+    record_sha256: (model === "C0" ? "a" : "b").repeat(56) + date.replaceAll("-", ""),
+    research_only: true, servable: false, is_prospective_prediction: true, ...opts.row,
+  };
+}
+function chartResponse(url, rows) {
+  const horizon = Number(new URL(url, "http://test").searchParams.get("horizon").slice(0, -1));
+  const data = observations(horizon);
+  data.prospective = rows(horizon);
+  data.historical_replay = [{ output: { probability: "0.9999" }, realized_label: { net_total_return: "1" }, is_prospective_prediction: false }];
+  return response(data);
+}
+function descendants(node) { return [node, ...node.children.flatMap(descendants)]; }
+async function testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons() {
+  const r = runtime((url) => url.includes("research-observations") ? chartResponse(url, (h) => h === 3
+    ? [chartFixture(h, "C0"), chartFixture(h, "C1")]
+    : [chartFixture(h, "C0", { row: { output: { probability: "0.27", expected_net_return: "-0.003", max_adverse_proxy: "-0.04" } } })]) : null);
+  r.window.TWStockV3.select(stock()); await flush();
+  const three = r.get("v3-chart-3d"), five = r.get("v3-chart-5d");
+  assert.equal(r.get("v3-observation-dashboard").hidden, false);
+  assert.ok(three.textContent.includes("42.00%") && three.textContent.includes("61.00%"));
+  assert.ok(three.textContent.includes("+1.20%") && three.textContent.includes("-2.10%"));
+  assert.ok(three.textContent.includes("未結算") && three.textContent.includes("不足兩個訊號時間"));
+  assert.ok(five.textContent.includes("27.00%") && !five.textContent.includes("61.00%"));
+  assert.ok(!three.textContent.includes("99.99%") && !three.textContent.includes("100.00%"));
+  assert.ok(descendants(three).some(n => n.attributes.style === "width:42.0000%"));
+  assert.equal(r.get("v3-now-return").textContent, "—");
+  assert.equal(r.get("v3-limit-price").textContent, "—");
+  r.window.TWStockV3.select(stock("2881")); await flush();
+  assert.equal(r.get("v3-observation-dashboard").hidden, true);
+  assert.ok(!three.textContent.includes("61.00%"));
+}
+async function testChartMissingAndPendingValuesAreNotZeroOrSettledReturns() {
+  const r = runtime((url) => url.includes("research-observations") ? chartResponse(url, (h) => [
+    chartFixture(h, "C0", { row: { output: { probability: null, expected_net_return: "", max_adverse_proxy: true },
+      realized_label: { status: "ready_research_label", net_total_return: ".77" } } }),
+    chartFixture(h, "C1", { row: { output: { probability: "1.2", expected_net_return: "NaN", max_adverse_proxy: "0.05" },
+      result_status: "settled_research", realized_label: { status: "ready_research_label", net_total_return: "-0.006" } } }),
+  ]) : null);
+  r.window.TWStockV3.select(stock()); await flush();
+  const node = r.get("v3-chart-3d"), content = node.textContent;
+  assert.ok(content.includes("機率缺值或無效") && content.includes("-0.60%"));
+  assert.ok(!content.includes("77.00%") && !content.includes("120.00%") && !content.includes("0.00%"));
+  assert.ok(!descendants(node).some(n => n.attributes.class === "v3-chart-segment v3-chart-c0"));
+  assert.ok(content.includes("已結算1") || content.includes("已結算 1"));
+}
+async function testChartTrendDoesNotConnectAcrossVersionOrMissingObservation() {
+  const r = runtime((url) => url.includes("research-observations") ? chartResponse(url, (h) => [
+    chartFixture(h, "C0", { date: "2026-11-16" }),
+    chartFixture(h, "C1", { date: "2026-11-16" }),
+    chartFixture(h, "C0", { date: "2026-11-17", row: { model_version: "isolated-C0-v2" } }),
+    chartFixture(h, "C1", { date: "2026-11-17", row: { output: { probability: null } } }),
+    chartFixture(h, "C0", { date: "2026-11-18", row: { model_version: "isolated-C0-v2" } }),
+    chartFixture(h, "C1", { date: "2026-11-18" }),
+  ]) : null);
+  r.window.TWStockV3.select(stock()); await flush();
+  const nodes = descendants(r.get("v3-chart-3d"));
+  assert.equal(nodes.filter(n => n.tag === "svg").length, 1);
+  assert.equal(nodes.filter(n => n.attributes.class === "v3-chart-line v3-chart-c0").length, 1);
+  assert.equal(nodes.filter(n => n.attributes.class === "v3-chart-line v3-chart-c1").length, 0);
+  assert.equal(nodes.filter(n => n.tag === "circle").length, 5);
+  assert.ok(r.get("v3-chart-3d").textContent.includes("查閱圖表數值與結算紀錄"));
+}
+async function testChartStaleCacheAndMalformedIdentityFailClosed() {
+  let fail = false;
+  const r = runtime((url) => url.includes("research-observations") ? (fail ? response({}, 503)
+    : chartResponse(url, (h) => [chartFixture(h)])) : null);
+  r.window.TWStockV3.select(stock()); await flush(); fail = true;
+  await r.advance(60_000);
+  assert.ok(r.get("v3-chart-status").textContent.includes("沿用較舊"));
+  assert.ok(r.get("v3-chart-3d").textContent.includes("42.00%"));
+  const invalid = runtime((url) => url.includes("research-observations") ? chartResponse(url, (h) => [
+    chartFixture(h, "C0", { row: { symbol: "2881" } }),
+  ]) : null);
+  invalid.window.TWStockV3.select(stock()); await flush();
+  assert.ok(invalid.get("v3-chart-3d").textContent.includes("暫不繪圖"));
+  assert.ok(!invalid.get("v3-chart-3d").textContent.includes("42.00%"));
+  const failed = runtime((url) => url.includes("research-observations") ? response({}, 503) : null);
+  failed.window.TWStockV3.select(stock()); await flush();
+  assert.ok(failed.get("v3-chart-status").textContent.includes("未知不算0"));
+  assert.ok(!failed.get("v3-chart-3d").textContent.includes("0筆"));
+}
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
     testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
     testTimeoutAndWrongIdentityRemainUnverified, testSafeTextAndBoundedThirtyStockCache,
     testAutomaticPollDisplaysNewFixtureVersionWithoutReload, testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests,
-    testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled]) await test();
-  console.log("V3 frontend status checks passed (12 suites)");
+    testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled,
+    testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
+    testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed]) await test();
+  console.log("V3 frontend status checks passed (16 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
