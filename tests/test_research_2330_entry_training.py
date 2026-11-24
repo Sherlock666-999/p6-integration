@@ -53,3 +53,30 @@ def test_offline_sqlite_fit_and_immutable_registry(tmp_path,monkeypatch):
     assert again['status']=='existing_entry_model' and again['fit_calls']==0
     assert len(ResearchRegistry(tmp_path/training.REGISTRY).status())==1
     assert all((tmp_path/name).read_bytes()==data for name,data in before.items())
+
+    # The challenger must reproduce the original data vintage, register a
+    # separate artifact, and preserve all original forecast coefficients.
+    from market.services import research_2330_adaptive_training as challenger
+    from market.services import research_2330_adaptive_price as adaptive
+    from market.services.research_2330_entry_runtime import model_runs
+    monkeypatch.setattr(adaptive,'DRAWS',20)
+    parent_version=result['version']
+    registry=ResearchRegistry(tmp_path/training.REGISTRY)
+    parent=registry.status()[0]
+    preview=challenger.run(tmp_path,parent_version=parent_version,horizon=3)
+    assert preview['status']=='ready_adaptive_research_only',preview
+    assert preview['fit_calls']==0 and len(registry.status())==1
+    new=challenger.run(tmp_path,parent_version=parent_version,horizon=3,
+                       execute=True,confirmed=True)
+    assert new['status']=='adaptive_model_registered',new
+    assert new['version']!=parent_version
+    runs=model_runs(tmp_path,datetime.now(timezone.utc))
+    assert runs[(3,parent_version)]==parent
+    artifact=runs[(3,new['version'])]['report']
+    assert artifact['next_session_model']==parent['report']['next_session_model']
+    assert artifact['intraday_models']==parent['report']['intraday_models']
+    assert artifact['price_policy_v2']['parent_version']==parent_version
+    repeat=challenger.run(tmp_path,parent_version=parent_version,horizon=3,
+                          execute=True,confirmed=True)
+    assert repeat['status']=='existing_adaptive_model' and repeat['fit_calls']==0
+    assert all((tmp_path/name).read_bytes()==data for name,data in before.items())
