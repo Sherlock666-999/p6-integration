@@ -37,7 +37,7 @@ function Read-Pins {
     return $cfg
 }
 if ($Action -eq 'plan') {
-    @{task=$TaskName;schedule=@('10:29:20','11:29:20','12:29:20','13:32','Windows logon');scope='TWSE2330';research_only=$true;servable=$false;registered=$false;note='Missed live slots never backdated; postclose may resume after login.'}|ConvertTo-Json;return
+    @{task=$TaskName;schedule=@('08:45','10:29:20','11:29:20','12:29:20','13:32','Windows logon');scope='TWSE2330';research_only=$true;servable=$false;registered=$false;note='Missed live slots never backdated; postclose may resume after login.'}|ConvertTo-Json;return
 }
 if ($Action -eq 'run') {
     if (!$ConfigPath -or [IO.Path]::GetFullPath($ConfigPath) -ne $DefaultConfig) {throw 'Use owned config.'}
@@ -82,7 +82,7 @@ if ($PSCmdlet.ShouldProcess($TaskName,'Register bounded 2330 research slot task'
             version3=$Version3;version5=$Version5;permission_file=$PermissionFile;servable=$false}|ConvertTo-Json|Set-Content -LiteralPath $DefaultConfig -Encoding UTF8
     }
     $triggers=@()
-    foreach ($clock in @('10:29:20','11:29:20','12:29:20','13:32:00')) {
+    foreach ($clock in @('08:45:00','10:29:20','11:29:20','12:29:20','13:32:00')) {
         $at=[datetime]::Today.Add([timespan]::Parse($clock))
         $triggers+=New-ScheduledTaskTrigger -Daily -At $at
     }
