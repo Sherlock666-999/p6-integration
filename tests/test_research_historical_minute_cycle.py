@@ -10,6 +10,7 @@ def test_fixed_live_window_and_after_close_only():
     assert slot_at(signal+timedelta(seconds=10))==('score_only',signal)
     assert slot_at(signal+timedelta(minutes=1))==('idle',None)
     assert slot_at(datetime.combine(day,time(15),TAIPEI))==('close',None)
+    assert slot_at(datetime.combine(day,time(8,45),TAIPEI))==('warmup',None)
 
 
 def test_no_calendar_or_idle_never_fetches_or_writes(tmp_path):

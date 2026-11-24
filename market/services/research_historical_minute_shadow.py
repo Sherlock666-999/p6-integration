@@ -128,6 +128,18 @@ def read_score(row,runs):
             or datetime.fromisoformat(artifact['trained_at'])>sig):
         raise ValueError('Forward score timestamp mismatch')
     check_sha(record['feature_sha256']);check_sha(record['input_sha256'])
+    if record.get('input_mode')=='historical_warmup_current_original':
+        evidence=record['input_provenance']
+        if (sha(evidence)!=record['input_sha256'] or sha(record['features'])!=record['feature_sha256']
+                or evidence['schema']!='historical-minute-proxy-input-v1'
+                or evidence['signal_at']!=signal or evidence['source_cutoff']!=record['source_cutoff']
+                or evidence['current_source_original'] is not True or evidence['historical_pit_certified'] is not False
+                or len(evidence['sessions'])!=11 or evidence['sessions'][-1]['source']!=ORIGINAL_SOURCE
+                or evidence['sessions'][-1]['date']!=sig.astimezone(TAIPEI).date().isoformat()
+                or any(datetime.fromisoformat(day['last_available_at'])>sig for day in evidence['sessions'])):
+            raise ValueError('Historical proxy input binding mismatch')
+        for day in evidence['sessions']:
+            check_sha(day['rows_sha256'])
     if record['output']!=score_model(artifact,record['features']):
         raise ValueError('Stored forward score does not reproduce')
     return dict(record,record_sha256=digest)
@@ -176,9 +188,9 @@ def status(root,*,horizon,as_of):
         forward_cost_certified=False,settlement_connected=True)
 
 
-def run_score(root,*,horizon,version,signal_at,execute=False,clock=lambda:datetime.now(timezone.utc)):
+def run_score(root,*,horizon,version,signal_at,execute=False,use_historical_warmup=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);check_sha(version);_utc(signal_at)
-    if type(horizon) is not int or horizon not in (3,5) or type(execute) is not bool:
+    if type(horizon) is not int or horizon not in (3,5) or type(execute) is not bool or type(use_historical_warmup) is not bool:
         raise ValueError('Explicit horizon and execution mode required')
     if signal_at.astimezone(TAIPEI).time() not in CLOCKS:
         raise ValueError('Only fixed trained minute clocks are supported')
@@ -196,19 +208,33 @@ def run_score(root,*,horizon,version,signal_at,execute=False,clock=lambda:dateti
     run,artifact=pair
     if datetime.fromisoformat(artifact['trained_at'])>signal_at:
         return dict(result,missing=['model_trained_after_signal'])
-    feature_path=checked_path(root,'v3-intraday-feature-observations.sqlite3')
-    if not feature_path.is_file():
-        return dict(result,missing=['no_saved_original_minute_snapshot'])
-    snapshot=ResearchFeatureStore(feature_path).load_feature(exchange='TWSE',symbol='2330',
-        prediction_at=signal_at,feature_version=FEATURE_VERSION)
-    if snapshot is None:
-        return dict(result,missing=['no_saved_original_minute_snapshot'])
-    payload=snapshot['features'];created=datetime.fromisoformat(snapshot['created_at'])
-    if (not signal_at<=created<=now or payload['provenance']['source']!=ORIGINAL_SOURCE
-            or snapshot['input_sha256']!=payload['input_sha256']
-            or snapshot['source_cutoff']!=payload['source_cutoff'] or payload['prediction_at']!=_utc(signal_at)):
-        return dict(result,missing=['snapshot_not_current_or_original'])
-    validate_intraday_input(payload,receipt_root=root)
+    input_record={}
+    if use_historical_warmup:
+        from market.services.research_historical_minute_proxy_inputs import build_proxy_input
+        payload=build_proxy_input(root,signal_at)
+        if payload['status']!='ready_proxy_input':
+            return dict(result,missing=payload['missing'],missing_dates=payload.get('missing_dates',[]))
+        created=clock()
+        if not signal_at<=created<=signal_at+WINDOW:
+            return dict(result,status='outside_live_window',missing=['feature_deadline_passed'])
+        snapshot=dict(created_at=_utc(created),input_sha256=payload['input_sha256'],
+            feature_sha256=payload['feature_sha256'],source_cutoff=payload['source_cutoff'])
+        input_record=dict(input_mode='historical_warmup_current_original',
+                          input_provenance=payload['provenance'])
+    else:
+        feature_path=checked_path(root,'v3-intraday-feature-observations.sqlite3')
+        if not feature_path.is_file():
+            return dict(result,missing=['no_saved_original_minute_snapshot'])
+        snapshot=ResearchFeatureStore(feature_path).load_feature(exchange='TWSE',symbol='2330',
+            prediction_at=signal_at,feature_version=FEATURE_VERSION)
+        if snapshot is None:
+            return dict(result,missing=['no_saved_original_minute_snapshot'])
+        payload=snapshot['features'];created=datetime.fromisoformat(snapshot['created_at'])
+        if (not signal_at<=created<=now or payload['provenance']['source']!=ORIGINAL_SOURCE
+                or snapshot['input_sha256']!=payload['input_sha256']
+                or snapshot['source_cutoff']!=payload['source_cutoff'] or payload['prediction_at']!=_utc(signal_at)):
+            return dict(result,missing=['snapshot_not_current_or_original'])
+        validate_intraday_input(payload,receipt_root=root)
     check_sha(snapshot['input_sha256']);check_sha(snapshot['feature_sha256'])
     output=score_model(artifact,payload['features'])
     if not execute:
@@ -236,6 +262,7 @@ def run_score(root,*,horizon,version,signal_at,execute=False,clock=lambda:dateti
             feature_sha256=snapshot['feature_sha256'],artifact_sha256=run['artifact_sha256'],
             manifest_sha256=run['manifest_sha256'],features=payload['features'],output=output,
             research_only=True,servable=False,probability_calibrated=False,forward_cost_certified=False)
+        record.update(input_record)
         raw=json.dumps(record,sort_keys=True,separators=(',',':'),allow_nan=False);digest=sha(record)
         saved=read_score((_utc(signal_at),horizon,version,_utc(actual),raw,digest),runs)
         con.execute('INSERT INTO minute_forward_score VALUES(?,?,?,?,?,?)',

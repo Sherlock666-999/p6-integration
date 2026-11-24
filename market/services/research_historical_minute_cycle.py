@@ -6,8 +6,7 @@ from time import sleep
 
 from market.services.fugle_minute_permission import SOURCE
 from market.services.research_calendar import ResearchCalendarStore,validate_calendar_supplements
-from market.services.research_features import ResearchFeatureStore
-from market.services.research_intraday_inputs import FEATURE_VERSION,build_intraday_input,validate_intraday_input
+from market.services.research_historical_minute_proxy_inputs import warmup_status
 from market.services.research_historical_minute_bootstrap import CLOCKS
 from market.services.research_historical_minute_shadow import (
     WINDOW,checked_path,registered,root_path,run_score,
@@ -26,6 +25,8 @@ def slot_at(now):
             return 'pre_signal',signal
         if signal<=local<=signal+timedelta(seconds=30):
             return 'score_only',signal
+    if time(8,45)<=local.time()<time(10,20):
+        return 'warmup',None
     if local.time()>=time(13,32):
         return 'close',None
     return 'idle',None
@@ -77,6 +78,16 @@ def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetim
         runs=registered(root,now)
         if any((h,versions[h]) not in runs for h in (3,5)):
             return dict(report,status='blocked_pinned_models')
+    if slot in {'pre_signal','score_only','warmup'}:
+        ready=warmup_status(root,day=day,as_of=now if signal is None else min(now,signal))
+        report['warmup']=ready
+        if slot=='warmup':
+            if ready['status']=='warmup_ready' or not execute:
+                return dict(report,status=ready['status'])
+            from market.services.research_historical_minute_proxy_setup import fill_warmup
+            return dict(report,**fill_warmup(root,ready))
+        if ready['status']!='warmup_ready':
+            return dict(report,status='blocked_warmup',missing_dates=ready['missing_dates'])
     if not execute:
         return dict(report,status='planned_current_slot')
     prices=ResearchPriceStore(checked_path(root,'v3-cached-minute-observations.sqlite3'))
@@ -101,23 +112,9 @@ def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetim
     current=clock()
     if not signal<=current<=signal+WINDOW:
         return dict(report,status='outside_live_window')
-    # Reuse an immutable current snapshot if another reviewed collector has
-    # already saved it; otherwise build only from original available receipts.
-    features=ResearchFeatureStore(checked_path(root,'v3-intraday-feature-observations.sqlite3'))
-    existing=features.load_feature(exchange='TWSE',symbol='2330',prediction_at=signal,
-        feature_version=FEATURE_VERSION) if features.path.is_file() else None
-    if existing is None:
-        payload=build_intraday_input(prices,calendars,signal_at=signal,receipt_root=root,source=SOURCE)
-        if payload['status']!='ready_intraday_input':
-            return dict(report,status='blocked_current_input',missing=payload['missing_reasons'])
-        validate_intraday_input(payload,receipt_root=root)
-        if clock()>signal+WINDOW:
-            return dict(report,status='outside_live_window')
-        features.initialize()
-        report['snapshots_inserted']=int(features.save_feature(exchange='TWSE',symbol='2330',
-            prediction_at=signal,feature_version=FEATURE_VERSION,input_sha256=payload['input_sha256'],
-            source_cutoff=datetime.fromisoformat(payload['source_cutoff']),features=payload))
+    # This price-only proxy uses its own features, never writes an M1 snapshot.
     for h in (3,5):
-        value=run_score(root,horizon=h,version=versions[h],signal_at=signal,execute=True,clock=clock)
+        value=run_score(root,horizon=h,version=versions[h],signal_at=signal,execute=True,use_historical_warmup=True,clock=clock)
         report['scores'][str(h)]={k:v for k,v in value.items() if k!='record'}
-    return dict(report,status='score_cycle_complete')
+    saved=all(v['status'] in {'research_score_saved','existing_research_score'} for v in report['scores'].values())
+    return dict(report,status='score_cycle_complete' if saved else 'score_cycle_blocked')
