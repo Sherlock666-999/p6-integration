@@ -4,8 +4,8 @@ Limit orders are price-penetration scenarios, not fills. The comparison of
 daily-only, minute-only and fused models uses identical intraday targets.
 Historical availability is reconstructed and the exposed holdout is not blind.
 """
-from datetime import datetime,time,timedelta
-from decimal import Decimal,localcontext
+from datetime import timedelta
+from decimal import Decimal
 from dataclasses import replace
 import math,random
 from statistics import mean,pstdev
@@ -69,7 +69,8 @@ def window_bars(bars,start,end):
     return selected
 
 
-def limit_outcomes(*,reference,bars,start,end,terminal,holding_low,entry_date,exit_date):
+def limit_outcomes(*,reference,bars,start,end,terminal,holding_low,entry_date,exit_date,
+                   buy_profile=BUY_PROFILE,sell_profile=PROFILE):
     """Strict penetration and a positive-volume minute; use limit as worst buy price.
 
     No order book, queue, constraints or actual fill is claimed. The whole
@@ -89,7 +90,7 @@ def limit_outcomes(*,reference,bars,start,end,terminal,holding_low,entry_date,ex
         if filled:
             net=compute_roundtrip_net_return(limit,terminal,1000,
                 entry_date=entry_date,exit_date=exit_date,unit='board',
-                buy_profile=BUY_PROFILE,sell_profile=PROFILE)['net_return']
+                buy_profile=buy_profile,sell_profile=sell_profile)['net_return']
             risk=max(Decimal(0),Decimal(1)-holding_low/limit)
         result[str(discount)]=dict(limit=str(limit),assumed_fill=filled,net=float(net),risk=float(risk))
     return result
@@ -203,7 +204,9 @@ def candidate_stats(rows,discount):
     fills=[r for r in complete if r['assumed_fill']]
     values=[r['net']-PENALTY*r['risk'] for r in complete]
     n=len(values)
-    eligible_sample=(n==len(rows) and n>=MIN_DATES and len(fills)>=MIN_FILLS)
+    # Do not impute unknown windows. Require at least 95% observed coverage,
+    # retain the missing count and test all policies on the same complete cohort.
+    eligible_sample=(n>=MIN_DATES and n*100>=95*len(rows) and len(fills)>=MIN_FILLS)
     lower=upper=None
     if eligible_sample:
         rng=random.Random(20261125);draws=[]
@@ -213,7 +216,7 @@ def candidate_stats(rows,discount):
                 start=rng.randrange(n-BLOCK+1);indices.extend(range(start,start+BLOCK))
             draws.append(mean(values[i] for i in indices[:n]))
         draws.sort();lower=draws[int(.025*(DRAWS-1))];upper=draws[int(.975*(DRAWS-1))]
-    return dict(signals=len(rows),complete_signals=n,assumed_fills=len(fills),
+    return dict(signals=len(rows),complete_signals=n,unknown_signals=len(rows)-n,assumed_fills=len(fills),
         assumed_fill_frequency=len(fills)/n if n else None,
         positive_if_assumed_filled=mean(int(r['net']>0) for r in fills) if fills else None,
         mean_net_if_assumed_filled=mean(r['net'] for r in fills) if fills else None,

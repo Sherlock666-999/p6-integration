@@ -91,7 +91,7 @@ def minute_groups(root,sessions,as_of):
 def sample(sessions,daily,minutes,i,slot,horizon,event_days):
     day=sessions[i];last=sessions[i+horizon-1]
     history=sessions[i-21:i]
-    if any(history[0]<d<=last for d in event_days):
+    if any(sessions[i-1]<d<=last for d in event_days):
         return None,'holder_action_window'
     vector=daily_vector(daily,history)
     if vector is None or any(d not in daily for d in sessions[i:i+horizon]):
@@ -207,6 +207,10 @@ def run_training(root,*,since,until,as_of,horizon,execute=False,confirmed=False,
         fitted=policy.fit_research(train,test)
         completed=clock()
         if completed<now or completed>datetime.now(timezone.utc):raise ValueError('Training clock invalid')
+        with registry._connect('ro') as con:
+            lease=con.execute('SELECT token,expires_at FROM research_job_lease WHERE job_key=?',(key,)).fetchone()
+        if lease is None or lease[0]!=token or datetime.fromisoformat(lease[1])<=completed:
+            raise ValueError('Entry training lease expired or was reclaimed')
         artifact=dict(schema=policy.SCHEMA,model_id=MODEL_ID,version=version,horizon=horizon,
             trained_at=_utc(completed),historical_pit_certified=False,independent_blind_oos_verified=False,
             reused_historical_period=True,research_only=True,servable=False,

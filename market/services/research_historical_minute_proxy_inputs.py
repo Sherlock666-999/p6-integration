@@ -147,6 +147,6 @@ def build_proxy_input(root,signal_at):
         calendar_sha256=sha([calendar['sources'],[d.isoformat() for d in days]]),
         current_receipts_sha256=sha(current_proofs),sessions=summary,
         source_cutoff=max(cutoffs),historical_pit_certified=False,
-        current_source_original=True)
+        current_source_original=True,reference_price=str(groups[days[-1]][-1].close))
     return dict(base,status='ready_proxy_input',features=features,provenance=evidence,
         input_sha256=sha(evidence),feature_sha256=sha(features),source_cutoff=evidence['source_cutoff'])

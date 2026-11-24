@@ -61,7 +61,13 @@ def observation_status(root,*,horizon,as_of):
         minute=minute_status(root,horizon=horizon,as_of=as_of)
     except (ValueError,KeyError,TypeError,OSError,ArithmeticError,sqlite3.Error):
         minute=dict(status='unavailable',models=[],forward_scores=[],research_only=True,servable=False)
+    try:
+        from market.services.research_2330_entry_runtime import status as entry_status
+        entry=entry_status(root,horizon=horizon,as_of=as_of)
+    except (ValueError,KeyError,TypeError,OSError,ArithmeticError,sqlite3.Error):
+        entry=dict(status='unavailable',models=[],scores=[],research_only=True,servable=False)
     return dict(symbol='2330',exchange='TWSE',horizon=horizon,historical_replay=historical,prospective=prospective,
+        entry_research=entry,
         intraday_bootstrap=minute,
         runtime_status=runtime,
         first_prospective_prediction_status='OBSERVED' if prospective else 'PENDING_OBSERVATION',
