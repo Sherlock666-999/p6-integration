@@ -1,8 +1,6 @@
 """Synthetic historical-bootstrap contracts; no real API, MySQL or credentials."""
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -81,3 +79,67 @@ def test_missing_sources_and_unapproved_execution_do_not_create_registry(tmp_pat
     with pytest.raises(ValueError):
         run_historical_bootstrap(tmp_path, execute=True, **kwargs)
     assert not (tmp_path / REGISTRY).exists()
+
+
+@pytest.mark.parametrize('horizon', (3, 5))
+def test_actual_isolated_sqlite_fit_reuse_and_registry_isolation(tmp_path, horizon):
+    from market.services.research_calendar import ResearchCalendarStore
+    from market.services.research_corporate_actions import ResearchActionStore, ActionCoverage
+    from market.services.research_2330_capital import COMPOSITE_SOURCE
+    from market.services.research_minute_cache import SOURCE
+    from market.services.research_price_store import ResearchPriceStore, PriceObservation, _utc
+    from market.services.research_registry import ResearchRegistry
+    from market.services.research_historical_minute_bootstrap import KIND, MODEL_ID
+
+    since = date(2026,8,21)
+    days = []
+    d = since
+    while len(days) < 61:
+        if d.weekday() < 5:
+            days.append(d)
+        d += timedelta(days=1)
+    until = days[-1]
+    seen = datetime(2026,11,23,3,tzinfo=timezone.utc)
+    cutoff = datetime(2026,11,24,3,30,tzinfo=timezone.utc)
+    now = datetime(2026,11,25,tzinfo=timezone.utc)
+    calendar = ResearchCalendarStore(tmp_path / 'v3-calendar-observations.sqlite3')
+    actions = ResearchActionStore(tmp_path / 'v3-corporate-actions.sqlite3')
+    minutes = ResearchPriceStore(tmp_path / 'v3-cached-minute-observations.sqlite3')
+    for store in (calendar, actions, minutes):
+        store.initialize()
+    calendar.append_calendar(dict(exchange='TWSE',year=2026,closed_dates=[],
+        source_url='https://www.twse.com.tw/synthetic-calendar',
+        fetched_at=_utc(seen)), observed_at=seen)
+    actions.append_actions(coverages=[ActionCoverage('TWSE','2330',COMPOSITE_SOURCE,
+        since,until,True,'a'*64,seen,seen,'synthetic-only')])
+    rows = []
+    for index, day in enumerate(days):
+        price = Decimal(1000 + (index % 7) * 50)
+        for offset in [*range(265),270]:
+            start = datetime.combine(day,time(9),TAIPEI) + timedelta(minutes=offset)
+            rows.append(PriceObservation('TWSE','2330','1m',SOURCE,start,
+                start+timedelta(minutes=1),seen,seen,'synthetic-only',
+                price,price,price,price,(10+index%3)*1000))
+    assert minutes.append(rows) == len(rows)
+    kwargs = dict(since=since,until=until,as_of=cutoff,horizon=horizon,clock=lambda:now)
+    before = {p.name:p.read_bytes() for p in tmp_path.glob('*.sqlite3')}
+    preview = run_historical_bootstrap(tmp_path, **kwargs)
+    assert preview['status'] == 'ready_historical_research_only', preview
+    assert preview['fit_calls'] == 0 and not (tmp_path / REGISTRY).exists()
+    result = run_historical_bootstrap(tmp_path, execute=True,
+                                      local_research_use_confirmed=True, **kwargs)
+    assert result['status'] == 'historical_model_registered'
+    assert result['fit_calls'] == 2 and result['registered_models'] == 1
+    assert result['model']['historical_pit_certified'] is False
+    assert result['model']['servable'] is False
+    assert result['model']['holdout']['rows'] >= 15
+    repeat = run_historical_bootstrap(tmp_path, execute=True,
+                                      local_research_use_confirmed=True, **kwargs)
+    assert repeat['status'] == 'existing_historical_model' and repeat['fit_calls'] == 0
+    registry = ResearchRegistry(tmp_path / REGISTRY)
+    assert len(registry.status()) == 1 and registry.status()[0]['artifact_kind'] == KIND
+    with pytest.raises(ValueError):
+        registry.load_shadow_run(model_id=MODEL_ID,version=result['version'],horizon=horizon,
+                                 signal_at=datetime(2100,1,1,tzinfo=timezone.utc))
+    assert all((tmp_path / name).read_bytes() == raw for name,raw in before.items())
+    assert not (tmp_path / 'v3-intraday-model-registry.sqlite3').exists()

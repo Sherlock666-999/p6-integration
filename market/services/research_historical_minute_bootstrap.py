@@ -287,7 +287,8 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
     registry = ResearchRegistry(path)
     registry.initialize()
     key = 'historical-minute-bootstrap:' + intent
-    lease = registry.claim_job(key, now=clock(), seconds=300)
+    claimed_at = clock()
+    lease = registry.claim_job(key, now=claimed_at, seconds=300)
     if lease is None:
         return dict(result, status='busy')
     try:
@@ -302,8 +303,15 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
         fitted = _fit_and_evaluate(cohorts['training'], cohorts['holdout'])
         if _fingerprint(root) != before or _code_hash() != code:
             raise ValueError('Historical inputs changed; candidate discarded')
+        completed = clock()
+        with registry._connect('ro') as connection:
+            current_lease = connection.execute(
+                'SELECT token,expires_at FROM research_job_lease WHERE job_key=?', (key,)).fetchone()
+        if (not claimed_at <= completed < claimed_at + timedelta(seconds=300)
+                or current_lease != (lease, _utc(claimed_at + timedelta(seconds=300)))):
+            raise ValueError('Historical fit lease changed or expired; candidate discarded')
         artifact = dict(schema=SCHEMA, version=intent, horizon=horizon, model_id=MODEL_ID,
-            trained_at=_utc(clock()), feature_names=list(FEATURE_NAMES), target=result['target'],
+            trained_at=_utc(completed), feature_names=list(FEATURE_NAMES), target=result['target'],
             historical_pit_certified=False, historical_reconstruction=True, research_only=True,
             servable=False, probability_calibrated=False, predictive_edge_verified=False,
             independent_blind_oos_verified=False, broker_fills_verified=False, **fitted)
