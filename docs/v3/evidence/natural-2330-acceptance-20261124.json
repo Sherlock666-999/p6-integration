@@ -1,0 +1,148 @@
+{
+  "checked_at": "2026-11-23T17:31:39.227976+00:00",
+  "git_base": "d8a765664761f78f5c582668c8ca3ad93061046b",
+  "local_branch": "codex/local-natural-acceptance-20261124",
+  "ac_line_status": 1,
+  "natural_chain_status": "PENDING_OBSERVATION",
+  "natural_trigger_origin": "UNVERIFIED_OPERATIONAL_HISTORY_DISABLED",
+  "feature_snapshots": 1,
+  "predictions": 4,
+  "prediction_origin": "manual_existing_approved_job_20261123",
+  "new_natural_predictions": 0,
+  "pending": 4,
+  "settled": 0,
+  "fit_calls": 0,
+  "new_model_versions": 0,
+  "predictions_metadata": [
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "model_version": "v1-238098a793c004832d4f-raw-v1-forward-cost-v1",
+      "horizon": 5,
+      "signal_at": "2026-11-23T12:00:00.000000+00:00",
+      "prediction_at": "2026-11-23T12:00:52.006948+00:00",
+      "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+      "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+      "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+      "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+      "record_sha256": "2a7c9c6118c2a2d433acf7545335b36c933543f2de5117cb540c6ead4a066b13"
+    },
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "model_version": "7da9c9514288bf6287d7-5d-forward-v1",
+      "horizon": 5,
+      "signal_at": "2026-11-23T12:00:00.000000+00:00",
+      "prediction_at": "2026-11-23T12:00:51.915419+00:00",
+      "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+      "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+      "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+      "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+      "record_sha256": "7d3483d043195c08062cd384620aac62e3ea42d7af183db7fba4495fc08fa9de"
+    },
+    {
+      "model_id": "2330-raw-logistic-runtime-v1",
+      "model_version": "v1-80b4da172970a50ace1d-raw-v1-forward-cost-v1",
+      "horizon": 3,
+      "signal_at": "2026-11-23T12:00:00.000000+00:00",
+      "prediction_at": "2026-11-23T12:00:51.823871+00:00",
+      "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+      "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+      "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+      "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+      "record_sha256": "123fd007e38d4095b213b5539b29e47f6d46f88f90599d64bff114e579e6b362"
+    },
+    {
+      "model_id": "2330-C1-logistic-runtime-v1",
+      "model_version": "7da9c9514288bf6287d7-3d-forward-v1",
+      "horizon": 3,
+      "signal_at": "2026-11-23T12:00:00.000000+00:00",
+      "prediction_at": "2026-11-23T12:00:51.730343+00:00",
+      "data_as_of": "2026-11-23T05:30:00.000000+00:00",
+      "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+      "input_sha256": "db4203e95449952ab5df22b0abaa6f7076ff9713d429ae72298004660170813a",
+      "feature_sha256": "d6a381dfba78f4fc2e10b43e9c506feb3c2c872f17b2cb48e85c463d3cf40cc4",
+      "record_sha256": "315a1aef657c2b2ddd2e38eb4015f9fa3fce2789a7e097eb81b4f842ecaff3ac"
+    }
+  ],
+  "pending_metadata": [
+    {
+      "prediction_sha256": "315a1aef657c2b2ddd2e38eb4015f9fa3fce2789a7e097eb81b4f842ecaff3ac",
+      "status": "pending_maturity",
+      "computed_at": "2026-11-23T13:00:04.158387+00:00",
+      "as_of": "2026-11-23T13:00:04.158387+00:00",
+      "horizon": 3,
+      "entry_date": "2026-11-24",
+      "exit_date": "2026-11-26",
+      "reason": "holding_period_not_matured_at_cutoff",
+      "action_coverage_status": "missing",
+      "target": "absolute_net_return",
+      "record_sha256": "0e3a6d1a142bafe320dc96135aa4315d188c153f93c89555edb21909d2b6d248"
+    },
+    {
+      "prediction_sha256": "123fd007e38d4095b213b5539b29e47f6d46f88f90599d64bff114e579e6b362",
+      "status": "pending_maturity",
+      "computed_at": "2026-11-23T13:00:04.205835+00:00",
+      "as_of": "2026-11-23T13:00:04.158387+00:00",
+      "horizon": 3,
+      "entry_date": "2026-11-24",
+      "exit_date": "2026-11-26",
+      "reason": "holding_period_not_matured_at_cutoff",
+      "action_coverage_status": "missing",
+      "target": "absolute_net_return",
+      "record_sha256": "2443ed5b3cd5878053ec305286aa2fc3b0170927c0fb4813e6e0510e84bd7b87"
+    },
+    {
+      "prediction_sha256": "7d3483d043195c08062cd384620aac62e3ea42d7af183db7fba4495fc08fa9de",
+      "status": "pending_maturity",
+      "computed_at": "2026-11-23T13:00:04.205835+00:00",
+      "as_of": "2026-11-23T13:00:04.158387+00:00",
+      "horizon": 5,
+      "entry_date": "2026-11-24",
+      "exit_date": "2026-11-30",
+      "reason": "holding_period_not_matured_at_cutoff",
+      "action_coverage_status": "missing",
+      "target": "absolute_net_return",
+      "record_sha256": "ffeec4e6f526f93fd328171e5054cfdf0b870f9e9a7652e0405db260365356f3"
+    },
+    {
+      "prediction_sha256": "2a7c9c6118c2a2d433acf7545335b36c933543f2de5117cb540c6ead4a066b13",
+      "status": "pending_maturity",
+      "computed_at": "2026-11-23T13:00:04.221859+00:00",
+      "as_of": "2026-11-23T13:00:04.158387+00:00",
+      "horizon": 5,
+      "entry_date": "2026-11-24",
+      "exit_date": "2026-11-30",
+      "reason": "holding_period_not_matured_at_cutoff",
+      "action_coverage_status": "missing",
+      "target": "absolute_net_return",
+      "record_sha256": "9ae67c91443b27a67dfef1c1c6df29f3b0ee0299946615f36e8de69ca831b05c"
+    }
+  ],
+  "source_cutoff": "2026-11-23T11:31:30.579740+00:00",
+  "feature_created_at": "2026-11-23T12:00:51.629208+00:00",
+  "source_response_sha256": "bcb1628a44da67ab8e9cc53c83c2697f7c15fcb612a753e63af943ae055d252a",
+  "qa": {
+    "310": {
+      "passed": 46,
+      "warnings": 10,
+      "seconds": 13.97,
+      "django_check_issues": 0
+    },
+    "312": {
+      "passed": 46,
+      "warnings": 10,
+      "seconds": 14.93,
+      "django_check_issues": 0
+    }
+  },
+  "source_task_last_result_hex": "0x8007052B",
+  "source_task_last_run": "2026-11-23T22:33:41+08:00",
+  "evaluation_task_last_run": "2026-11-23T21:00:01+08:00",
+  "evaluation_job_start": "2026-11-23T21:00:03.977726+08:00",
+  "source_permission_changes": 0,
+  "scheduler_mutations": 0,
+  "formal_mysql": "UNREACHABLE",
+  "website_8125": "UNREACHABLE",
+  "protected_archives_unchanged": true,
+  "research_only": true,
+  "servable": false
+}

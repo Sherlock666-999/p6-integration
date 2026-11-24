@@ -128,6 +128,8 @@ INTRADAY_QUOTE_MODE = os.environ.get("INTRADAY_QUOTE_MODE", "disabled").strip().
 # accidental .env value must never authorize demo prices on the local website.
 INTRADAY_FIXTURE_TEST_MODE = False
 FUGLE_API_KEY = os.environ.get("FUGLE_API_KEY", "").strip()
+# A reviewed private account/retention grant is required; no implicit .env opt-in.
+FUGLE_M1_MINUTE_PERMISSION_FILE = None
 INTRADAY_PUBLIC_REALTIME_AUTHORIZED = os.environ.get(
     "INTRADAY_PUBLIC_REALTIME_AUTHORIZED", "0"
 ).strip().lower() in {"1", "true", "yes"}

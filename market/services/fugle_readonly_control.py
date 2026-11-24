@@ -96,13 +96,22 @@ class ReadonlyProviderControl:
         finally:
             connection.close()
 
-    def reserve(self, *, symbol, scope, now):
+    def reserve(self, *, symbol, scope, now,minute_reviewed_at=None,minute_probe_only=False):
         from market.providers.intraday import IntradayProviderError
-        if not re.fullmatch(r'[A-Za-z0-9._-]{1,12}', symbol) or scope not in {'quote', 'daily'}:
+        if (not re.fullmatch(r'[A-Za-z0-9._-]{1,12}', symbol) or scope not in {'quote', 'daily','minute'}
+                or (scope=='minute' and symbol!='2330')):
             raise ValueError('Unsupported controlled Fugle request')
         at = _utc(now)
         now = now.astimezone(timezone.utc)
         with self._connection() as (connection, row):
+            if scope=='minute':
+                if minute_probe_only:
+                    if minute_reviewed_at is None:raise ValueError('Reviewed one-shot probe required')
+                    used=connection.execute("SELECT 1 FROM request_run WHERE scope='minute' AND started_at>=? LIMIT 1",(_utc(minute_reviewed_at),)).fetchone()
+                    if used:raise IntradayProviderError('MINUTE_PROBE_ALREADY_ATTEMPTED',3600)
+                denied=connection.execute("SELECT MAX(finished_at) FROM request_run WHERE scope='minute' AND error_code IN ('UPSTREAM_HTTP_401','UPSTREAM_HTTP_403')").fetchone()[0]
+                if denied and (minute_reviewed_at is None or _utc(minute_reviewed_at)<=denied):
+                    raise IntradayProviderError('BLOCKED_SOURCE_PERMISSION',3600)
             if at < row['last_clock']:
                 raise IntradayProviderError('SHARED_CONTROL_CLOCK_REVERSED', 60)
             until = max(row['next_request_at'], row['backoff_until'], row['lease_until'] or at)

@@ -1175,3 +1175,9 @@ main已含PR#3 merge 2816490；獨立分支不合併。修正第一方資產LF�
 M1兩期限合格0、plan未凍結、來源權限未解除；長期v3特徵／成熟label／樣本0，TR及行動／PIT仍缺。電池放電與任務禁止電池啟動設定阻擋自然作業，未變更任務。
 資料接線針對性56 passed；最終修正雙環境各32 passed／1 skipped；完整雙Python各1224/1224 passed、53 skipped、10 warnings；Django check皆0 issues，Node13+12套通過。53 skip為52 MySQL opt-in及1缺symlink權限，未當通過。正式MySQL read_only=1／29表不變、registry SHA不變、任務9定義不變；歸屬確認後唯讀重啟8125，Fugle真實收盤資料及4筆事前紀錄保留、錯誤自然標示已修。
 詳見 docs/v3/V3_PR4_REAL_DATA_TRAINING_ACCEPTANCE_20261123.md；機器聚合 docs/v3/evidence/pr4-windows-real-data-20261123.json。research_only／servable=false，原Goal IN_PROGRESS。
+
+
+## 2026-11-24 03:16｜M1分鐘來源接線檢查點
+
+本輪真實HTTP200一次，TWSE2330一分K266根，01:59:57台北取得11/23盤後資料。共用minute scope成功、45/min原帳本seed不變；不記成daily。供應商原始留存條件尚未核實，所以只做已授權one-shot記憶體驗證、沒有留body／新來源研究列。真實PIT／成熟標籤／訓練樣本／fit／新模型皆0，不宣稱M1_MODEL_READY。新Guard預設拒絕，quote與日K、C0/C1、前端、MySQL唯讀與Windows定義保留。
+雙Python各82針對性；完整1265／1265 passed、各53 skipped、10 warnings，Django check皆0 issues；原失敗日誌保留，無新增skip。詳見V3_M1_MINUTE_SOURCE_IMPLEMENTATION_ACCEPTANCE_20261124.md及evidence/m1-minute-source-unblock-20261124.json。原Goal IN_PROGRESS，剩留存證據、真實前瞻暖機／PIT、成熟label與凍結plan。
