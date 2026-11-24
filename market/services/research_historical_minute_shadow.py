@@ -163,11 +163,17 @@ def status(root,*,horizon,as_of):
             holdout=dict(rows=metrics['rows'],**measures),
             beats_baselines=all(measures[a]<measures['baseline_'+a] for a in ('brier','logloss','rmse'))))
     records=read_scores(root,horizon=horizon,as_of=as_of,runs=runs)
+    if records:
+        from market.services.research_historical_minute_settlement import latest_outcome
+        with closing(sqlite3.connect(checked_path(root,ARCHIVE).as_uri()+'?mode=ro',uri=True)) as con:
+            for record in records:
+                outcome=latest_outcome(con,record['record_sha256'],as_of)
+                record['outcome']=outcome['result'] if outcome else None
     return dict(schema=SCHEMA,status='research_only' if models else 'no_historical_models',
         scope='TWSE2330',horizon=horizon,models=models,
         forward_scores=[{k:v for k,v in record.items() if k!='features'} for record in records],
         research_only=True,servable=False,probability_calibrated=False,
-        forward_cost_certified=False,settlement_connected=False)
+        forward_cost_certified=False,settlement_connected=True)
 
 
 def run_score(root,*,horizon,version,signal_at,execute=False,clock=lambda:datetime.now(timezone.utc)):
