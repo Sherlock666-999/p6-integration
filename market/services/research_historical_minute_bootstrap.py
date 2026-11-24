@@ -18,6 +18,9 @@ from market.services.research_intraday_inputs import FEATURE_NAMES
 from market.services.research_intraday_models import vector, _design, _fit_logistic, _fit_ridge, _linear
 from market.services.daily_forecast_research import _sigmoid
 from market.services.research_minute_cache import SOURCE
+from market.services.research_historical_minute_backfill import (
+    ARCHIVE as BACKFILL_ARCHIVE, groups_at as historical_groups_at,
+)
 from market.services.research_price_store import ResearchPriceStore, _utc
 from market.services.research_registry import ResearchRegistry
 from market.services.research_shadow_models import sha
@@ -39,9 +42,9 @@ MINIMA = {'training': (45, 20), 'holdout': (15, 7)}
 EMBARGO = 5
 
 
-def _fingerprint(root):
+def _fingerprint(root, names=SOURCES):
     items, total = [], 0
-    for name in SOURCES:
+    for name in names:
         for suffix in ('', '-wal', '-journal'):
             path = root / (name + suffix)
             if path.is_symlink():
@@ -52,7 +55,7 @@ def _fingerprint(root):
                     raise ValueError('Historical source must be a regular file')
                 size = path.stat().st_size
                 total += size
-                if total > 200_000_000:
+                if total > 400_000_000:
                     raise ValueError('Historical archive fingerprint exceeds byte budget')
                 if not (suffix and size == 0):
                     h = hashlib.sha256()
@@ -171,13 +174,15 @@ def _fit_and_evaluate(training, holdout):
 
 
 def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=False,
-                             local_research_use_confirmed=False, clock=lambda: datetime.now(timezone.utc)):
+                             local_research_use_confirmed=False, use_historical_backfill=False,
+                             clock=lambda: datetime.now(timezone.utc)):
     now = clock()
     _utc(as_of); _utc(now)
     root = Path(root)
     if (not root.is_dir() or root.is_symlink() or type(since) is not date or type(until) is not date
             or since < PROFILE.valid_from or until > PROFILE.valid_through
-            or not 1 <= (until - since).days <= 366 or as_of > now
+            or type(use_historical_backfill) is not bool
+            or not 1 <= (until - since).days <= (730 if use_historical_backfill else 366) or as_of > now
             or as_of < datetime.combine(until, time(13, 31), TAIPEI)
             or type(horizon) is not int or horizon not in (3, 5)):
         raise ValueError('Existing isolated root and bounded completed historical window required')
@@ -193,9 +198,12 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
         servable=False, predictive_edge_verified=False, independent_blind_oos_verified=False,
         automatic_model_selection=False, requests=0, mysql_writes=0, fit_calls=0,
         registered_models=0, missing=[], roles={})
-    before = _fingerprint(root)
-    if any(not (root / name).is_file() for name in SOURCES):
-        result['missing'] = ['missing:' + name for name in SOURCES if not (root / name).is_file()]
+    names = SOURCES + ((BACKFILL_ARCHIVE,) if use_historical_backfill else ())
+    if use_historical_backfill:
+        result['minute_archive_policy'] = 'complete_session_backfill_preferred_no_mixing'
+    before = _fingerprint(root,names)
+    if any(not (root / name).is_file() for name in names):
+        result['missing'] = ['missing:' + name for name in names if not (root / name).is_file()]
         return result
     calendars = ResearchCalendarStore(root / SOURCES[1])
     calendar = calendars.sessions_as_of(exchange='TWSE', since=since, until=until, prediction_at=as_of)
@@ -219,10 +227,14 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
     source_rows = []
     while cursor <= until:
         stop = min(cursor + timedelta(days=20), until + timedelta(days=1))
-        rows = prices.as_of(exchange='TWSE', symbol='2330', timeframe='1m', source=SOURCE,
-            start_at=datetime.combine(cursor, time.min, TAIPEI),
-            end_at=datetime.combine(stop, time.min, TAIPEI), prediction_at=as_of)
-        if len(rows) > 6000 or len(source_rows) + len(rows) > 100000:
+        if use_historical_backfill:
+            batch = historical_groups_at(root,cursor,stop-timedelta(days=1),as_of)
+            rows = [r for day in sorted(batch) for r in batch[day]]
+        else:
+            rows = prices.as_of(exchange='TWSE', symbol='2330', timeframe='1m', source=SOURCE,
+                start_at=datetime.combine(cursor, time.min, TAIPEI),
+                end_at=datetime.combine(stop, time.min, TAIPEI), prediction_at=as_of)
+        if len(rows) > 6000 or len(source_rows) + len(rows) > (150000 if use_historical_backfill else 100000):
             raise ValueError('Historical minute row budget exceeded')
         for row in rows:
             row.row()
@@ -273,9 +285,13 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
         code_sha256=code, feature_names=list(FEATURE_NAMES),
         cost_scenario=PROFILE.version, target=result['target'], embargo_sessions=EMBARGO,
         historical_pit_certified=False)
+    if use_historical_backfill:
+        manifest.update(minute_archive_policy=result['minute_archive_policy'],
+            source='retrospective_whole_session_backfill_or_legacy_cache',
+            roles=result['roles'], source_counts=dict(Counter(row[3] for row in source_rows)))
     intent = sha(manifest)
     result['version'] = intent
-    if _fingerprint(root) != before or _code_hash() != code:
+    if _fingerprint(root,names) != before or _code_hash() != code:
         raise ValueError('Historical inputs changed during assembly')
     if result['missing']:
         return result
@@ -292,7 +308,7 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
     if lease is None:
         return dict(result, status='busy')
     try:
-        if _fingerprint(root) != before or _code_hash() != code:
+        if _fingerprint(root,names) != before or _code_hash() != code:
             raise ValueError('Historical inputs changed before fitting')
         previous = next((r for r in registry.status() if r['model_id'] == MODEL_ID
                          and r['version'] == intent and r['horizon'] == horizon), None)
@@ -301,7 +317,7 @@ def run_historical_bootstrap(root, *, since, until, as_of, horizon, execute=Fals
                 raise ValueError('Historical immutable artifact mismatch')
             return dict(result, status='existing_historical_model', model=previous['report'])
         fitted = _fit_and_evaluate(cohorts['training'], cohorts['holdout'])
-        if _fingerprint(root) != before or _code_hash() != code:
+        if _fingerprint(root,names) != before or _code_hash() != code:
             raise ValueError('Historical inputs changed; candidate discarded')
         completed = clock()
         with registry._connect('ro') as connection:

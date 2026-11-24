@@ -82,7 +82,8 @@ def test_missing_sources_and_unapproved_execution_do_not_create_registry(tmp_pat
 
 
 @pytest.mark.parametrize('horizon', (3, 5))
-def test_actual_isolated_sqlite_fit_reuse_and_registry_isolation(tmp_path, horizon):
+@pytest.mark.parametrize('use_backfill', (False, True))
+def test_actual_isolated_sqlite_fit_reuse_and_registry_isolation(tmp_path, horizon, use_backfill):
     from market.services.research_calendar import ResearchCalendarStore
     from market.services.research_corporate_actions import ResearchActionStore, ActionCoverage
     from market.services.research_2330_capital import COMPOSITE_SOURCE
@@ -120,8 +121,21 @@ def test_actual_isolated_sqlite_fit_reuse_and_registry_isolation(tmp_path, horiz
             rows.append(PriceObservation('TWSE','2330','1m',SOURCE,start,
                 start+timedelta(minutes=1),seen,seen,'synthetic-only',
                 price,price,price,price,(10+index%3)*1000))
-    assert minutes.append(rows) == len(rows)
-    kwargs = dict(since=since,until=until,as_of=cutoff,horizon=horizon,clock=lambda:now)
+    if use_backfill:
+        from dataclasses import replace
+        from market.services.research_historical_minute_backfill import ARCHIVE,SOURCE as BACKFILL_SOURCE
+        backfill=ResearchPriceStore(tmp_path/ARCHIVE)
+        backfill.initialize()
+        # Whole sessions split between old and newly acquired archives.
+        legacy_rows=[row for row in rows if row.bar_start_at.astimezone(TAIPEI).date()>=days[30]]
+        historical_rows=[replace(row,source=BACKFILL_SOURCE) for row in rows
+                         if row.bar_start_at.astimezone(TAIPEI).date()<days[30]]
+        assert minutes.append(legacy_rows)==len(legacy_rows)
+        assert backfill.append(historical_rows)==len(historical_rows)
+    else:
+        assert minutes.append(rows) == len(rows)
+    kwargs = dict(since=since,until=until,as_of=cutoff,horizon=horizon,clock=lambda:now,
+                  use_historical_backfill=use_backfill)
     before = {p.name:p.read_bytes() for p in tmp_path.glob('*.sqlite3')}
     preview = run_historical_bootstrap(tmp_path, **kwargs)
     assert preview['status'] == 'ready_historical_research_only', preview
