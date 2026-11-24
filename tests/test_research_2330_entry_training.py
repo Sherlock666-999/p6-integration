@@ -1,0 +1,55 @@
+"""Synthetic SQLite archive integration, not a real-market performance claim."""
+from datetime import date,datetime,time,timedelta,timezone
+from decimal import Decimal
+from market.services import research_2330_entry_training as training
+from market.services import research_2330_entry_policy as policy
+from market.services.research_calendar import ResearchCalendarStore
+from market.services.research_corporate_actions import ActionCoverage,ResearchActionStore
+from market.services.research_2330_capital import COMPOSITE_SOURCE
+from market.services.research_historical_minute_backfill import SOURCE
+from market.services.research_price_store import PriceObservation,ResearchPriceStore,_utc
+from market.services.research_registry import ResearchRegistry
+from market.services.research_total_return import TAIPEI
+
+
+def test_offline_sqlite_fit_and_immutable_registry(tmp_path,monkeypatch):
+    monkeypatch.setattr(policy,'DRAWS',20)
+    days=[];d=date(2026,5,1)
+    while len(days)<105:
+        if d.weekday()<5:days.append(d)
+        d+=timedelta(days=1)
+    seen=datetime(2026,11,23,tzinfo=timezone.utc)
+    cutoff=datetime(2026,11,24,tzinfo=timezone.utc)
+    calendar=ResearchCalendarStore(tmp_path/training.CALENDAR);calendar.initialize()
+    calendar.append_calendar(dict(exchange='TWSE',year=2026,closed_dates=[],
+        source_url='https://www.twse.com.tw/synthetic-calendar',fetched_at=_utc(seen)),observed_at=seen)
+    actions=ResearchActionStore(tmp_path/training.ACTIONS);actions.initialize()
+    actions.append_actions(coverages=[ActionCoverage('TWSE','2330',COMPOSITE_SOURCE,
+        days[0],days[-1],True,'a'*64,seen,seen,'synthetic-only')])
+    daily=ResearchPriceStore(tmp_path/training.DAILY_ARCHIVE);daily.initialize()
+    minutes=ResearchPriceStore(tmp_path/training.MINUTE_ARCHIVE);minutes.initialize()
+    daily_rows=[];minute_rows=[]
+    for i,d in enumerate(days):
+        p=Decimal(1100+(i%7)*25)
+        start=datetime.combine(d,time(9),TAIPEI)
+        daily_rows.append(PriceObservation('TWSE','2330','D',training.DAILY_SOURCES[1],
+            start,datetime.combine(d,time(13,30),TAIPEI),seen,seen,'synthetic-only',
+            p,p+5,p-5,p,(10+i%3)*266000))
+        for offset in [*range(265),270]:
+            b=start+timedelta(minutes=offset)
+            minute_rows.append(PriceObservation('TWSE','2330','1m',SOURCE,b,b+timedelta(minutes=1),
+                seen,seen,'synthetic-only',p,p+5,p-5,p,(10+i%3)*1000))
+    daily.append(daily_rows);minutes.append(minute_rows)
+    before={p.name:p.read_bytes() for p in tmp_path.glob('*.sqlite3')}
+    args=dict(since=days[0],until=days[-1],as_of=cutoff,horizon=3)
+    preview=training.run_training(tmp_path,**args)
+    assert preview['status']=='ready_historical_research_only',preview
+    assert preview['fit_calls']==0 and not (tmp_path/training.REGISTRY).exists()
+    result=training.run_training(tmp_path,**args,execute=True,confirmed=True)
+    assert result['status']=='entry_model_registered',result
+    assert result['fit_calls']==8
+    assert result['holdout']['matched_intraday']['fused']['rows']>0
+    again=training.run_training(tmp_path,**args,execute=True,confirmed=True)
+    assert again['status']=='existing_entry_model' and again['fit_calls']==0
+    assert len(ResearchRegistry(tmp_path/training.REGISTRY).status())==1
+    assert all((tmp_path/name).read_bytes()==data for name,data in before.items())
