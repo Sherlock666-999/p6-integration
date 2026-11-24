@@ -5,9 +5,11 @@ import hashlib,json,re
 
 MINUTE_URL='https://api.fugle.tw/marketdata/v1.0/stock/intraday/candles/2330?timeframe=1&sort=asc'
 SOURCE='FugleMinuteCandleProvider'
+HISTORICAL_MINUTE_URL='https://api.fugle.tw/marketdata/v1.0/stock/historical/candles/2330'
+HISTORICAL_SCHEMA='fugle-2330-historical-minute-permission-v1'
 
 
-def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,allow_probe=False):
+def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,allow_probe=False,historical=False):
     """Read only. No credential, provider request or quota reservation is made."""
     from market.services.fugle_readonly_control import account_id
     from market.services.research_price_store import _utc
@@ -19,8 +21,14 @@ def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,al
     raw=path.read_bytes();doc=json.loads(raw.decode('utf-8-sig'))
     required={'schema','source_id','exchange','symbol','timeframe','endpoint','account_sha256',
         'api_access_confirmed','operator_probe_authorized','raw_retention_confirmed','private_research_confirmed','reviewed_at','expires_at','evidence'}
-    if (set(doc)!=required or doc['schema']!='fugle-2330-minute-permission-v1' or doc['source_id']!=SOURCE
-        or (doc['exchange'],doc['symbol'],doc['timeframe'],doc['endpoint'])!=('TWSE','2330','1',MINUTE_URL)
+    if historical:
+        required.add('operator_historical_scope_attested')
+        if doc.get('operator_historical_scope_attested') is not True or allow_probe:
+            raise ValueError('BLOCKED_SOURCE_PERMISSION')
+    schema=HISTORICAL_SCHEMA if historical else 'fugle-2330-minute-permission-v1'
+    endpoint=HISTORICAL_MINUTE_URL if historical else MINUTE_URL
+    if (set(doc)!=required or doc['schema']!=schema or doc['source_id']!=SOURCE
+        or (doc['exchange'],doc['symbol'],doc['timeframe'],doc['endpoint'])!=('TWSE','2330','1',endpoint)
         or doc['account_sha256']!=account_id(api_key)
         or any(type(doc[k]) is not bool for k in ('api_access_confirmed','operator_probe_authorized','raw_retention_confirmed','private_research_confirmed'))
         or doc['private_research_confirmed'] is not True
@@ -39,3 +47,28 @@ def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,al
             or hashlib.sha256(evidence.read_bytes()).hexdigest()!=item['sha256']):
             raise ValueError('BLOCKED_SOURCE_PERMISSION')
     return dict(sha256=hashlib.sha256(raw).hexdigest(),reviewed_at=reviewed,raw_retention_confirmed=doc['raw_retention_confirmed'])
+
+
+def record_historical_permission(api_key, current, destination, *, confirmed, now=None):
+    """Record an explicit local operator attestation; never invent provider evidence."""
+    from market.services.research_price_store import _utc
+    now=now or datetime.now(timezone.utc)
+    _utc(now)
+    if confirmed is not True:
+        raise ValueError('Explicit historical access and private retention attestation required')
+    current,destination=Path(current),Path(destination)
+    if current.parent.resolve()!=destination.parent.resolve() or destination.is_symlink():
+        raise ValueError('Keep separately scoped grant beside the reviewed evidence')
+    reviewed_minute_permission(api_key,current,now=now)
+    if destination.exists():
+        return reviewed_minute_permission(api_key,destination,now=now,historical=True)
+    doc=json.loads(current.read_text(encoding='utf-8-sig'))
+    # Reuse the account-bound evidence, explicitly distinguish the operator's
+    # separate historical scope attestation from a provider certificate.
+    doc.update(schema=HISTORICAL_SCHEMA,endpoint=HISTORICAL_MINUTE_URL,
+               operator_historical_scope_attested=True,operator_probe_authorized=False,
+               reviewed_at=_utc(now))
+    encoded=json.dumps(doc,sort_keys=True,separators=(',',':'),allow_nan=False)
+    with destination.open('x',encoding='utf-8') as stream:
+        stream.write(encoded)
+    return reviewed_minute_permission(api_key,destination,now=now,historical=True)

@@ -1,6 +1,6 @@
 import ssl
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import sqlite3
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, parse_qs, parse_qsl
@@ -29,7 +29,8 @@ def fugle_urlopen(request, *, timeout):
     except (ValueError, OSError, sqlite3.Error):
         raise IntradayProviderError('SHARED_CONTROL_UNAVAILABLE', 60) from None
     m1_intent = (getattr(request, 'fugle_m1_receipt', False) is True
-                 or getattr(request, 'fugle_minute_probe', False) is True)
+                 or getattr(request, 'fugle_minute_probe', False) is True
+                 or getattr(request, 'fugle_historical_minute', False) is True)
     readonly = settings.configured and getattr(settings, 'INTRADAY_READ_ONLY_CACHE', False)
     # The original non-read-only providers retain their existing control path.
     # New M1 receipt/probe requests never use that legacy fallback.
@@ -56,6 +57,29 @@ def _request_scope(request):
     if (parsed.scheme!='https' or parsed.netloc!='api.fugle.tw' or parsed.fragment
         or request.get_method()!='GET' or request.data is not None or not match):
         raise IntradayProviderError('SHARED_CONTROL_ENDPOINT_NOT_ALLOWED',3600)
+    historical_intent=getattr(request,'fugle_historical_minute',False) is True
+    if historical_intent:
+        try:
+            query=parse_qsl(parsed.query,keep_blank_values=True,strict_parsing=True)
+            params=dict(query)
+            if (match[1]!='historical/candles' or match[2]!='2330' or len(query)!=4
+                or set(params)!={'from','to','timeframe','fields'}
+                or params['timeframe']!='1' or params['fields']!='open,high,low,close,volume'
+                or getattr(request,'fugle_minute_probe',False) is True):
+                raise ValueError('Unreviewed historical minute scope')
+            first,last=date.fromisoformat(params['from']),date.fromisoformat(params['to'])
+            from market.services.research_total_return import TAIPEI
+            now=datetime.now(timezone.utc)
+            if (params['from']!=first.isoformat() or params['to']!=last.isoformat()
+                or not 0<=(last-first).days<=19 or first<date(2023,5,23)
+                or last>=now.astimezone(TAIPEI).date()):
+                raise ValueError('Historical minute window outside reviewed scope')
+            grant=reviewed_minute_permission(request.get_header('X-api-key'),
+                getattr(settings,'FUGLE_HISTORICAL_MINUTE_PERMISSION_FILE',None),
+                now=now,require_retention=True,historical=True)
+        except (ValueError,TypeError,KeyError,OSError):
+            raise IntradayProviderError('BLOCKED_SOURCE_PERMISSION',3600) from None
+        return match[2],'minute',grant['reviewed_at']
     if match[1]=='intraday/candles':
         try:
             query=parse_qsl(parsed.query,keep_blank_values=True,strict_parsing=True)

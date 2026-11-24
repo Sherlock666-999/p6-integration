@@ -62,6 +62,17 @@ class FugleMinuteCandleProvider:
         if not self.api_key:raise IntradayProviderError('API_KEY_NOT_CONFIGURED',3600)
         return self._read_receipt(self.intraday_url+'2330?timeframe=1&sort=asc',probe_only=probe_only,m1_receipt=True)
 
+    def fetch_historical_receipt(self, from_date, to_date):
+        """Fixed 2330 completed historical range; separate reviewed grant."""
+        if not self.api_key:
+            raise IntradayProviderError('API_KEY_NOT_CONFIGURED',3600)
+        if (type(from_date) is not date or type(to_date) is not date
+                or not 0<=(to_date-from_date).days<=19 or from_date<date(2023,5,23)):
+            raise IntradayProviderError('INVALID_HISTORY_RANGE',0)
+        query=urlencode({'from':from_date.isoformat(),'to':to_date.isoformat(),
+            'timeframe':'1','fields':'open,high,low,close,volume'})
+        return self._read_receipt(self.historical_url+'2330?'+query,historical_minute=True)
+
     def fetch_historical(self, symbol, from_date, to_date):
         if not self.api_key:
             raise IntradayProviderError("API_KEY_NOT_CONFIGURED", 3600)
@@ -88,12 +99,13 @@ class FugleMinuteCandleProvider:
         except (UnicodeDecodeError,json.JSONDecodeError,ValueError):
             raise IntradayProviderError('UPSTREAM_FORMAT_ERROR',30) from None
 
-    def _read_receipt(self, url,*,probe_only=False,m1_receipt=False):
+    def _read_receipt(self, url,*,probe_only=False,m1_receipt=False,historical_minute=False):
         request = Request(url, headers={
             "Accept": "application/json", "X-API-KEY": self.api_key,
             "User-Agent": "StockCostCalculator/1.0",
         })
         if m1_receipt is True:request.fugle_m1_receipt=True
+        if historical_minute is True:request.fugle_historical_minute=True
         if probe_only is True:request.fugle_minute_probe=True
         try:
             with self.opener(request, timeout=self.timeout) as response:
