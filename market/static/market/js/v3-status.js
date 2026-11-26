@@ -77,6 +77,9 @@
     $("v3-intraday-dashboard").hidden = !isResearchStock();
     $("v3-intraday-chart-status").textContent = message;
     for (const h of [3, 5]) chartEmpty($("v3-intraday-chart-" + h + "d"), message);
+    $("v3-entry-dashboard").hidden = !isResearchStock();
+    $("v3-entry-chart-status").textContent = message;
+    for (const h of [3, 5]) chartEmpty($("v3-entry-chart-" + h + "d"), message);
   }
   function numericRatio(value, low = -Infinity, high = Infinity) {
     if (typeof value !== "number" && (typeof value !== "string" ||
@@ -338,10 +341,175 @@
       node.replaceChildren(block,live);
     }
   }
+  const entrySchema = "2330-entry-forward-research-v1";
+  const entrySlots = {"next_session":"隔日開盤","10:30":"10:30盤中","11:30":"11:30盤中","12:30":"12:30盤中"};
+  const entryFamilies = {daily:"純日線",minute:"純分鐘",fused:"日線＋分鐘",daily_next_open:"隔日日線"};
+  const isDigest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const entryMetric = (value, high = Infinity) => {
+    const n = numericRatio(value,0,high); return n === null ? "—" : n.toFixed(4);
+  };
+  function entryMetricsValid(m) {
+    return m && count(m.rows) && count(m.dates) && m.rows >= m.dates && m.dates > 0 &&
+      ["brier","baseline_brier","accuracy"].every(k => numericRatio(m[k],0,1) !== null) &&
+      ["logloss","baseline_logloss","rmse","baseline_rmse"].every(k => numericRatio(m[k],0) !== null);
+  }
+  function entryHistory(model) {
+    const holdout = model.holdout, matched = holdout?.matched_intraday;
+    const block = chartNode("div","v3-chart-block");
+    block.append(chartNode("h5","","歷史留置診斷｜最近登錄版本"),
+      chartNode("p","v3-chart-muted",timeText(model.trained_at)+" · "+model.version.slice(0,12)+" · 非自動選擇"));
+    const families = ["daily","minute","fused"];
+    if (!families.every(f => entryMetricsValid(matched?.[f])) ||
+        !families.every(f => matched[f].rows === matched.daily.rows && matched[f].dates === matched.daily.dates)) {
+      block.append(chartNode("p","v3-chart-empty","同樣本歷史指標缺失或無法核對。"));return block;
+    }
+    block.append(chartNode("p","v3-chart-muted", "盤中共同樣本 "+matched.daily.rows+"筆／"+matched.daily.dates+"日；Brier、LogLoss及RMSE越低越好。"));
+    for (const family of families) {
+      const m=matched[family], accuracy=numericRatio(m.accuracy,0,1);
+      const row=chartNode("div","v3-chart-model");
+      const header=chartNode("div","v3-chart-model-heading");
+      header.append(chartNode("span","",entryFamilies[family]+" · 分類準確率"),chartNode("strong","v3-chart-probability",percentText(accuracy)));
+      const track=chartNode("div","v3-chart-track");track.setAttribute("aria-hidden","true");
+      track.append(barSegment(family === "minute" ? "c0" : family === "fused" ? "c1" : "unknown",accuracy));
+      row.append(header,track,chartNode("p","v3-chart-muted",
+        "Brier "+entryMetric(m.brier,1)+"／基準 "+entryMetric(m.baseline_brier,1)+
+        " · LogLoss "+entryMetric(m.logloss)+"／"+entryMetric(m.baseline_logloss)+
+        " · RMSE "+percentText(numericRatio(m.rmse,0))));
+      block.append(row);
+    }
+    if (entryMetricsValid(holdout.next_session)) {
+      const m=holdout.next_session;
+      block.append(chartNode("p","v3-chart-muted","隔日開盤歷史樣本 "+m.rows+"筆；分類準確率 "+percentText(numericRatio(m.accuracy,0,1))+
+        " · Brier "+entryMetric(m.brier,1)+" · RMSE "+percentText(numericRatio(m.rmse,0))));
+    }
+    const price=chartNode("div","v3-chart-section");
+    price.append(chartNode("h5","","歷史選價診斷（不是已成交訂單）"));
+    const adaptive=holdout.adaptive_price_policy;
+    for (const slot of Object.keys(entrySlots)) {
+      const v2=adaptive?.[slot], p=v2 ? v2.holdout?.gated : holdout.price_policy?.[slot];
+      if (!p || !count(p.complete_signals) || !count(p.selected) || !count(p.assumed_fills) ||
+          p.assumed_fills > p.selected || p.selected > p.complete_signals || !count(p.unknown_signals)) {
+        price.append(chartNode("p","v3-chart-muted",entrySlots[slot]+"：資料不足"));continue;
+      }
+      const net=numericRatio(v2 ? p.net_per_signal : p.mean_net_per_complete_signal);
+      const gate=v2 ? (v2.validation_gate_passed === true ? "V2研究門檻通過" : "V2門檻未通過／待驗證") : "V1歷史策略";
+      price.append(chartNode("p","v3-chart-muted",entrySlots[slot]+" · "+gate+" · 選價"+p.selected+
+        "／完整"+p.complete_signals+" · 假設成交"+p.assumed_fills+" · 未知"+p.unknown_signals+
+        " · 每完整訊號淨報酬 "+percentText(net,true)));
+    }
+    block.append(price);return block;
+  }
+  function entryScoreValid(row,data,models) {
+    const signal=observationTime(row?.signal_at), created=observationTime(row?.created_at);
+    if (!row || row.schema !== entrySchema || row.scope !== "TWSE2330" || row.horizon !== data.horizon ||
+        row.research_only !== true || row.servable !== false || !models.some(m => m.version === row.version) ||
+        !isDigest(row.input_sha256) || !isDigest(row.artifact_sha256) || !Object.hasOwn(entrySlots,row.slot) ||
+        signal === null || created === null || created < signal ||
+        created-signal > (row.slot === "next_session" ? 300000 : 45000)) return false;
+    const keys=row.slot === "next_session" ? ["daily_next_open"] : ["daily","minute","fused"];
+    const scores=row.output?.immediate_entry_scores;
+    return scores && Object.keys(scores).length === keys.length && keys.every(key =>
+      scores[key]?.probability_calibrated === false && numericRatio(scores[key].raw_probability,0,1) !== null &&
+      numericRatio(scores[key].net_return_score) !== null);
+  }
+  function entryLive(row, stale) {
+    const block=chartNode("div","v3-chart-section");
+    block.append(chartNode("h5","",entrySlots[row.slot]+"｜最近保存"),
+      chartNode("p","v3-chart-muted","訊號 "+timeText(row.signal_at)+" · 保存 "+timeText(row.created_at)+" · "+row.version.slice(0,12)));
+    for (const [key,m] of Object.entries(row.output.immediate_entry_scores)) {
+      block.append(chartNode("p","v3-chart-muted",entryFamilies[key]+"：未校準機率 "+percentText(numericRatio(m.raw_probability,0,1))+
+        " · 報酬分數 "+percentText(numericRatio(m.net_return_score),true)));
+    }
+    const choice=row.output?.limit_scenario;
+    if (choice?.research_only === true && choice.servable === false && choice.broker_fills_verified === false &&
+        choice.tradability_verified === false && choice.broker_fill_probability === null) {
+      const limit=numericRatio(choice.candidate_price,0.01,1000000);
+      if (choice.status === "research_candidate" && row.context?.status === "ready" && limit !== null) {
+        block.append(chartNode("p","v3-chart-muted",(stale?"較舊":"當時")+"保存研究候選價 "+limit.toLocaleString("zh-TW")+" 元／股（非目前有效掛單）"));
+      } else if (choice.status === "wait" && choice.candidate_price === null) {
+        block.append(chartNode("p","v3-chart-muted","當時策略：觀望，未選出合格買價。"));
+      } else block.append(chartNode("p","v3-chart-muted","當時選價受阻或未能核對；不顯示價格。"));
+    } else block.append(chartNode("p","v3-chart-muted","選價證據不足；不顯示價格。"));
+    const result=row.outcome?.result;
+    const valid=result?.research_only === true && result.servable === false && result.broker_fills_verified === false &&
+      result.tradability_verified === false;
+    if (valid && result.status === "observed_price_only_proxy") {
+      const realized=numericRatio(result.immediate?.net_proxy_return);
+      const status=result.limit_scenario?.status;
+      const descriptions={wait:"觀望",assumed_not_filled:"未穿價",assumed_fill:"假設穿價成交",unknown:"未知"};
+      block.append(chartNode("p","v3-chart-muted", "成熟價格代理報酬 "+percentText(realized,true)+
+        " · 限價結果 "+(Object.hasOwn(descriptions,status)?descriptions[status]:"未知")+
+        (status==="assumed_fill"?" · 限價代理報酬 "+percentText(numericRatio(result.limit_scenario.net_per_signal),true):"")));
+    } else block.append(chartNode("p","v3-chart-muted",valid && result.status === "blocked_data" ? "結算證據不足" :
+      valid && result.status === "excluded_holder_action" ? "持有期間公司行動，依價格代理目標排除" : "尚未成熟或未結算"));
+    return block;
+  }
+  function renderEntryCharts(items,stale) {
+    $("v3-entry-dashboard").hidden = !isResearchStock();
+    $("v3-entry-chart-status").textContent=stale ?
+      "沿用較舊紀錄，非新預測或有效掛單。" : "已登錄歷史績效與實際保存的事前研究紀錄；不在查詢時訓練。";
+    for (const data of items) {
+      const node=$("v3-entry-chart-"+data.horizon+"d"),entry=data.entry_research;
+      if (!entry || entry.status === "unavailable" || entry.schema !== entrySchema || entry.scope !== "TWSE2330" ||
+          entry.horizon !== data.horizon || entry.research_only !== true || entry.servable !== false ||
+          entry.probability_calibrated !== false || entry.broker_fills_verified !== false ||
+          !Array.isArray(entry.models) || entry.models.length>200 || !Array.isArray(entry.scores) || entry.scores.length>100) {
+        chartEmpty(node,"整合模型資料尚未取得或無法驗證。");continue;
+      }
+      const models=entry.models.filter(m=>isDigest(m?.version)&&observationTime(m.trained_at)!==null);
+      if (models.length!==entry.models.length || new Set(models.map(m=>m.version)).size!==models.length) {
+        chartEmpty(node,"整合版本資料無法核對。");continue;
+      }
+      if (!models.length) {chartEmpty(node,"尚無已登錄整合模型。");continue;}
+      const latest=[...models].sort((a,b)=>observationTime(b.trained_at)-observationTime(a.trained_at))[0];
+      const history=entryHistory(latest);
+      node.replaceChildren(history);
+      const live=chartNode("div","v3-chart-block");
+      live.append(chartNode("h5","","事前研究紀錄（不等於目前推薦）"));
+      const scores=entry.scores.filter(row=>entryScoreValid(row,data,models));
+      if (scores.length!==entry.scores.length ||
+          new Set(scores.map(row=>row.slot+":"+row.signal_at+":"+row.version)).size!==scores.length) {
+        live.append(chartNode("p","v3-chart-empty","事前紀錄格式或身分無法核對，暫不顯示預測分數。"));
+      } else if (!scores.length) {
+        live.append(chartNode("p","v3-chart-empty","尚未保存任何真實整合模型事前分數；歷史績效不代表目前機率。"));
+      } else {
+        live.append(chartNode("p","v3-chart-muted","近期保存 "+scores.length+"筆（展示上限100筆）；各時點最近保存版本可能不同。"));
+        for (const slot of Object.keys(entrySlots)) {
+          const latestScore=scores.filter(row=>row.slot===slot).sort((a,b)=>observationTime(b.created_at)-observationTime(a.created_at))[0];
+          if (latestScore) live.append(entryLive(latestScore,stale));
+        }
+      }
+      if (entry.settlement_status==="unavailable") live.append(chartNode("p","v3-chart-empty","結算資料暫時無法驗證。"));
+      else if (Array.isArray(entry.forward_comparison) && entry.forward_comparison.length<=800 &&
+          entry.automatic_selection===false) {
+        const rows=entry.forward_comparison.filter(row=>row?.horizon===data.horizon && row.version===latest.version &&
+          Object.hasOwn(entrySlots,row.slot) && row.research_only===true && row.servable===false &&
+          row.automatic_selection===false && row.broker_fills_verified===false && count(row.observed_dates) && count(row.signals) &&
+          row.observed_dates<=row.signals);
+        if(rows.length) {
+          const perf=chartNode("div","v3-chart-section");
+          perf.append(chartNode("h5","","最近登錄版本的前瞻比較（不自動換版）"));
+          for(const row of rows) {
+            perf.append(chartNode("p","v3-chart-muted",entrySlots[row.slot]+"：成熟 "+row.observed_dates+"日／保存 "+row.signals+"筆"+
+              (row.comparison_ready===true?" · 描述性比較":" · 樣本不足")));
+            for (const key of Object.keys(entryFamilies)) {
+              const m=row.matched_families?.[key];
+              if (m && row.observed_dates>0 && m.rows===row.observed_dates) perf.append(chartNode("p","v3-chart-muted",
+                entryFamilies[key]+" · Brier "+entryMetric(m.brier,1)+" · RMSE "+percentText(numericRatio(m.rmse,0))));
+            }
+          }
+          live.append(perf);
+        }
+      }
+      node.append(live);
+    }
+  }
   function renderObservationCharts(items, stale) {
     if (!isResearchStock()) { resetCharts(""); return; }
     $("v3-observation-dashboard").hidden = false;
     renderMinuteCharts(items, stale);
+    renderEntryCharts(items, stale);
     $("v3-chart-status").textContent = stale
       ? "沿用較舊研究紀錄；更新未驗證，圖表不是新預測。"
       : "已讀取保存紀錄；自動更新沿用現有狀態查詢，不額外請求行情。";
