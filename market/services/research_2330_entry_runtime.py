@@ -9,6 +9,7 @@ from decimal import Decimal
 import json,math,sqlite3
 
 from market.services import research_2330_entry_policy as policy
+from market.services import research_2330_adaptive_price as adaptive
 from market.services.research_2330_entry_training import (
     MODEL_ID,KIND,REGISTRY,CALENDAR,ACTIONS,private_path,daily_rows,daily_vector,
 )
@@ -55,7 +56,25 @@ def model_runs(root,as_of):
             policy.predict(model,dict.fromkeys(policy.FAMILY[key],0))
         policy.predict(a['next_session_model'],dict.fromkeys(policy.FAMILY['daily'],0))
         if set(a['policies'])!=set(policy.SLOTS):raise ValueError('Entry policy slots mismatch')
+        if 'price_policy_v2' in a:
+            challenger=a['price_policy_v2'];manifest=run['manifest']
+            if (challenger['schema']!=adaptive.SCHEMA or manifest['adaptive_policy_schema']!=adaptive.SCHEMA
+                or challenger['parent_version']!=manifest['parent_version']
+                or set(challenger['slots'])!=set(policy.SLOTS)):
+                raise ValueError('Adaptive price model manifest mismatch')
+            check_sha(challenger['parent_version']);check_sha(manifest['parent_artifact_sha256'])
+            for slot,item in challenger['slots'].items():
+                adaptive.choose(item,dict.fromkeys(adaptive.names(slot),0.),slot,Decimal(1000))
         models[(run['horizon'],run['version'])]=run
+    for (h,v),run in models.items():
+        if 'price_policy_v2' not in run['report']:continue
+        m=run['manifest'];parent=models.get((h,m['parent_version']))
+        if (parent is None or 'price_policy_v2' in parent['report']
+            or parent['artifact_sha256']!=m['parent_artifact_sha256']
+            or datetime.fromisoformat(parent['created_at'])>datetime.fromisoformat(run['created_at'])
+            or any(run['report'][key]!=parent['report'][key] for key in
+                   ('next_session_model','intraday_models','policies'))):
+            raise ValueError('Adaptive price parent is missing or immediate-entry models changed')
     return models
 
 
@@ -151,7 +170,10 @@ def score(run,payload,slot,context):
     else:
         scores={k:policy.predict(v,features) for k,v in a['intraday_models'].items()}
     if context['status']=='ready':
-        price=policy.choose_price(a['policies'][slot],features,slot,Decimal(payload['reference_price']))
+        if 'price_policy_v2' in a:
+            price=adaptive.choose(a['price_policy_v2']['slots'][slot],features,slot,Decimal(payload['reference_price']))
+        else:
+            price=policy.choose_price(a['policies'][slot],features,slot,Decimal(payload['reference_price']))
     else:
         price=dict(status='blocked_context',candidate_price=None,discount_bps=None,
                    broker_fill_probability=None,broker_fills_verified=False,tradability_verified=False,
