@@ -166,3 +166,29 @@ def test_exact_event_lookup_rejects_unbounded_or_duplicate_keys(workspace):
     for keys in ([],['2330:'+DAY.isoformat()]*2,[str(i) for i in range(22)]):
         with pytest.raises(ValueError):
             feeds.observations_for_events(source_key=recovery.FEED_KEY,event_keys=keys,prediction_at=NOW)
+
+
+def test_approved_daily_job_runs_offline_recovery_even_if_fetch_failed(workspace,monkeypatch):
+    root,prices,feeds=workspace
+    from market.management.commands import run_public_daily_data as command
+    from unittest.mock import Mock
+    acquire=Mock(return_value=dict(status='failed',requests=1))
+    monkeypatch.setattr(command,'run_public_daily_data',acquire)
+    recover=recovery.run
+    monkeypatch.setattr(command.warmup,'run',lambda root,**kwargs:recover(root,**kwargs,clock=lambda:NOW))
+    output=StringIO()
+    options=dict(official_archive=root/recovery.FEED,company_archive=root/recovery.COMPANY,
+                 price_archive=root/recovery.PRICE,source_key=recovery.FEED_KEY,
+                 recover_2330_warmup=True,source_authorized=True,execute=True,stdout=output)
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True):
+        with pytest.raises(CommandError,match='Official source failed'):
+            call_command('run_public_daily_data',**options)
+    report=json.loads(output.getvalue())
+    assert report['status']=='failed' and report['requests']==1
+    assert report['warmup_recovery']['status']=='partial_recovery'
+    assert report['warmup_recovery']['inserted']==1 and report['warmup_recovery']['requests']==0
+    acquire.assert_called_once()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True):
+        with pytest.raises(CommandError):
+            call_command('run_public_daily_data',**dict(options,source_key='tpex_daily_quotes'))
+    acquire.assert_called_once()

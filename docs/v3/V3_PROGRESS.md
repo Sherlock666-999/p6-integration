@@ -1058,3 +1058,8 @@ M1兩期限合格0、plan未凍結、來源權限未解除；長期v3特徵／�
 
 本輪真實HTTP200一次，TWSE2330一分K266根，01:59:57台北取得11/23盤後資料。共用minute scope成功、45/min原帳本seed不變；不記成daily。供應商原始留存條件尚未核實，所以只做已授權one-shot記憶體驗證、沒有留body／新來源研究列。真實PIT／成熟標籤／訓練樣本／fit／新模型皆0，不宣稱M1_MODEL_READY。新Guard預設拒絕，quote與日K、C0/C1、前端、MySQL唯讀與Windows定義保留。
 雙Python各82針對性；完整1265／1265 passed、各53 skipped、10 warnings，Django check皆0 issues；原失敗日誌保留，無新增skip。詳見V3_M1_MINUTE_SOURCE_IMPLEMENTATION_ACCEPTANCE_20261124.md及evidence/m1-minute-source-unblock-20261124.json。原Goal IN_PROGRESS，剩留存證據、真實前瞻暖機／PIT、成熟label與凍結plan。
+
+
+## 2026-11-26｜2330日線缺日恢復（候選PR，IN_PROGRESS）
+
+本機使用者回報11/25休眠錯過20:00、11/26缺11/25日K，兩日自然預測0；最新真實11/23四C0/C1；3日結算缺交易限制／股務，5日尚待成熟。485→484完整分鐘日差異為2025/05/08缺09:00及09:01。PR#17已合併，雙Python各1264 passed/103 skipped，JS通過（run 45812176500），V2真實訓練待本機。新PR固定最近21完成交易日、保留舊官方feed與原MI_INDEX收據離線恢復、實際可用時間、既有TWSE日線任務接線及精確缺日明細；無額外HTTP、正式MySQL或fit。詳見 V3_2330_DAILY_WARMUP_RECOVERY.md。新PR測試尚待CI，真實收據與Windows自然作業尚待驗證；不能將11/25或26錯過的訊號補寫為事前預測，前端不部署。整體Goal仍IN_PROGRESS。

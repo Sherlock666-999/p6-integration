@@ -18,3 +18,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.readonly_acceptance_settings"
 & $python manage.py recover_2330_daily_warmup --root .\work --execute
 ```
 如回報 official_source_receipt_missing，使用已確認真實來源的MI_INDEX收據所在目錄（不要捏造路徑），加上 `--raw-root <實際原始收據目錄>` 先預檢再execute。status recovered/already_complete僅表示最新21日暖機，不是已產生當天預測；歷史視窗錯過仍保留missed。原20:00推論時間未更改。尚待CI及Windows真實驗收。
+
+
+## 既有排程接線
+既有 `ops/v3-research.ps1` 只在已審閱TWSE官方日線任務、三個archive均為work標準路徑時加上 `--recover-2330-warmup`。使用同一個工作排程器任務、同一個最新feed請求與原冷卻，既有Windows任務定義不須重註冊。離線恢復即使當次HTTP失敗或not_due也可獨立執行；保留原HTTP狀態及退出碼，另回報warmup_recovery。無原始收據仍不能自動補造，外部日期指定資料取得需要另行按原授權流程確認。日線推論對2330新增missing_price_dates，原事前時鐘、blocked與missed保留。

@@ -152,7 +152,12 @@ def run_daily_prediction(prices, calendars, companies, features, registry, gover
                 if supplement:options['supplemental_source']=supplement
                 payload = build_shadow_input(prices, calendars, **options)
                 result.update(status=payload['status'], missing=payload['missing_reasons'])
-                if payload['status'] != 'ready': continue
+                if payload['status'] != 'ready':
+                    if exchange=='TWSE' and company['symbol']=='2330' and source==official_source:
+                        dates=payload.get('provenance',{}).get('missing_price_dates')
+                        if dates is not None:
+                            result['missing_price_dates']=list(dates)
+                    continue
                 report['ready'] += 1
                 if not execute: continue
                 if clock() > deadline:
