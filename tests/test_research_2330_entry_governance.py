@@ -10,7 +10,7 @@ from market.services import research_2330_entry_governance as governance
 from market.services import research_2330_entry_policy as policy
 from market.services import research_2330_entry_runtime as runtime
 from market.services.research_price_store import _utc
-from tests.test_research_2330_entry_settlement import workspace,NOW,DAY,VERSIONS
+from test_research_2330_entry_settlement import workspace,NOW,DAY,VERSIONS
 
 
 def cohort():
@@ -88,7 +88,7 @@ def test_append_only_endpoint_withdrawal_and_idempotency(tmp_path):
         latest=governance._latest(con,3,'a'*64,'10:30',later)
         original=governance._latest(con,3,'a'*64,'10:30',NOW)
         assert latest['previous_digest']==original['record_sha256']
-        assert latest['transitions']==dict(probability='withdraw_research_preference',return='retain_research_preference')
+        assert latest['transitions']=={'probability':'withdraw_research_preference','return':'retain_research_preference'}
         assert original['review']['probability_preference']=='minute'
         assert con.execute('SELECT COUNT(*) FROM entry_review').fetchone()[0]==2
     with pytest.raises(ValueError):
