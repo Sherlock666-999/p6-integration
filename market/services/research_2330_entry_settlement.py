@@ -249,6 +249,8 @@ def _validate_result(result,score):
     if (result['status'] not in STATES or result['research_only'] is not True
         or any(result[k] is not False for k in ('servable','broker_fills_verified','tradability_verified'))):
         raise ValueError('Invalid entry outcome state')
+    if result['exit_date']!=score['context'].get('exit_date'):
+        raise ValueError('Outcome changed the original holding target')
     immediate=result['immediate'];limit=result['limit_scenario']
     if limit['status'] not in PRICE_STATES:raise ValueError('Invalid limit scenario state')
     if result['status']!='observed_price_only_proxy':
@@ -257,9 +259,17 @@ def _validate_result(result,score):
         if sha(result['evidence'])!=result['evidence_sha256'] or result['evidence']['score_input_sha256']!=score['input_sha256']:
             raise ValueError('Entry outcome source binding mismatch')
         net=Decimal(immediate['net_proxy_return'])
+        entry=datetime.fromisoformat(immediate['entry_at']);exit=datetime.fromisoformat(immediate['exit_at'])
+        day=date.fromisoformat(score['context']['entry_date'])
+        start,end=_entry_window(score,day)
+        entry_end=start+timedelta(minutes=1 if score['slot']=='next_session' else 2)
         if (not net.is_finite() or immediate['label_win']!=int(net>0)
-            or not datetime.fromisoformat(score['created_at'])<datetime.fromisoformat(immediate['entry_at'])<datetime.fromisoformat(immediate['exit_at'])):
+            or not datetime.fromisoformat(score['created_at'])<entry<exit
+            or not start<=entry<entry_end or entry.astimezone(TAIPEI).date()!=day
+            or exit.astimezone(TAIPEI).date().isoformat()!=result['exit_date']
+            or exit.astimezone(TAIPEI).time()!=time(13,30)):
             raise ValueError('Immediate outcome inconsistent')
+        for key in ('entry_price','exit_price'):policy.legal_limit(Decimal(immediate[key]),0)
     if limit['status']=='unknown':
         if limit['net_per_signal'] is not None or limit['assumed_fill'] is not None:
             raise ValueError('Unknown is not an unfilled order')
@@ -268,6 +278,16 @@ def _validate_result(result,score):
         if not net.is_finite() or limit['assumed_fill'] is not (limit['status']=='assumed_fill'):
             raise ValueError('Invalid limit result')
         if limit['status']!='assumed_fill' and net!=0:raise ValueError('Nontrade has nonzero return')
+        choice=score['output']['limit_scenario']
+        if (limit['status']=='wait' and choice['status']!='wait'
+            or limit['status']!='wait' and (choice['status']!='research_candidate'
+                or Decimal(limit['limit_price'])!=Decimal(choice['candidate_price']))):
+            raise ValueError('Outcome does not match the frozen price decision')
+        if limit['status']=='assumed_fill':
+            penetration=datetime.fromisoformat(limit['penetration_at'])
+            start,end=_entry_window(score,date.fromisoformat(score['context']['entry_date']))
+            if not start<=penetration<end or penetration<=datetime.fromisoformat(score['created_at']):
+                raise ValueError('Invalid assumed fill timing')
     return result
 
 
@@ -284,7 +304,9 @@ def latest_outcome(con,score,digest,as_of):
     if (sha(item)!=checksum or item['schema']!=SCHEMA or item['score_digest']!=digest
         or item['created_at']!=created or not datetime.fromisoformat(score['created_at'])<=datetime.fromisoformat(item['as_of'])<=datetime.fromisoformat(created)<=as_of):
         raise ValueError('Entry outcome identity mismatch')
-    _validate_result(item['result'],score)
+    result=_validate_result(item['result'],score)
+    if result['immediate'] is not None and datetime.fromisoformat(result['immediate']['exit_at'])+timedelta(minutes=1)>datetime.fromisoformat(item['as_of']):
+        raise ValueError('Outcome cannot precede closing auction completion')
     return dict(item,record_sha256=checksum)
 
 

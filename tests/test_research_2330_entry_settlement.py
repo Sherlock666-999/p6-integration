@@ -155,3 +155,50 @@ def test_absent_score_archive_and_execute_guard(tmp_path):
         with pytest.raises(CommandError):
             call_command('settle_2330_entry_research',root=tmp_path,execute=True,stdout=StringIO())
     assert not list(tmp_path.iterdir())
+
+
+def test_next_session_uses_next_open_and_third_holding_day(workspace,monkeypatch):
+    root,_,_=workspace
+    signal=datetime.combine(DAY,time(20),TAIPEI)
+    # The synthetic prior forecast features are enough to exercise the
+    # actual-clock save; the outcome itself uses real synthetic receipts.
+    features=dict.fromkeys(policy.FAMILY['daily'],0.)
+    evidence=dict(signal_at=_utc(signal),source_cutoff=_utc(signal-timedelta(hours=1)),
+        features_sha256=sha(features),reference_price='1000')
+    payload=dict(status='ready',features=features,reference_price='1000',evidence=evidence,input_sha256=sha(evidence))
+    monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
+    saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
+    assert saved['inserted']==2
+    score=saved['records'][0]
+    assert score['context']['entry_date']=='2026-11-24' and score['context']['exit_date']=='2026-11-26'
+    assert settlement.evaluate(root,score,datetime(2026,11,26,13,30,tzinfo=TAIPEI))['status']=='pending_maturity'
+    add_minutes(root,DAY+timedelta(days=1),1010)
+    add_minutes(root,DAY+timedelta(days=3),1030)
+    result=settlement.evaluate(root,score,NOW)
+    assert result['status']=='observed_price_only_proxy',result
+    assert result['immediate']['entry_at']==_utc(datetime(2026,11,24,9,tzinfo=TAIPEI))
+    assert result['immediate']['exit_at']==_utc(datetime(2026,11,26,13,30,tzinfo=TAIPEI))
+    assert result['limit_scenario']['status']=='wait'
+
+
+def test_corrupt_outcome_does_not_hide_valid_score(workspace):
+    import sqlite3
+    root,_,_=workspace
+    settlement.run_settlement(root,execute=True,clock=lambda:NOW)
+    with sqlite3.connect(root/runtime.ARCHIVE) as con:
+        con.execute("UPDATE entry_outcome SET digest='bad'||id")
+    view=runtime.status(root,horizon=3,as_of=NOW)
+    assert len(view['scores'])==1
+    assert view['scores'][0]['outcome'] is None
+    assert view['settlement_status']=='unavailable' and view['forward_comparison']==[]
+
+
+def test_maintenance_scope_requires_explicit_twse_2330(tmp_path):
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True):
+        with pytest.raises(CommandError):
+            call_command('run_research_maintenance',root=tmp_path,job_kind='retrain',
+                exchange='TWSE',symbols=['2330'],settle_entry_research=True,stdout=StringIO())
+        with pytest.raises(CommandError):
+            call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',
+                exchange='TWSE',symbols=['2317'],settle_entry_research=True,stdout=StringIO())
+    assert not list(tmp_path.iterdir())
