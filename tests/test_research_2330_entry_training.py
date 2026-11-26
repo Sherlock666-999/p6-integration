@@ -58,7 +58,7 @@ def test_offline_sqlite_fit_and_immutable_registry(tmp_path,monkeypatch):
     # separate artifact, and preserve all original forecast coefficients.
     from market.services import research_2330_adaptive_training as challenger
     from market.services import research_2330_adaptive_price as adaptive
-    from market.services.research_2330_entry_runtime import model_runs
+    from market.services.research_2330_entry_runtime import model_runs,score
     monkeypatch.setattr(adaptive,'DRAWS',20)
     parent_version=result['version']
     registry=ResearchRegistry(tmp_path/training.REGISTRY)
@@ -76,6 +76,26 @@ def test_offline_sqlite_fit_and_immutable_registry(tmp_path,monkeypatch):
     assert artifact['next_session_model']==parent['report']['next_session_model']
     assert artifact['intraday_models']==parent['report']['intraday_models']
     assert artifact['price_policy_v2']['parent_version']==parent_version
+
+    # Exercise the actual scoring path with both registered immutable versions.
+    # A price-only challenger must not silently replace any forecast family.
+    features=dict.fromkeys(policy.FAMILY['fused'],0.)
+    features['daily_volatility_20d']=.02
+    context={'status':'ready'}
+    payload=dict(features=features,reference_price='1000')
+    for slot in policy.SLOTS:
+        original=score(runs[(3,parent_version)],payload,slot,context)
+        improved=score(runs[(3,new['version'])],payload,slot,context)
+        assert original['immediate_entry_scores']==improved['immediate_entry_scores']
+        assert original['immediate_entry_target']==improved['immediate_entry_target']
+        assert original['limit_target']==improved['limit_target']
+        assert improved['limit_scenario']['strategy']==adaptive.SCHEMA
+        assert improved['limit_scenario']['broker_fill_probability'] is None
+        assert improved['limit_scenario']['servable'] is False
+        if not artifact['price_policy_v2']['slots'][slot]['enabled']:
+            assert improved['limit_scenario']['status']=='wait'
+            assert improved['limit_scenario']['candidate_price'] is None
+    assert registry.status()==list(ResearchRegistry(tmp_path/training.REGISTRY).status())
     repeat=challenger.run(tmp_path,parent_version=parent_version,horizon=3,
                           execute=True,confirmed=True)
     assert repeat['status']=='existing_adaptive_model' and repeat['fit_calls']==0
