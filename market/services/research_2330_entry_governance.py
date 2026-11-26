@@ -180,13 +180,19 @@ def _first(con,runs,horizon,version,slot,as_of):
     return datetime.fromisoformat(runtime.read_record(row,runs)['signal_at']).astimezone(TAIPEI).date()
 
 
-def audit_slot(root,con,runs,horizon,version,slot,as_of,cache):
-    first=_first(con,runs,horizon,version,slot,as_of)
-    report=dict(horizon=horizon,version=version,slot=slot,recipe=recipe(),status='awaiting_observations',
+def stub(horizon,version,slot,first=None):
+    return dict(horizon=horizon,version=version,slot=slot,recipe=recipe(),status='awaiting_observations',
         cohort_start=first.isoformat() if first else None,cohort_dates=[],mature_scheduled_dates=0,
         observed_dates=0,probability_preference=None,return_preference=None,metrics={},paired={},reasons=[],
         source_evidence_sha256=None,research_only=True,servable=False,automatic_selection=False,
         predictive_edge_verified=False,broker_fills_verified=False)
+
+
+def audit_slot(root,con,runs,horizon,version,slot,as_of,cache,anchor=None):
+    first=_first(con,runs,horizon,version,slot,as_of)
+    report=stub(horizon,version,slot,first)
+    if anchor and report['cohort_start']!=anchor:
+        return dict(report,cohort_start=anchor,status='blocked_evidence',reasons=['fixed_cohort_anchor_changed'])
     if first is None:return report
     path=_path(root,CALENDAR)
     if not path.is_file():return dict(report,status='blocked_evidence',reasons=['official_calendar_missing'])
@@ -204,12 +210,20 @@ def audit_slot(root,con,runs,horizon,version,slot,as_of,cache):
     mature=[d for i,d in enumerate(dates) if i+offset<len(days)
         and as_of>=datetime.combine(days[i+offset],time(13,31),TAIPEI)]
     report.update(cohort_dates=[d.isoformat() for d in dates],mature_scheduled_dates=len(mature))
+    if first<=COST_END:
+        available=ResearchCalendarStore(path).sessions_as_of(exchange='TWSE',since=first,until=COST_END,prediction_at=as_of)
+        if available['status']=='available':
+            for source in available['sources']:validate_calendar_supplements(source,as_of=as_of)
+            report['maximum_mature_dates_in_current_cost_window']=max(0,len(available['sessions'])-offset)
     # The original forward cost review is fixed. Do not extrapolate it or
     # pretend its validity can support a new cohort after the reviewed window.
     if local.date()>COST_END:
         return dict(report,status='review_window_expired',reasons=['new_forward_cost_review_and_contract_required'])
     if len(mature)<N:
-        return dict(report,status='awaiting_maturity',reasons=['fixed_60_date_cohort_not_mature'])
+        reasons=['fixed_60_date_cohort_not_mature']
+        if report.get('maximum_mature_dates_in_current_cost_window',N)<N:
+            reasons.append('current_cost_review_cannot_cover_fixed_cohort')
+        return dict(report,status='awaiting_maturity',reasons=reasons)
     rows=_rows(con,runs,horizon=horizon,version=version,slot=slot,as_of=as_of,
         first=datetime.combine(dates[0],time.min,TAIPEI),
         last=datetime.combine(dates[-1],time.max,TAIPEI))
@@ -283,13 +297,18 @@ def persist(root,reviews,*,as_of,clock):
             previous=_latest(con,review['horizon'],review['version'],review['slot'],created)
             if previous and (datetime.fromisoformat(previous['as_of'])>as_of or previous['review']==review):continue
             old=previous['review'] if previous else {}
-            old_preference=bool(old.get('probability_preference') or old.get('return_preference'))
-            new_preference=bool(review['probability_preference'] or review['return_preference'])
-            transition=('withdraw_research_preference' if old_preference and not new_preference
-                else 'propose_research_preference' if new_preference else 'retain_no_preference')
+            if old.get('cohort_start') and review['cohort_start']!=old['cohort_start']:
+                raise ValueError('Fixed review anchor changed during commit')
+            transitions={}
+            for endpoint in ('probability','return'):
+                prior=old.get(endpoint+'_preference');new=review[endpoint+'_preference']
+                transitions[endpoint]=('retain_research_preference' if new and prior==new
+                    else 'replace_research_preference' if prior and new
+                    else 'propose_research_preference' if new
+                    else 'withdraw_research_preference' if prior else 'retain_no_preference')
             item=dict(schema=SCHEMA,as_of=_utc(as_of),created_at=_utc(created),
                 previous_digest=previous['record_sha256'] if previous else ZERO,
-                transition=transition,review=review)
+                transitions=transitions,review=review)
             raw=json.dumps(item,sort_keys=True,separators=(',',':'),allow_nan=False)
             if len(raw)>100000:raise ValueError('Review exceeds record budget')
             con.execute('INSERT INTO entry_review(horizon,version,slot,created_at,payload,digest) VALUES (?,?,?,?,?,?)',
@@ -308,16 +327,41 @@ def run(root,*,versions=None,execute=False,clock=lambda:datetime.now(timezone.ut
     if versions is None:return result
     if set(versions)!={3,5}:raise ValueError('Two explicit pinned versions required')
     for version in versions.values():check_sha(version)
-    runs=runtime.model_runs(root,now)
-    if any((h,versions[h]) not in runs for h in (3,5)):
-        return dict(result,status='blocked_models')
+    anchors={}
+    ledger=_path(root,LEDGER)
+    if ledger.is_file():
+        with closing(sqlite3.connect(ledger.as_uri()+'?mode=ro',uri=True)) as con:
+            for h in (3,5):
+                for slot in policy.SLOTS:
+                    old=_latest(con,h,versions[h],slot,now)
+                    if old:anchors[(h,slot)]=old['review']['cohort_start']
     path=_path(root,runtime.ARCHIVE)
-    if not path.is_file():return dict(result,status='no_forward_scores')
+    try:runs=runtime.model_runs(root,now)
+    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,ArithmeticError):runs={}
+    reason=None
+    if any((h,versions[h]) not in runs for h in (3,5)):reason='blocked_models'
+    elif not path.is_file():reason='no_forward_scores'
     reviews=[];cache={}
-    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as con:
+    if reason:
+        # Never interpret a missing archive as approval or retain a stale
+        # research preference. No empty ledger on a first-run preflight.
+        if not anchors:return dict(result,status=reason)
         for h in (3,5):
             for slot in policy.SLOTS:
-                reviews.append(audit_slot(root,con,runs,h,versions[h],slot,now,cache))
-    result.update(status='reviewed_research_only',reviews=reviews)
+                if (h,slot) not in anchors:continue
+                old=anchors[(h,slot)]
+                row=stub(h,versions[h],slot,date.fromisoformat(old) if old else None)
+                reviews.append(dict(row,status='blocked_evidence',reasons=[reason]))
+    else:
+        with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as con:
+            for h in (3,5):
+                for slot in policy.SLOTS:
+                    anchor=anchors.get((h,slot))
+                    try:row=audit_slot(root,con,runs,h,versions[h],slot,now,cache,anchor=anchor)
+                    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,ArithmeticError):
+                        row=dict(stub(h,versions[h],slot,date.fromisoformat(anchor) if anchor else None),
+                            status='blocked_evidence',reasons=['invalid_or_unavailable_fixed_cohort_evidence'])
+                    reviews.append(row)
+    result.update(status=reason or 'reviewed_research_only',reviews=reviews)
     if execute:result['inserted']=persist(root,reviews,as_of=now,clock=clock)
     return result
