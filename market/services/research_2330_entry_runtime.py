@@ -267,15 +267,26 @@ def status(root,*,horizon,as_of):
     root=root_path(root);runs=model_runs(root,as_of)
     models=[dict(version=v,trained_at=r['report']['trained_at'],holdout=r['report']['holdout'],
                  roles=r['manifest']['roles']) for (h,v),r in runs.items() if h==horizon]
-    records=[]
+    records=[];comparisons=[];settlement_status='no_forward_scores';omitted=0
     path=private_path(root,ARCHIVE)
     if path.is_file():
+        from market.services.research_2330_entry_settlement import bounded_scores,latest_outcome,comparison
         with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as con:
-            rows=con.execute(SELECT+' WHERE horizon=? AND created_at<=? ORDER BY signal_at DESC LIMIT 100',
-                             (horizon,_utc(as_of))).fetchall()
-        for row in rows:
-            record=read_record(row,runs)
-            records.append({k:v for k,v in record.items() if k not in ('features','evidence')})
+            items,omitted=bounded_scores(con,runs,horizon=horizon,as_of=as_of)
+            outcomes=[]
+            try:
+                for record,digest in items:
+                    outcomes.append((record,latest_outcome(con,record,digest,as_of)))
+                comparisons=comparison(outcomes,runs)
+                if items:settlement_status='evaluated_research_only' if any(o for _,o in outcomes) else 'awaiting_evaluation'
+            except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                # Do not hide intact prospective scores because a result is corrupt.
+                settlement_status='unavailable';outcomes=[(r,None) for r,_ in items];comparisons=[]
+            for record,outcome in outcomes[:100]:
+                item={k:v for k,v in record.items() if k not in ('features','evidence')}
+                item['outcome']=outcome;records.append(item)
     return dict(schema=SCHEMA,scope='TWSE2330',horizon=horizon,models=models,scores=records,
+        settlement_status=settlement_status,forward_comparison=comparisons,omitted_older_scores=omitted,
+        automatic_selection=False,
         status='research_only' if models else 'no_entry_models',research_only=True,servable=False,
         probability_calibrated=False,broker_fills_verified=False)
