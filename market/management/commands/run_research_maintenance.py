@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from django.conf import settings
 from django.core.management.base import BaseCommand,CommandError
 from market.services.research_maintenance import run_maintenance
 from market.services.research_price_store import ResearchPriceStore
@@ -30,11 +31,17 @@ class Command(BaseCommand):
             parser.add_argument('--'+name,default='not_configured')
         parser.add_argument('--benchmark-exchange',choices=['TWSE','TPEX'])
         parser.add_argument('--price-source')
+        parser.add_argument('--settle-entry-research',action='store_true',help='Also evaluate saved 2330 entry scores; no new source request.')
         mode=parser.add_mutually_exclusive_group()
         mode.add_argument('--dry-run',action='store_true');mode.add_argument('--execute',action='store_true')
 
     def handle(self,*args,**options):
         try:
+            if options['settle_entry_research'] and (
+                options['job_kind']!='evaluate' or options['exchange']!='TWSE'
+                or options['symbols']!=['2330'] or
+                options['execute'] and not getattr(settings,'INTRADAY_READ_ONLY_CACHE',False)):
+                raise ValueError('Entry settlement limited to the approved read-only 2330 evaluation job')
             root=options['root'].resolve()
             from market.services.research_return_adapters import action_store_type,evidence_store_type
             if not root.is_dir():raise ValueError('Existing isolated research root required')
@@ -53,6 +60,13 @@ class Command(BaseCommand):
             evaluation.update(benchmark_exchange=options['benchmark_exchange'] or options['exchange'],profile=profile)
             result=run_maintenance(*(kind(root/name) for name,kind in pairs),job_kind=options['job_kind'],
                 exchange=options['exchange'],symbols=options['symbols'],evaluation_options=evaluation,execute=options['execute'])
+            if options['settle_entry_research']:
+                from market.services.research_2330_entry_settlement import run_settlement
+                try:
+                    result['entry_research_settlement']=run_settlement(root,execute=options['execute'])
+                except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                    result['entry_research_settlement']=dict(status='blocked_data',
+                        missing=['entry_outcome_evidence_invalid'],requests=0,mysql_writes=0,fit_calls=0)
             self.stdout.write(json.dumps(result,ensure_ascii=False))
             if result['status']=='failed':raise CommandError('Maintenance job failed; inspect generic local job status')
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):

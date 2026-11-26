@@ -35,7 +35,8 @@ from market.services.trading_costs import (
 SCHEMA='2330-entry-forward-outcome-v1'
 MINUTE_ARCHIVE='v3-cached-minute-observations.sqlite3'
 COST_REVIEW='v3-forward-cost-review-20261123.json'
-LIMIT=100
+LIMIT_PER_SLOT=60
+UTC_CLOCKS={'next_session':'12:00','10:30':'02:30','11:30':'03:30','12:30':'04:30'}
 STATES={'pending_maturity','blocked_data','excluded_holder_action','observed_price_only_proxy'}
 PRICE_STATES={'unknown','wait','assumed_not_filled','assumed_fill'}
 SQL="""CREATE TABLE IF NOT EXISTS entry_outcome (
@@ -169,7 +170,7 @@ def evaluate(root,record,as_of,cache=None):
     actual=datetime.fromisoformat(record['created_at'])
     if not signal<=actual<=as_of:raise ValueError('Outcome cutoff precedes score')
     planned_exit=record['context'].get('exit_date')
-    if record['context']['status']!='ready':
+    if record['context']['status']!='ready' or not planned_exit:
         return empty('blocked_data','score_time_context_not_ready',planned_exit)
     if as_of<datetime.combine(date.fromisoformat(planned_exit),time(13,31),TAIPEI):
         return empty('pending_maturity','holding_period_not_mature',planned_exit)
@@ -202,7 +203,9 @@ def evaluate(root,record,as_of,cache=None):
     payload=cache[key]
     if payload['status']!='ready' or payload['input_sha256']!=record['input_sha256']:
         return empty('blocked_data','score_input_no_longer_verifiable',planned_exit)
-    daily=daily_rows(root,days,as_of)
+    daily_key=('daily',tuple(days))
+    if daily_key not in cache:cache[daily_key]=daily_rows(root,days,as_of)
+    daily=cache[daily_key]
     if set(daily)!=set(days):
         return empty('blocked_data','holding_official_daily_missing',planned_exit)
     for day,row in daily.items():
@@ -285,23 +288,38 @@ def latest_outcome(con,score,digest,as_of):
     return dict(item,record_sha256=checksum)
 
 
+def bounded_scores(con,runs,*,horizon,as_of):
+    # Independent slot budgets allow 30+ distinct dates even when all four
+    # slots run every day. The public display may still show only 100 scores.
+    items=[]
+    cutoff=_utc(as_of)
+    count=con.execute('SELECT COUNT(*) FROM entry_score WHERE horizon=? AND created_at<=?',
+        (horizon,cutoff)).fetchone()[0]
+    for slot,clock_text in UTC_CLOCKS.items():
+        rows=con.execute(runtime.SELECT+" WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)=? "
+            "ORDER BY signal_at DESC,version LIMIT ?",(horizon,cutoff,clock_text,LIMIT_PER_SLOT)).fetchall()
+        for row in rows:
+            record=runtime.read_record(row,runs)
+            if record['slot']!=slot:raise ValueError('Entry score slot index mismatch')
+            items.append((record,row[-1]))
+    items.sort(key=lambda item:(item[0]['signal_at'],item[0]['version']),reverse=True)
+    return items,max(0,count-len(items))
+
+
 def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
     if type(execute) is not bool or now>datetime.now(timezone.utc):raise ValueError('Actual settlement clock required')
     report=dict(schema=SCHEMA,scope='TWSE2330',mode='execute' if execute else 'dry_run',
         status='no_forward_scores',inspected=0,inserted=0,states={},limit_states={},
-        omitted_older_scores=0,limit_per_horizon=LIMIT,requests=0,mysql_writes=0,fit_calls=0,
+        omitted_older_scores=0,limit_per_slot=LIMIT_PER_SLOT,requests=0,mysql_writes=0,fit_calls=0,
         research_only=True,servable=False,automatic_selection=False)
     path=private_path(root,runtime.ARCHIVE)
     if not path.is_file():return report
     runs=runtime.model_runs(root,now);items=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as con:
         for h in (3,5):
-            count=con.execute('SELECT COUNT(*) FROM entry_score WHERE horizon=? AND created_at<=?',(h,_utc(now))).fetchone()[0]
-            rows=con.execute(runtime.SELECT+' WHERE horizon=? AND created_at<=? ORDER BY signal_at DESC,version LIMIT ?',
-                (h,_utc(now),LIMIT)).fetchall()
-            report['omitted_older_scores']+=max(0,count-len(rows))
-            for row in rows:items.append((runtime.read_record(row,runs),row[-1]))
+            rows,omitted=bounded_scores(con,runs,horizon=h,as_of=now)
+            items.extend(rows);report['omitted_older_scores']+=omitted
     if not items:return report
     calculated=[];cache={}
     for record,digest in items:

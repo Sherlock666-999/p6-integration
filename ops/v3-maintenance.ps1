@@ -34,6 +34,10 @@ if ($Action -eq 'status') {
     if ($Symbols.Count) {$arguments+=@('--symbols');$arguments+=@($Symbols)}
     if ($CostProfile) {$arguments+=@('--cost-profile',(Resolve-Path -LiteralPath $CostProfile).Path)}
     if ($PriceSource) {$arguments+=@('--price-source',$PriceSource)}
+    if ($JobKind -eq 'evaluate' -and $Exchange -eq 'TWSE' -and
+        $Symbols.Count -eq 1 -and $Symbols[0] -eq '2330') {
+        $arguments+='--settle-entry-research'
+    }
     if ($Action -eq 'run') {
         if (!$PSCmdlet.ShouldProcess("$JobKind $Exchange",'Run local research maintenance; no publication')) {
             @{status='what_if';scheduler_registered=$false;mysql_writes=0}|ConvertTo-Json;return
