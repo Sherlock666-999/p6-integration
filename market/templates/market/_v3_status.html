@@ -84,6 +84,18 @@
     </div>
     <p class="v3-note">未校準代理分數不是實際獲利機率。歷史診斷並非獨立盲測；沒有保存的事前分數或結算時，不顯示假數值。</p>
   </section>
+  <section id="v3-entry-dashboard" class="v3-research-dashboard" aria-labelledby="v3-entry-title" hidden>
+    <header class="v3-research-header">
+      <div><p class="eyebrow">2330 · 同樣本模型比較</p><h3 id="v3-entry-title">日線 × 分鐘整合與選價研究</h3><p class="v3-note">歷史留置、實際事前紀錄、成熟價格代理分開；未校準，不提供正式買進建議。</p></div>
+      <span class="v3-research-tag">研究限定</span>
+    </header>
+    <p id="v3-entry-chart-status" class="v3-note" role="status">尚未讀取。</p>
+    <div class="v3-research-grid">
+      <article class="v3-research-card"><h4>3日持有期</h4><div id="v3-entry-chart-3d"></div></article>
+      <article class="v3-research-card"><h4>5日持有期</h4><div id="v3-entry-chart-5d"></div></article>
+    </div>
+    <p class="v3-note">分類準確率不是交易勝率；限價穿越不是券商成交。保存紀錄的候選價格不是目前有效掛單，等待、未成交與未知分開。沒有足夠前瞻樣本不自動選模。</p>
+  </section>
   <p id="v3-checked-at" class="v3-note">模型預測時間：尚無有效預測。</p>
   <noscript><p class="v3-note">JavaScript 未啟用，可查看<a href="/api/v3/model-status/">模型狀態 JSON</a>與<a href="/api/v3/data-coverage/">研究資料覆蓋 JSON</a>。沒有已驗證模型時不提供勝率。</p></noscript>
 </section>
