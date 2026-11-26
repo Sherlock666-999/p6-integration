@@ -196,6 +196,14 @@ if ($Action -eq "run") {
         $arguments = @("manage.py", "run_public_daily_data", "--official-archive", $config.archive,
             "--company-archive", $config.company_archive, "--price-archive", $config.price_archive,
             "--execute", "--source-authorized", '--source-key', $OfficialSource)
+        # Reuse only the existing approved TWSE job and canonical local archives.
+        # No extra provider call, scheduler registration, or source permission.
+        if ($OfficialSource -eq 'twse_daily_quotes' -and
+            $config.archive -eq (Join-Path $WorkRoot 'v3-public-official-feeds.sqlite3') -and
+            $config.company_archive -eq (Join-Path $WorkRoot 'v3-company-observations.sqlite3') -and
+            $config.price_archive -eq (Join-Path $WorkRoot 'v3-cached-price-observations.sqlite3')) {
+            $arguments += '--recover-2330-warmup'
+        }
     }
     if ($PSCmdlet.ShouldProcess($config.archive, "Run approved research data job")) {
         Push-Location -LiteralPath $ProjectRoot

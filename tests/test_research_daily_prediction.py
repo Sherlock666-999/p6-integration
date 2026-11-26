@@ -109,6 +109,20 @@ def test_bad_one_stock_does_not_discard_other_stock(stores, monkeypatch):
     assert result['ready'] == 0
 
 
+def test_2330_missing_warmup_reports_exact_dates_and_never_fits(stores,monkeypatch):
+    missing=['2026-11-20']
+    builder=Mock(return_value=dict(status='blocked_data',
+        missing_reasons=['observed_available_daily_price_window_incomplete'],
+        provenance=dict(missing_price_dates=missing)))
+    monkeypatch.setattr('market.services.research_daily_prediction.build_shadow_input',builder)
+    result=run(stores,symbols=['2330'],execute=True)
+    assert result['status']=='blocked_data' and result['predictions_inserted']==0
+    assert result['results'][0]['missing_price_dates']==missing
+    assert run(stores,symbols=['2330'],execute=True)['results'][0]['missing_price_dates']==missing
+    builder.assert_called_once()
+    stores[3].save_feature.assert_not_called()
+
+
 def test_exact_cash_model_requires_future_calendar_and_cost_dates(stores):
     profile = CostProfile('test', SIGNAL.date(), SIGNAL.date() + timedelta(days=2),
         Decimal('.001425'), Decimal('10'), Decimal('20'), Decimal('.003'), Decimal('0'), 'synthetic')

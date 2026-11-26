@@ -163,6 +163,32 @@ class ResearchPublicFeedStore(ResearchPriceStore):
             output.append({**json.loads(row[3]), "available_at": row[1], "first_seen_at": row[1], "revision": row[2]})
         return output
 
+    def observations_for_events(self, *, source_key, event_keys, prediction_at):
+        """Bounded exact-event lookup, including older retained daily batches.
+
+        This does not fetch, reparse or change the latest-feed cursor.
+        """
+        if (source_key not in SOURCES or not isinstance(event_keys,(tuple,list))
+                or not 1<=len(event_keys)<=21 or len(set(event_keys))!=len(event_keys)
+                or any(not isinstance(key,str) or len(key)>64 or not key for key in event_keys)):
+            raise ValueError('At most 21 distinct official event keys required')
+        placeholders=','.join('?' for _ in event_keys)
+        with self._connect('ro') as connection:
+            rows=connection.execute(f"""SELECT event_key,available_at,revision,payload_json,payload_sha256 FROM (
+                SELECT *,ROW_NUMBER() OVER(PARTITION BY event_key ORDER BY available_at DESC,id DESC) AS rank
+                FROM research_public_observation WHERE source_key=? AND available_at<=?
+                AND event_key IN ({placeholders})
+                ) WHERE rank=1 ORDER BY event_key""",(source_key,_utc(prediction_at),*event_keys)).fetchall()
+        result=[]
+        for event,available,revision,raw,digest in rows:
+            if hashlib.sha256(raw.encode()).hexdigest()!=digest:
+                raise ValueError('Official event integrity failure')
+            payload=json.loads(raw)
+            if payload['event_key']!=event or payload['source_key']!=source_key or payload['source']!=SOURCES[source_key]['url']:
+                raise ValueError('Official event identity mismatch')
+            result.append(dict(payload,available_at=available,first_seen_at=available,revision=revision))
+        return result
+
     def status(self):
         with self._connect("ro") as connection:
             connection.row_factory = sqlite3.Row
