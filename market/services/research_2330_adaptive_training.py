@@ -5,7 +5,6 @@ artifact nor its scores are modified. The parent's archive vintage and all
 sample hashes must match, so a later correction cannot silently alter the
 comparison. No HTTP, formal writes, provider access, or broker orders.
 """
-from contextlib import closing
 from datetime import date,datetime,timezone
 import hashlib
 from pathlib import Path
@@ -160,7 +159,7 @@ def run(root,*,parent_version,horizon,execute=False,confirmed=False,
                 legacy_holdout=parent['report']['holdout']['price_policy'][slot])
         completed=clock();_utc(completed)
         if not now<=completed<=datetime.now(timezone.utc):raise ValueError('Adaptive training clock invalid')
-        with closing(registry._connect('ro')) as con:
+        with registry._connect('ro') as con:
             lease=con.execute('SELECT token,expires_at FROM research_job_lease WHERE job_key=?',(key,)).fetchone()
         if lease is None or lease[0]!=token or datetime.fromisoformat(lease[1])<=completed:
             raise ValueError('Adaptive training lease expired or reclaimed')
