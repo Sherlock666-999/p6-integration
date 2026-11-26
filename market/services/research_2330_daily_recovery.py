@@ -198,13 +198,22 @@ def run(root,*,raw_root=None,execute=False,clock=lambda:datetime.now(timezone.ut
         committed=clock();_utc(committed)
         if not current<=committed<=datetime.now(timezone.utc):raise ValueError('Recovery commit clock changed')
         rows=[replace(row,available_at=committed) for row in observations]
-        outcome=dict(result,status='recovered' if not result['unresolved'] else 'partial_recovery',
-            recovered_dates=[p['date'] for p in proof],recovery_available_at=_utc(committed),
-            remaining_dates=[p['date'] for p in result['unresolved']],run_id=run_id)
+        outcome=dict(result,attempted_dates=[p['date'] for p in proof],
+            recovery_available_at=_utc(committed),run_id=run_id)
         inserted=prices.append(rows,job_key=JOB,expected_checkpoint=old,checkpoint=checkpoint,
             lease_token=token,now=committed,run_id=run_id,run_result=outcome,
             expected_revisions=[None]*len(rows))
-        return dict(outcome,inserted=inserted,checkpoint=checkpoint)
+        run_id=None # Atomic append already completed the journal.
+        # An identical revision with unknown availability may have prevented
+        # insertion. Never claim a complete warmup merely from a commit.
+        final,conflicts=_prices(prices,days,clock())
+        remaining=[d.isoformat() for d in days if d not in final]
+        recovered=[p['date'] for p in proof if p['date'] not in remaining
+                   and p['date'] not in {d.isoformat() for d in conflicts}]
+        status='source_conflict' if conflicts else (
+            'recovered' if not remaining else 'partial_recovery' if recovered else 'blocked_data')
+        return dict(outcome,status=status,inserted=inserted,checkpoint=checkpoint,
+            recovered_dates=recovered,remaining_dates=remaining,conflicts=[d.isoformat() for d in sorted(conflicts)])
     except Exception:
         if run_id is not None:
             prices.finish_run(run_id,now=clock(),result=dict(status='failed',error_code='DAILY_RECOVERY_FAILED'))
