@@ -75,6 +75,25 @@ def test_no_pretend_maturity_receipt_or_tradability():
     assert 'coverage_missing' in build_intraday_absolute_cash_label(**dict(data,action_state=state))['missing_reason']
 
 
+def test_original_multisession_exit_receipt_preserves_outcome_and_rejects_unrequested_dates():
+    from market.services.research_historical_minute_backfill import historical_url
+    data=inputs();day=data['sessions'][2];prior=data['sessions'][1]
+    one=data['exit_receipt']
+    doc=json.loads(one.body);doc.update(exchange='TWSE',market='TSE',type='EQUITY')
+    doc['data']=json.loads(receipt(prior,exit_price=100).body)['data']+doc['data']
+    raw=json.dumps(doc).encode()
+    packet=IntradayMinuteReceipt(raw,historical_url(prior,day),data['label_as_of'])
+    original=build_intraday_absolute_cash_label(**data)
+    result=build_intraday_absolute_cash_label(**dict(data,exit_receipt=packet))
+    assert result['status']=='ready_research_label'
+    assert result['net_total_return']==original['net_total_return']
+    assert result['input_sha256']!=original['input_sha256']
+    assert packet.candles(data['sessions'][0],data['label_as_of']) is None
+    doc['data']+=json.loads(receipt(data['sessions'][0]).body)['data']
+    with pytest.raises(ValueError,match='Unexpected date'):
+        replace(packet,body=json.dumps(doc).encode()).candles(day,data['label_as_of'])
+
+
 def test_first_low_volume_minute_cannot_be_skipped_to_choose_better_entry():
     data=inputs()
     out=build_intraday_absolute_cash_label(**dict(data,initial_shares=2000))

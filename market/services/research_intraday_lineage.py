@@ -59,6 +59,25 @@ def historical_warmup_proofs(rows,root,signal):
     return [proofs[digest] for digest in sorted(proofs)]
 
 
+def reviewed_historical_session_receipt(root,day,as_of):
+    """Use a verified batch as exit evidence, retaining every original byte."""
+    from market.services.research_historical_minute_backfill import RECEIPTS,SOURCE,complete_day,groups_at
+    rows=groups_at(root,day,day,as_of).get(day,[])
+    if not complete_day(rows) or any(row.source!=SOURCE for row in rows):
+        return None
+    proofs=historical_warmup_proofs([list(row.row()) for row in rows],root,as_of)
+    if len(proofs)!=1:
+        raise ValueError('One independently retained receipt must cover the exit session')
+    meta=proofs[0]
+    body=(root/RECEIPTS/(meta['revision']+'.body')).read_bytes()
+    if hashlib.sha256(body).hexdigest()!=meta['body_sha256']:
+        raise ValueError('Historical exit receipt changed during verification')
+    receipt=IntradayMinuteReceipt(body,meta['source_url'],datetime.fromisoformat(meta['received_at']))
+    if not receipt.candles(day,as_of):
+        raise ValueError('Historical exit receipt did not contain a qualified session')
+    return receipt
+
+
 def original_minute_receipt_proofs(payload,root):
     """A local row checksum alone cannot satisfy original-receipt provenance."""
     root=Path(root).resolve();signal=datetime.fromisoformat(payload['prediction_at']);proofs={};size=0

@@ -10,6 +10,7 @@ from market.services.research_calendar import ResearchCalendarStore
 from market.services.research_historical_minute_backfill import RECEIPTS,historical_url,ingest
 from market.services.research_historical_minute_cycle import save_m1_snapshot
 from market.services.research_intraday_inputs import build_intraday_input
+from market.services.research_intraday_lineage import reviewed_historical_session_receipt
 from market.services.research_intraday_settlement import assemble_intraday_cash_inputs
 from market.services.research_minute_source import ResearchMinuteSourceStore,SOURCE
 from market.services.research_price_store import _utc
@@ -52,6 +53,13 @@ def test_historical_prior_receipt_allows_live_snapshot_and_rejects_tampering(tmp
         as_of=signal+timedelta(days=4),profile=None)
     assert settlement['input_status']=='ready_intraday_input'
     assert 'original_exit_minute_receipt_missing' in settlement['missing']
+    selected=reviewed_historical_session_receipt(tmp_path,days[-1],signal)
+    assert selected.body==hist.body
+    assert selected.received_at==hist_received
+    candles=selected.candles(days[-1],signal)
+    assert candles[-1].started_at==datetime.combine(days[-1],time(13,30),TAIPEI)
+    assert {bar.started_at.astimezone(TAIPEI).date() for bar in candles}=={days[-1]}
+    assert selected.candles(days[-1],hist_received-timedelta(seconds=1)) is None
     original=tmp_path/RECEIPTS/(saved['revision']+'.body')
     original.write_bytes(original.read_bytes()+b' ')
     with pytest.raises(ValueError,match='SHA-mismatched'):
