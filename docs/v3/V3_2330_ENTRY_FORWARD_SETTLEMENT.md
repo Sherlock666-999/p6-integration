@@ -21,3 +21,13 @@ $env:DJANGO_SETTINGS_MODULE = "config.readonly_acceptance_settings"
 & $python manage.py settle_2330_entry_research --root .\work --execute
 ```
 預設唯讀；無事前分數時不建空庫。回報no_forward_scores/pending_maturity/blocked_data不是結算通過。原本11/23 C0/C1四筆不屬於此獨立價格代理。合成測試不能代替真實前瞻績效。
+
+## 2026-11-27 Windows 本機晚間接線
+
+既有 TWSE 2330 官方日線預測任務可從私有設定的 `next_session_entry_models` 讀取明確指定的 3／5 日版本。它先執行原日線工作，再用獨立日誌執行 `run_2330_entry_research --next-session-only`。該模式只允許 20:00～20:05 的隔日訊號，排程延遲到盤中時段一樣略過。C0／C1 與隔日選價的研究紀錄各自保存。取消指定可恢復原任務行為，原始設定備份在本機稽核目錄。
+
+本機 Windows 登記 19:55 同步、20:00 預測、20:07 評估。兩個 V2 產物已由實際 registry 驗證並指定。既有日內來源與盤中任務仍受原授權管理。電源方案、喚醒計時器、電池條件與觸發以外的任務定義前後一致。
+
+當日 16:55 查驗時，11/27 日K尚未入庫，既有 20 個暖機日完整。管理命令晚間限定預檢為 `idle_outside_live_clock`，兩版本皆可讀。前瞻結算預檢為 `no_forward_scores`，實際分數與結算新增均為 0。新排程的自然產出待當晚觸發驗證。
+
+11/23 日線另補 11/24、11/26 的 TWSE MI_INDEX 原始日K各一筆，原 11/25 已存在。OHLCV 與既存官方資料一致，重跑新增 0。指定同一 MI_INDEX 來源的試算已通過這段價格完整性檢查，仍缺 11/24、11/26 的交易限制和持有期股務覆蓋。預設結算來源另維持在正式作業原設定。

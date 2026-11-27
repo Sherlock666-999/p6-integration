@@ -92,6 +92,19 @@ if ($Action -eq 'run') {
         if ($config.archives.$name -ne $path) {throw 'Archive scope changed; review before execution.'}
         $arguments+=@("--$name",$path)
     }
+    $entryArguments=@()
+    if ($config.PSObject.Properties.Name -contains 'next_session_entry_models') {
+        $pins=$config.next_session_entry_models
+        if ($Exchange -ne 'TWSE' -or $PriceProfile -ne 'official' -or
+            $config.symbols.Count -ne 1 -or $config.symbols[0] -ne '2330' -or
+            $pins -isnot [pscustomobject] -or @($pins.PSObject.Properties).Count -ne 2 -or
+            $pins.version3 -isnot [string] -or $pins.version5 -isnot [string] -or
+            $pins.version3 -cnotmatch '^[a-f0-9]{64}$' -or $pins.version5 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Explicit TWSE 2330 next-session research model pins required.'
+        }
+        $entryArguments=@('manage.py','run_2330_entry_research','--root',$WorkRoot,
+            '--version-3',$pins.version3,'--version-5',$pins.version5,'--next-session-only','--execute')
+    }
     if ($PSCmdlet.ShouldProcess($TaskName,'Run research-only current-day job')) {
         $previous=$env:DJANGO_SETTINGS_MODULE
         Push-Location -LiteralPath $ProjectRoot
@@ -100,6 +113,12 @@ if ($Action -eq 'run') {
             $log=Join-Path $WorkRoot ('v3-prediction-task-'+[guid]::NewGuid().ToString('N')+'.log')
             & $PythonPath @arguments *> $log
             $code=$LASTEXITCODE;Get-Content -LiteralPath $log
+            if ($entryArguments.Count) {
+                $entryLog=Join-Path $WorkRoot ('v3-entry-research-task-'+[guid]::NewGuid().ToString('N')+'.log')
+                & $PythonPath @entryArguments *> $entryLog
+                $entryCode=$LASTEXITCODE;Get-Content -LiteralPath $entryLog
+                if ($entryCode -ne 0) {throw "Next-session entry research failed ($entryCode); see local log."}
+            }
             if ($code -ne 0) {throw "Prediction job failed ($code); see local log."}
         } finally {$env:DJANGO_SETTINGS_MODULE=$previous;Pop-Location}
     }

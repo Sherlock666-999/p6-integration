@@ -208,9 +208,9 @@ def read_record(row,runs):
     return value
 
 
-def run_current(root,*,versions,execute=False,clock=lambda:datetime.now(timezone.utc)):
+def run_current(root,*,versions,execute=False,next_session_only=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
-    if set(versions)!={3,5} or type(execute) is not bool or now>datetime.now(timezone.utc):
+    if set(versions)!={3,5} or type(execute) is not bool or type(next_session_only) is not bool or now>datetime.now(timezone.utc):
         raise ValueError('Actual clock and explicit two model versions required')
     for version in versions.values():check_sha(version)
     result=dict(scope='TWSE2330',schema=SCHEMA,requests=0,mysql_writes=0,fit_calls=0,inserted=0,
@@ -219,7 +219,8 @@ def run_current(root,*,versions,execute=False,clock=lambda:datetime.now(timezone
     missing=[h for h in (3,5) if (h,versions[h]) not in runs]
     if missing:return dict(result,status='blocked_models',missing_horizons=missing)
     slot,signal,deadline=slot_at(now)
-    if slot is None:return dict(result,status='idle_outside_live_clock',pinned_models_ready=True)
+    if slot is None or (next_session_only and slot != 'next_session'):
+        return dict(result,status='idle_outside_live_clock',pinned_models_ready=True)
     runs=model_runs(root,signal)
     if any((h,versions[h]) not in runs for h in (3,5)):
         return dict(result,status='blocked_models_registered_after_signal')
