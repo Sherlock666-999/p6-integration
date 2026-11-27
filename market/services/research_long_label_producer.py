@@ -137,9 +137,12 @@ def _one_label(prices, calendars, actions, evidence, *, signal_date, horizon, as
 
 def run_long_label_producer(prices, calendars, actions, evidence, labels, *, signal_dates, as_of,
         price_source, action_source, constraint_source, benchmark_exchange, benchmark_symbol, benchmark_source,
-        profile, execute=False, clock=lambda:datetime.now(timezone.utc)):
+        profile, horizon_sessions=None, execute=False, clock=lambda:datetime.now(timezone.utc)):
     now=clock(); cutoff=_utc(as_of); _utc(now)
     sources=(prices,calendars,actions,evidence)
+    if (horizon_sessions is not None and (type(horizon_sessions) is not int or horizon_sessions not in HORIZONS)):
+        raise ValueError("Long label horizon must be 126 or 252 sessions")
+    selected_horizons=HORIZONS if horizon_sessions is None else (horizon_sessions,)
     if (type(execute) is not bool or as_of>now or not isinstance(signal_dates,(list,tuple))
             or not 1<=len(signal_dates)<=MAX_SIGNALS or any(type(day) is not date for day in signal_dates)
             or len(set(signal_dates))!=len(signal_dates)
@@ -164,11 +167,12 @@ def run_long_label_producer(prices, calendars, actions, evidence, labels, *, sig
                 raise ValueError("Existing unbound current-version labels require a separate producer archive; no records were moved")
         if saved is not None and saved!=contract:
             raise ValueError("Long-label archive source/profile/benchmark contract is frozen; use a separate archive")
-    context=dict(contract=contract,signal_dates=[day.isoformat() for day in sorted(signal_dates)],as_of=cutoff,
+    context=dict(contract=contract,signal_dates=[day.isoformat() for day in sorted(signal_dates)],
+                 selected_horizons=list(selected_horizons),as_of=cutoff,
                  source_code_sha256=_implementation_hash())
     before=_fingerprint(sources,context)
     observations=[_one_label(*sources,signal_date=day,horizon=horizon,as_of=as_of,contract=contract,profile=profile)
-                  for day in sorted(signal_dates) for horizon in HORIZONS]
+                  for day in sorted(signal_dates) for horizon in selected_horizons]
     def unchanged():
         if _fingerprint(sources,context)!=before or _implementation_hash()!=context["source_code_sha256"]:
             raise ValueError("Long-label source evidence changed during computation; the batch was not committed")
@@ -181,6 +185,6 @@ def run_long_label_producer(prices, calendars, actions, evidence, labels, *, sig
             for status in ("ready_research_label","pending_maturity","blocked_data")}
     return dict(schema=SCHEMA,mode="execute" if execute else "dry_run",exchange="TWSE",symbol="2330",
         as_of=cutoff,status="ready_research_labels" if counts["ready_research_label"] else "blocked_data",
-        source_contract=contract,input_sha256=before,counts=counts,**inserted,
+        source_contract=contract,selected_horizons=list(selected_horizons),input_sha256=before,counts=counts,**inserted,
         records=[dict(status=item["status"],label=item["label"]) for item in observations],
         requests=0,mysql_writes=0,fit_calls=0,research_only=True,servable=False)

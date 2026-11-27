@@ -68,9 +68,12 @@ def _samples(features,labels,*,exchange,symbols,horizon,training_from,training_c
 
 
 def run_long_training(features,labels,registry,jobs,*,exchange,symbols,training_from,training_cutoff,validation_from,
-                      evaluation_as_of,mode='dry_run',clock=lambda:datetime.now(timezone.utc)):
+                      evaluation_as_of,horizon_sessions=None,mode='dry_run',clock=lambda:datetime.now(timezone.utc)):
     now=clock();_utc(now)
     for value in (training_from,training_cutoff,validation_from,evaluation_as_of):_utc(value)
+    if horizon_sessions is not None and (type(horizon_sessions) is not int or horizon_sessions not in (126,252)):
+        raise ValueError('Long training horizon must be 126 or 252 sessions')
+    selected_horizons=(126,252) if horizon_sessions is None else (horizon_sessions,)
     if (mode not in {'dry_run','train','evaluate'} or exchange not in {'TWSE','TPEX'}
             or not isinstance(symbols,(list,tuple)) or not 1<=len(symbols)<=10 or len(set(symbols))!=len(symbols)
             or any(not isinstance(s,str) or re.fullmatch('[A-Za-z0-9._-]{1,12}',s) is None for s in symbols)
@@ -78,7 +81,8 @@ def run_long_training(features,labels,registry,jobs,*,exchange,symbols,training_
             or len({s.path for s in (features,labels,registry,jobs)})!=4):
         raise ValueError('Explicit bounded cohort, ordered historical cutoffs, mode and separate archives required')
     context=dict(schema=SCHEMA,exchange=exchange,symbols=sorted(symbols),training_from=_utc(training_from),training_cutoff=_utc(training_cutoff),
-        validation_from=_utc(validation_from),evaluation_as_of=_utc(evaluation_as_of),source_code_sha256=_implementation_hash(),environment=_environment())
+        validation_from=_utc(validation_from),evaluation_as_of=_utc(evaluation_as_of),selected_horizons=list(selected_horizons),
+        source_code_sha256=_implementation_hash(),environment=_environment())
     before=_fingerprint((features,labels),context)
     result=dict(**context,mode=mode,input_sha256=before,status='blocked_data',fit_calls=0,registered_reports=0,horizons={},
         requests=0,mysql_writes=0,servable=False,research_only=True,independent_blind_oos_verified=False,
@@ -90,7 +94,7 @@ def run_long_training(features,labels,registry,jobs,*,exchange,symbols,training_
     try:
         if token:run=jobs.start_run(key,dict(context,input_sha256=before),now=now,lease_token=token)
         old=registry.status() if registry.path.is_file() else []
-        for horizon in (126,252):
+        for horizon in selected_horizons:
             samples,assembly=_samples(features,labels,exchange=exchange,symbols=sorted(symbols),horizon=horizon,
                 training_from=training_from,training_cutoff=training_cutoff,as_of=evaluation_as_of,recorded_as_of=now)
             details={};result['horizons'][str(horizon)]=dict(assembly=assembly,sectors=details)

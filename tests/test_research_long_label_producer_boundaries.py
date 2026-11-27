@@ -119,6 +119,17 @@ def test_no_sources_dry_run_does_not_initialize_and_execute_records_only_blocked
     assert len(list(tmp_path.iterdir()))==1
 
 
+def test_126_only_keeps_252_unmodified_and_can_resume_both(tmp_path):
+    stores,options,_=small_archives(tmp_path)
+    only=produce(stores,options,horizon_sessions=126,execute=True)
+    assert only["selected_horizons"]==[126]
+    assert only["labels_inserted"]==only["observations_inserted"]==1
+    assert read(stores,OBSERVED_2026,horizon=252)==[]
+    both=produce(stores,options,execute=True)
+    assert both["labels_inserted"]==both["observations_inserted"]==1
+    assert len(read(stores,OBSERVED_2026,horizon=126))==len(read(stores,OBSERVED_2026,horizon=252))==1
+
+
 @pytest.mark.parametrize("change",["price","benchmark","cost"])
 def test_archive_cannot_mix_source_or_target_contracts(tmp_path,change):
     stores,options,_=small_archives(tmp_path)

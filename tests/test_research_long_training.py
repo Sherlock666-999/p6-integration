@@ -121,9 +121,21 @@ def test_evaluation_without_frozen_model_never_fits(archive):
     assert result['horizons']['126']['sectors']['nonfinancial']['missing']==['no_frozen_long_model_for_this_training_intent']
 
 
+def test_126_only_fit_and_evaluation_never_read_252(archive):
+    features,labels,registry,jobs=archive
+    with patch.object(labels,'labels_as_of',wraps=labels.labels_as_of) as read:
+        trained=run(archive,horizon_sessions=126,mode='train')
+        evaluated=run(archive,horizon_sessions=126,mode='evaluate')
+    assert set(trained['horizons'])==set(evaluated['horizons'])=={'126'}
+    assert read.call_args_list and all(call.kwargs['horizon_sessions']==126 for call in read.call_args_list)
+    assert trained['fit_calls']==2 and evaluated['fit_calls']==0
+    assert trained['registered_reports']==evaluated['registered_reports']==1
+    assert {entry['horizon'] for entry in registry.status()}=={126}
+
+
 def test_declared_cohort_bounds_alias_and_embargo_rejected(archive):
     for options in (dict(symbols=[]),dict(symbols=['2330','2330']),dict(symbols=[True]),dict(validation_from=TRAIN),
-        dict(evaluation_as_of=NOW+timedelta(days=1))):
+        dict(evaluation_as_of=NOW+timedelta(days=1)),dict(horizon_sessions=63),dict(horizon_sessions=126.0)):
         with pytest.raises(ValueError):run(archive,**options)
     with pytest.raises(ValueError):run((archive[0],archive[1],archive[2],archive[2]))
 
@@ -140,8 +152,9 @@ def test_management_default_is_read_only_and_returns_missing_data(tmp_path):
     output=StringIO();a=stores(tmp_path)
     call_command('run_long_research_training',features=a[0].path,labels=a[1].path,registry=a[2].path,jobs=a[3].path,
         exchange='TWSE',symbols=['2330'],training_from='2010-01-01T00:00:00+08:00',training_cutoff=TRAIN.isoformat(),validation_from=VALIDATE.isoformat(),
-        evaluation_as_of='2026-11-20T12:00:00+00:00',stdout=output)
-    assert json.loads(output.getvalue())['fit_calls']==0 and list(tmp_path.iterdir())==[]
+        evaluation_as_of='2026-11-20T12:00:00+00:00',horizon=126,stdout=output)
+    result=json.loads(output.getvalue())
+    assert result['fit_calls']==0 and set(result['horizons'])=={'126'} and list(tmp_path.iterdir())==[]
 
 
 def test_feature_command_routes_composite_ledger_without_dropping_events(tmp_path):
