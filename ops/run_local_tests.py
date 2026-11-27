@@ -84,7 +84,18 @@ def git_identity(base):
         dirty = bool(git("status", "--short", "--untracked-files=normal"))
     except (subprocess.SubprocessError, OSError):
         return None, None
-    return (head[:8] if re.fullmatch(r"[a-f0-9]{40}", head) else None), dirty
+    return (head, dirty) if re.fullmatch(r"[a-f0-9]{40}", head) else (None, None)
+
+
+def git_record(identity):
+    head, dirty = identity
+    return {"sha": head[:8] if head is not None else None, "dirty": dirty}
+
+
+def completed_git_identity(base, started):
+    # Keep real test results, but do not credit them to a checkout that moved.
+    finished = git_identity(base)
+    return git_record(started if started == finished else (None, None))
 
 
 def state_from_exit(exit_code, counts):
@@ -97,7 +108,7 @@ def state_from_exit(exit_code, counts):
     return "unavailable"
 
 
-def run_javascript(base, run_id, record):
+def run_javascript(base, run_id, record, git_start):
     """Record command outcomes, not individual simulated frontend scenarios."""
     counts = dict.fromkeys(COUNT_FIELDS, 0)
     version = None
@@ -129,7 +140,8 @@ def run_javascript(base, run_id, record):
         code = 4
     finally:
         write_record(base, run_id, {
-            **record, "node": version, "state": state, "counts": counts,
+            **record, **completed_git_identity(base, git_start),
+            "node": version, "state": state, "counts": counts,
             "updated_at": utc_now().isoformat(),
         })
     return code
@@ -157,17 +169,17 @@ def main(argv=None):
         temp.parent.mkdir(parents=True, exist_ok=True)
         if temp.exists():
             parser.error("disposable directory already exists")
-    sha, dirty = git_identity(BASE)
+    git_start = git_identity(BASE)
     started = utc_now().isoformat()
     record = {
         "schema": 1, "kind": args.scope, "state": "running",
         **({"node": None} if args.scope == "javascript" else {"python": platform.python_version()}),
-        "sha": sha, "dirty": dirty,
+        **git_record(git_start),
         "started_at": started, "updated_at": started, "counts": None,
     }
     write_record(BASE, run_id, record)
     if args.scope == "javascript":
-        return run_javascript(BASE, run_id, record)
+        return run_javascript(BASE, run_id, record, git_start)
     results = Results()
     try:
         import pytest
@@ -182,7 +194,8 @@ def main(argv=None):
             counts = results.counts()
             state = state_from_exit(code, counts)
             write_record(BASE, run_id, {
-                **record, "state": state, "counts": counts,
+                **record, **completed_git_identity(BASE, git_start),
+                "state": state, "counts": counts,
                 "updated_at": utc_now().isoformat(),
             })
     return code

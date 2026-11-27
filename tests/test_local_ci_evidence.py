@@ -143,3 +143,57 @@ def test_javascript_version_is_required_for_completed_pass(tmp_path):
     evidence.write_record(tmp_path, "b" * 32, row(kind="javascript", node="22.7.0"))
     final, = evidence.read_records(tmp_path)["runs"]
     assert final["id"] == "b" * 32 and final["node"] == "22.7.0"
+
+
+def test_python_results_do_not_claim_start_revision_if_checkout_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "BASE", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    states = iter([("abc12345", False), ("def67890", False)])
+    monkeypatch.setattr(runner, "git_identity", lambda _: next(states))
+
+    def invoke(args, plugins):
+        running, = evidence.read_records(tmp_path)["runs"]
+        assert running["sha"] == "abc12345"
+        plugins[0].pytest_runtest_logreport(
+            SimpleNamespace(nodeid="test", when="call", passed=True, skipped=False, failed=False)
+        )
+        return 0
+
+    with patch.dict(runner.os.environ), patch("pytest.main", side_effect=invoke):
+        assert runner.main(["--scope", "frontend"]) == 0
+    final, = evidence.read_records(tmp_path)["runs"]
+    assert final["state"] == "success" and final["counts"]["passed"] == 1
+    assert final["sha"] is None and final["dirty"] is None
+
+
+def test_javascript_results_do_not_claim_clean_revision_if_worktree_is_edited(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "BASE", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    states = iter([("abc12345", False), ("abc12345", True)])
+    monkeypatch.setattr(runner, "git_identity", lambda _: next(states))
+    with patch.dict(runner.os.environ), patch.object(
+        runner.subprocess, "run", return_value=SimpleNamespace(stdout="v22.7.0\n", returncode=0)
+    ):
+        assert runner.main(["--scope", "javascript"]) == 0
+    final, = evidence.read_records(tmp_path)["runs"]
+    assert final["state"] == "success" and final["counts"]["passed"] == 4
+    assert final["sha"] is None and final["dirty"] is None
+
+
+def test_result_git_identity_withholds_unverified_tags():
+    start = {"sha": "abc12345", "dirty": False}
+    with patch.object(runner, "git_identity", return_value=("abc12345", False)):
+        assert runner.completed_git_identity(None, ("abc12345", False)) == start
+    with patch.object(runner, "git_identity", return_value=(None, None)):
+        assert runner.completed_git_identity(None, ("abc12345", False)) == {"sha": None, "dirty": None}
+    dirty = {"sha": "abc12345", "dirty": True}
+    with patch.object(runner, "git_identity", return_value=("abc12345", True)):
+        assert runner.completed_git_identity(None, ("abc12345", True)) == dirty
+
+
+def test_full_git_revision_is_compared_before_display_truncation():
+    prefix = "abc12345"
+    with patch.object(runner, "git_identity", return_value=(prefix + "d" * 32, False)):
+        assert runner.completed_git_identity(None, (prefix + "c" * 32, False)) == {
+            "sha": None, "dirty": None,
+        }
