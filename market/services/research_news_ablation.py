@@ -1,12 +1,20 @@
 """PIT coverage gate for the fixed 2330 A/B/C/D short-horizon news experiment."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 import json
 from pathlib import Path
 
+from market.services.daily_forecast_research import ForecastSample
+from market.services.research_calendar import ResearchCalendarStore
 from market.services.research_news import ResearchNewsStore
+from market.services.research_news_cash_inputs import observed_signals, realized_cash, validate_profiles
 from market.services.research_news_capture import JOB, URL
 from market.services.research_news_features import news_features
+from market.services.research_news_controls import control_evidence
+from market.services.research_news_study import (
+    EVALUATION_LOCK, START, TRAIN_END, TRAIN_LOCK, evaluate, study_plan, vectors,
+)
 from market.services.research_price_store import _utc
 from market.services.research_shadow import ResearchShadowStore
 from market.services.research_shadow_models import check_sha, sha
@@ -62,19 +70,25 @@ def feature_evidence(news, captures, signal):
     return dict(evidence, sha256=sha(evidence))
 
 
-def audit(root, *, cutoff=None):
+def audit(root, *, cutoff=None, evaluate_frozen=False, cost_profiles=()):
     root = Path(root).resolve()
     cutoff = cutoff or datetime.now(timezone.utc)
-    if cutoff > datetime.now(timezone.utc):
+    if cutoff.utcoffset() is None or cutoff > datetime.now(timezone.utc):
         raise ValueError("Use actual research time or a past cutoff")
+    validate_profiles(cost_profiles)
+    plan = study_plan()
+    evaluate_now = evaluate_frozen and cutoff >= EVALUATION_LOCK
+    if evaluate_now:
+        cutoff = EVALUATION_LOCK
     news = ResearchNewsStore(root / "v3-news-observations.sqlite3")
     predictions = ResearchShadowStore(root / "v3-prospective-predictions.sqlite3")
     outcomes = ResearchShadowOutcomeStore(root / "v3-shadow-outcomes.sqlite3")
     captures = capture_history(news, cutoff) if news.path.is_file() else {}
+    observed = set(observed_signals(root, cutoff))
     prediction_rows = predictions.history(as_of=cutoff, limit=1000) if predictions.path.is_file() else []
     if len(prediction_rows) == 1000:
         raise ValueError("Prediction archive bound reached; inspect a bounded cohort before evaluating")
-    outcome_rows = outcomes.snapshot(as_of=cutoff) if outcomes.path.is_file() else []
+    outcome_rows = outcomes.snapshot(as_of=cutoff, max_records=4000) if outcomes.path.is_file() else []
     latest_outcomes = {}
     for envelope in outcome_rows:
         item = envelope["record"]
@@ -84,20 +98,34 @@ def audit(root, *, cutoff=None):
     by_signal = {}
     for envelope in prediction_rows:
         record = envelope["record"]
-        if (record["exchange"], record["symbol"]) != ("TWSE", "2330"):
+        if ((record["exchange"], record["symbol"]) != ("TWSE", "2330")
+                or record.get("mode") != "prospective_shadow"):
             continue
         key = (record["horizon"], record["signal_at"])
         by_signal.setdefault(key, []).append(envelope)
+    all_signals = sorted(observed | {signal for _, signal in by_signal})
     summaries = {}
+    calendar = ResearchCalendarStore(root / "v3-calendar-observations.sqlite3")
+    sessions = []
+    if evaluate_now and calendar.path.is_file():
+        sessions = calendar.sessions_as_of(exchange="TWSE", since=START, until=EVALUATION_LOCK.date(),
+                                           prediction_at=TRAIN_LOCK)["sessions"]
+    controls = {}
     for horizon in (3, 5):
         exclusions = Counter()
         signals = []
         news_and_label = 0
-        for (h, signal_text), variants in sorted(by_signal.items()):
-            if h != horizon:
-                continue
+        matched = []
+        for signal_text in all_signals:
+            variants = by_signal.get((horizon, signal_text), ())
             signal = datetime.fromisoformat(signal_text)
-            frame = feature_evidence(news, captures, signal)
+            signal_day = signal.astimezone(TAIPEI).date()
+            if signal_text not in controls:
+                identities = [v["record"] for period in (3, 5)
+                              for v in by_signal.get((period, signal_text), ())]
+                controls[signal_text] = (feature_evidence(news, captures, signal),
+                                         control_evidence(root, signal, identities))
+            frame, control = controls[signal_text]
             candidates = [latest_outcomes.get(v["record_sha256"]) for v in variants]
             compatible = [r for r in candidates if r and r["status"] == "settled_research"
                           and r["eligible_for_target_matched_research_evaluation"] is True
@@ -106,26 +134,51 @@ def audit(root, *, cutoff=None):
             reasons = []
             if frame["features"] is None:
                 reasons.append("missing_point_in_time_news_bulletin")
-            if not compatible:
-                reasons.append("no_mature_target_matched_cash_label")
-            else:
-                labels = {sha(r["label"]) for r in compatible}
-                if len(labels) != 1:
-                    reasons.append("conflicting_cash_label_for_same_signal")
+            label_cutoff = min(cutoff, TRAIN_LOCK) if signal_day <= TRAIN_END else cutoff
+            label, missing_cash = (realized_cash(root, signal, horizon, label_cutoff, cost_profiles)
+                                   if signal_text in observed else (None, ["missing_natural_daily_feature_snapshot"]))
+            reasons.extend(missing_cash)
             if not reasons:
                 news_and_label += 1
-            # No existing short-daily PIT adapter emits a full A/B control
-            # snapshot. Do not treat a partial price-only input as both arms.
-            reasons.append("point_in_time_full_non_news_control_not_connected")
+            reasons.extend(control["missing"])
+            if not reasons and label is not None:
+                entry = date.fromisoformat(label["entry_date"])
+                exit_date = date.fromisoformat(label["exit_date"])
+                known_at = datetime.fromisoformat(label["available_at"])
+                outcome_values = tuple(Decimal(label[field]) for field in (
+                    "net_total_return", "gross_total_return", "max_adverse_wealth_bound"))
+                if not all(value.is_finite() for value in outcome_values) or not (
+                    signal_day < entry <= exit_date <= known_at.astimezone(TAIPEI).date()
+                    and known_at <= cutoff
+                ):
+                    raise ValueError("P4 outcome dates or amounts are inconsistent")
+                matched.append(dict(
+                    sample=ForecastSample("2330", signal_day, entry, exit_date, (), *outcome_values),
+                    label_known_at=known_at, vectors=vectors(control, frame["features"]),
+                    structured=any(f["eligible_events"] or f["event_topic_counts"] for f in frame["features"].values()),
+                    evidence_sha256=sha(dict(control=control["sha256"], news=frame["sha256"], label=label))))
             exclusions.update(reasons)
             signals.append(dict(signal_at=signal_text, prediction_variants=len(variants),
                 news_status=frame["status"], news_sha256=frame.get("sha256"),
-                mature_target_matched=bool(compatible), missing=reasons))
+                control_sha256=control.get("sha256"), ttm_margin_status=control.get("ttm_margin_status"),
+                mature_target_matched=label is not None, saved_prediction_label_count=len(compatible),
+                natural_feature_snapshot=signal_text in observed, missing=reasons))
+        comparison = (evaluate(matched, sessions) if evaluate_now and sessions else
+                      dict(status="blocked_official_split_calendar" if evaluate_now else
+                           "awaiting_frozen_observation_window" if evaluate_frozen else "preflight",
+                           metrics=None, fit_calls=0))
         summaries[str(horizon)] = dict(unique_signal_dates=len(signals), news_and_mature_label_dates=news_and_label,
             exclusion_counts=dict(exclusions), signals=signals,
-            matched_samples=0, fit_calls=0, metrics=None)
-    return dict(schema="p4-news-matched-coverage-v1", status="blocked_data", scope="TWSE:2330",
+            matched_samples=len(matched), matched_evidence_sha256=sha([r["evidence_sha256"] for r in matched]),
+            **comparison)
+    fits = sum(item["fit_calls"] for item in summaries.values())
+    blockers = sorted({reason for item in summaries.values() for reason in item["exclusion_counts"]})
+    return dict(schema="p4-news-matched-coverage-v3", status="evaluated_research" if fits else "blocked_data",
+        scope="TWSE:2330",
         checked_at=_utc(cutoff), observed_official_bulletin_dates=sorted(captures),
-        all_source_coverage="unknown", arms=ARMS, horizons=summaries,
-        primary_blockers=["no_qualified_matched_cohort", "point_in_time_full_non_news_control_not_connected"],
-        fit_calls=0, mysql_writes=0, requests=0, research_only=True, servable=False)
+        all_source_coverage="unknown", arms=ARMS, plan=plan, plan_sha256=sha(plan), horizons=summaries,
+        cost_periods=[dict(version=p.version, valid_from=p.valid_from.isoformat(),
+                           valid_through=p.valid_through.isoformat(), tick_rule=p.tick_rule_version)
+                      for p in cost_profiles],
+        primary_blockers=blockers or (["frozen_forward_study_not_evaluated"] if not fits else []),
+        fit_calls=fits, mysql_writes=0, requests=0, research_only=True, servable=False)

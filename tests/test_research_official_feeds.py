@@ -62,6 +62,17 @@ def test_forecast_and_reference_cash_fields_remain_distinct_from_action_ledger()
         assert item["announced_at"] is None
 
 
+def test_monthly_revenue_capture_retains_only_scoped_company_and_original_decimal():
+    rows = [{"公司代號": "2603"}, {"公司代號": "2330", "資料年月": "11510",
+             "出表日期": "1151120", "營業收入-去年同月增減(%)": "-3.121"}]
+    item, = parse_feed("twse_2330_monthly_revenue", rows, fetched_at=NOW)
+    assert item["event_key"] == "2330:2026-10-31"
+    assert item["month_yoy_pct"] == "-3.121" and item["published_at"] is None
+    rows[1]["出表日期"] = "1151121"
+    with pytest.raises(ValueError, match="value or date"):
+        parse_feed("twse_2330_monthly_revenue", rows, fetched_at=NOW)
+
+
 def test_provider_bounded_decode_and_schema_failure_are_sanitized():
     class Response(BytesIO):
         status = 200
@@ -101,6 +112,28 @@ def test_throttle_and_failure_keep_last_good_versions_and_first_seen(tmp_path):
     assert store.observations_as_of(**query, prediction_at=later)[0] == first
     assert datetime.fromisoformat(store.status()[0]["next_attempt_at"]) == later+timedelta(seconds=10000)
     assert store.runs()[0]["status"] == "failed"
+
+
+def test_strict_event_lookup_needs_observation_and_committed_http_receipt(tmp_path):
+    store = ResearchPublicFeedStore(tmp_path / "official.sqlite3")
+    store.initialize()
+    key = "twse_total_return"
+    committed = NOW + timedelta(seconds=2)
+    token = store.claim_job("official-feed:"+key, now=NOW, seconds=120)
+    run = store.start_run("official-feed:"+key, {}, now=NOW, lease_token=token)
+    store.reserve(key, token=token, now=NOW)
+    result = FakeProvider().fetch(key, clock=lambda: NOW)
+    store.commit_feed(key, result, token=token, run_id=run, committed_at=committed)
+    query = dict(source_key=key, event_keys=["2026-11-19"], require_committed=True)
+    assert store.observations_for_events(**query, prediction_at=NOW) == []
+    row, = store.observations_for_events(**query, prediction_at=committed)
+    assert row["available_at"] == row["first_seen_at"]
+    assert row["committed_at"] == committed.isoformat(timespec="microseconds")
+    assert row["response_sha256"] == "a"*64
+    with store._connect("rw") as connection:
+        connection.execute("UPDATE research_public_feed SET members_sha256=?", ("b"*64,))
+    with pytest.raises(ValueError, match="receipt"):
+        store.observations_for_events(**query, prediction_at=committed)
 
 
 def test_revisions_restore_previous_content_without_reviving_old_first_seen(tmp_path):

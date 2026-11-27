@@ -169,6 +169,11 @@ if ($Action -eq "run") {
         $config.allow_control_writes)) {
         throw 'Official TWSE 2330 research news opt-in requires the existing read-only TWSE data task.'
     }
+    $capturePriorFlow = $config.PSObject.Properties.Name -contains 'capture_2330_prior_finmind'
+    if ($capturePriorFlow -and (!$captureNews -or $config.capture_2330_prior_finmind -isnot [bool] -or
+        !$config.capture_2330_prior_finmind)) {
+        throw 'FinMind P4 research opt-in requires the authorized TWSE 2330 research news job.'
+    }
     $validation = @{
         Action = "plan"; JobKind = $JobKind; PythonPath = $config.python; Exchange = $config.exchange
         Symbols = $config.symbols; LookbackDays = $config.lookback_days
@@ -217,13 +222,24 @@ if ($Action -eq "run") {
         try {
             if ($JobKind -in @('official_daily','fugle_readonly')) { $env:DJANGO_SETTINGS_MODULE = "config.readonly_acceptance_settings" }
             $log = Join-Path $WorkRoot ("v3-task-" + [guid]::NewGuid().ToString("N") + ".log")
-            & $config.python @arguments *> $log
-            $code = $LASTEXITCODE
+            # Windows PowerShell can treat redirected native stderr as a
+            # terminating error. Preserve the child result and reach P4.
+            $previousErrorPolicy = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $config.python @arguments *> $log
+                $code = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $previousErrorPolicy }
             Get-Content -LiteralPath $log
             if ($captureNews) {
                 $newsLog = Join-Path $WorkRoot ("v3-research-news-task-" + [guid]::NewGuid().ToString("N") + ".log")
-                & $config.python manage.py capture_2330_research_news --scheduled --execute *> $newsLog
-                $newsCode = $LASTEXITCODE
+                $newsArguments = @('manage.py', 'capture_2330_research_news', '--scheduled', '--execute')
+                if ($capturePriorFlow) { $newsArguments += '--with-prior-finmind' }
+                try {
+                    $ErrorActionPreference = 'Continue'
+                    & $config.python @newsArguments *> $newsLog
+                    $newsCode = $LASTEXITCODE
+                } finally { $ErrorActionPreference = $previousErrorPolicy }
                 Get-Content -LiteralPath $newsLog
                 if ($newsCode -ne 0) { Write-Warning "Official news capture failed ($newsCode); see separate research log." }
             }

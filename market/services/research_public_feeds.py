@@ -163,7 +163,7 @@ class ResearchPublicFeedStore(ResearchPriceStore):
             output.append({**json.loads(row[3]), "available_at": row[1], "first_seen_at": row[1], "revision": row[2]})
         return output
 
-    def observations_for_events(self, *, source_key, event_keys, prediction_at):
+    def observations_for_events(self, *, source_key, event_keys, prediction_at, require_committed=False):
         """Bounded exact-event lookup, including older retained daily batches.
 
         This does not fetch, reparse or change the latest-feed cursor.
@@ -173,21 +173,39 @@ class ResearchPublicFeedStore(ResearchPriceStore):
                 or any(not isinstance(key,str) or len(key)>64 or not key for key in event_keys)):
             raise ValueError('At most 21 distinct official event keys required')
         placeholders=','.join('?' for _ in event_keys)
+        results = []
+        cutoff = _utc(prediction_at)
         with self._connect('ro') as connection:
-            rows=connection.execute(f"""SELECT event_key,available_at,revision,payload_json,payload_sha256 FROM (
+            rows=connection.execute(f"""SELECT id,event_key,available_at,revision,payload_json,payload_sha256 FROM (
                 SELECT *,ROW_NUMBER() OVER(PARTITION BY event_key ORDER BY available_at DESC,id DESC) AS rank
                 FROM research_public_observation WHERE source_key=? AND available_at<=?
                 AND event_key IN ({placeholders})
-                ) WHERE rank=1 ORDER BY event_key""",(source_key,_utc(prediction_at),*event_keys)).fetchall()
-        result=[]
-        for event,available,revision,raw,digest in rows:
-            if hashlib.sha256(raw.encode()).hexdigest()!=digest:
-                raise ValueError('Official event integrity failure')
-            payload=json.loads(raw)
-            if payload['event_key']!=event or payload['source_key']!=source_key or payload['source']!=SOURCES[source_key]['url']:
-                raise ValueError('Official event identity mismatch')
-            result.append(dict(payload,available_at=available,first_seen_at=available,revision=revision))
-        return result
+                ) WHERE rank=1 ORDER BY event_key""",(source_key,cutoff,*event_keys)).fetchall()
+            for row_id,event,available,revision,raw,digest in rows:
+                if hashlib.sha256(raw.encode()).hexdigest()!=digest:
+                    raise ValueError('Official event integrity failure')
+                payload=json.loads(raw)
+                if payload['event_key']!=event or payload['source_key']!=source_key or payload['source']!=SOURCES[source_key]['url']:
+                    raise ValueError('Official event identity mismatch')
+                if require_committed:
+                    receipt = connection.execute("""SELECT f.response_sha256, j.finished_at, f.members_json, f.members_sha256
+                        FROM research_public_feed f JOIN research_job_run j
+                        ON j.job_key=? AND j.status='committed' AND j.finished_at BETWEEN f.fetched_at AND ?
+                        AND json_extract(j.result_json,'$.response_sha256')=f.response_sha256
+                        AND json_extract(j.result_json,'$.fetched_at')=f.fetched_at
+                        WHERE f.source_key=? AND f.fetched_at=? AND json_extract(j.result_json,'$.requests')=1
+                        AND json_extract(j.result_json,'$.http_status')=200 LIMIT 1""",
+                        ('official-feed:'+source_key,cutoff,source_key,available)).fetchone()
+                    if receipt is None:
+                        continue
+                    response_sha, committed, members, member_sha = receipt
+                    if (re.fullmatch('[a-f0-9]{64}',response_sha) is None
+                            or hashlib.sha256(members.encode()).hexdigest()!=member_sha
+                            or row_id not in json.loads(members)):
+                        raise ValueError('Official event does not match its response receipt')
+                    payload.update(response_sha256=response_sha,committed_at=committed)
+                results.append(dict(payload,available_at=available,first_seen_at=available,revision=revision))
+        return results
 
     def status(self):
         with self._connect("ro") as connection:
@@ -245,14 +263,17 @@ def official_input_readiness(store, *, prediction_at):
         daily = source["kind"] == "daily_security_quotes"
         rows = store.observations_as_of(source_key=key, prediction_at=prediction_at,
                                         latest_members_only=not benchmark)
-        dates = [row["trade_date"] if benchmark or daily else row["effective_date"] for row in rows]
+        monthly = source["kind"] == "monthly_revenue_yoy"
+        date_field = "trade_date" if benchmark or daily else "period_end" if monthly else "effective_date"
+        dates = [row[date_field] for row in rows]
         output.append({"source_key": key, "exchange": source["exchange"], "kind": source["kind"],
             "known_rows": len(rows), "first_date": min(dates, default=None), "last_date": max(dates, default=None),
             "source_cutoff": max((row["available_at"] for row in rows), default=None),
             "label_input_status": "blocked_data", "usable_for_labels": False,
             "missing_reason": ("daily_quotes_require_ordinary_filter_actions_execution_and_benchmark_evidence" if daily else
                 (("official_benchmark_has_no_open_levels" if rows else "no_known_benchmark_rows")
-                if benchmark else "forecast_or_reference_is_not_complete_corporate_action_history")),
+                if benchmark else "monthly_revenue_feature_only" if monthly
+                else "forecast_or_reference_is_not_complete_corporate_action_history")),
             "dataset": source["dataset"], "source": source["url"]})
     return {"as_of": _utc(prediction_at), "feeds": output,
             "tpex_benchmark_status": "blocked_license_verification",
