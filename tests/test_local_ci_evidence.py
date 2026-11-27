@@ -95,3 +95,51 @@ def test_cli_sets_isolation_before_pytest_and_writes_lifecycle(tmp_path, monkeyp
     assert final["state"] == "success"
     assert final["counts"]["passed"] == 1
     assert "private_test_name" not in str(final)
+
+
+def test_javascript_check_records_node_version_and_command_outcomes(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "BASE", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "git_identity", lambda _: ("abc12345", False))
+    calls = []
+
+    def invoke(args, **kwargs):
+        assert kwargs["cwd"] == tmp_path
+        assert "NODE_OPTIONS" not in runner.os.environ
+        pending, = evidence.read_records(tmp_path)["runs"]
+        assert pending["kind"] == "javascript" and pending["state"] == "running"
+        calls.append(args)
+        if args == ["node", "--version"]:
+            assert pending["node"] is None
+            return SimpleNamespace(stdout="v22.7.0\n", returncode=0)
+        assert pending["node"] == "22.7.0"
+        # A failed first syntax check must not hide later suite outcomes.
+        return SimpleNamespace(returncode=7 if len(calls) == 2 else 0)
+
+    with patch.dict(runner.os.environ, {"NODE_OPTIONS": "never inherit"}), patch.object(
+        runner.subprocess, "run", side_effect=invoke,
+    ):
+        assert runner.main(["--scope", "javascript"]) == 7
+    final, = evidence.read_records(tmp_path)["runs"]
+    assert calls == [["node", "--version"], *[["node", *args] for args in runner.JS_CHECKS]]
+    assert final["state"] == "failure" and final["node"] == "22.7.0"
+    assert "python" not in final
+    assert final["counts"]["passed"] == 3 and final["counts"]["failed"] == 1
+
+
+def test_missing_node_never_appears_as_a_pass(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "BASE", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "git_identity", lambda _: (None, None))
+    with patch.dict(runner.os.environ), patch.object(runner.subprocess, "run", side_effect=FileNotFoundError):
+        assert runner.main(["--scope", "javascript"]) == 4
+    final, = evidence.read_records(tmp_path)["runs"]
+    assert final["state"] == "unavailable" and final["node"] is None
+    assert final["counts"] is None
+
+
+def test_javascript_version_is_required_for_completed_pass(tmp_path):
+    evidence.write_record(tmp_path, "a" * 32, row(kind="javascript", node=None))
+    evidence.write_record(tmp_path, "b" * 32, row(kind="javascript", node="22.7.0"))
+    final, = evidence.read_records(tmp_path)["runs"]
+    assert final["id"] == "b" * 32 and final["node"] == "22.7.0"

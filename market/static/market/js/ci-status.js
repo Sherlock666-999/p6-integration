@@ -28,14 +28,18 @@
     for (const run of runs) {
       if (!run) continue;
       const row = document.createElement("li");
-      const scope = run.kind === "frontend" ? "前端相關 Python 測試" : "完整回歸";
+      const isJs = run.kind === "javascript";
+      const scope = isJs ? "JavaScript 前端檢查" :
+        run.kind === "frontend" ? "前端相關 Python 測試" : "完整 Python 回歸";
+      const runtime = isJs ? "Node.js " + (run.node || "版本不明") : "Python " + run.python;
       const status = Object.hasOwn(labels, run.state) ? labels[run.state] : labels.unknown;
       const marker = run.dirty === true ? "（含未提交修改）" : run.dirty === null ? "（未確認工作樹）" : "";
       const c = run.counts;
-      row.textContent = scope + " · " + status + " · Python " + run.python + " · " +
-        (run.sha || "版本不明") + marker + " · " + time(run.updated_at) +
-        (c ? " · 通過 " + c.passed + "／失敗 " + c.failed + "／跳過 " + c.skipped +
-          "／預期失敗 " + c.xfail + "／非預期通過 " + c.xpass + "／收集錯誤 " + c.collection_errors : "");
+      const result = !c ? "" : isJs ? " · 檢查指令：通過 " + c.passed + "／失敗 " + c.failed :
+        " · 通過 " + c.passed + "／失敗 " + c.failed + "／跳過 " + c.skipped +
+        "／預期失敗 " + c.xfail + "／非預期通過 " + c.xpass + "／收集錯誤 " + c.collection_errors;
+      row.textContent = scope + " · " + status + " · " + runtime + " · " +
+        (run.sha || "版本不明") + marker + " · " + time(run.updated_at) + result;
       rows.append(row);
     }
     const summary = rows.childNodes.length ? "只列由專案的隔離驗收指令留下的本機紀錄；不會上傳 GitHub。" :
