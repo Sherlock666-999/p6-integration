@@ -96,7 +96,9 @@ def test_disabled_status_never_calls_github_and_home_has_versioned_asset():
         page = c.get("/")
         response = c.get("/local/ci-status/")
         query.assert_not_called()
-    assert response.json() == {"state": "disabled", "runs": [], "checked_at": None}
+    assert response.json()["state"] == "disabled"
+    assert response.json()["runs"] == []
+    assert "local_results" in response.json()
     assert response["Cache-Control"] == "no-store"
     assert page.status_code == 200
     assert "測試紀錄" in page.content.decode()
@@ -140,6 +142,6 @@ def test_local_json_is_derived_from_snapshot_only():
     c = Client(HTTP_HOST="localhost:8125")
     data = {"state": "live", "checked_at": "2026-11-26T15:48:52+00:00", "runs": []}
     with patch("market.page_views.snapshot.get", return_value=data) as query:
-        assert c.get("/local/ci-status/").json() == data
+        assert {k: v for k, v in c.get("/local/ci-status/").json().items() if k != "local_results"} == data
         query.assert_called_once_with("test-secret")
         assert c.post("/local/ci-status/").status_code == 405

@@ -1,12 +1,13 @@
-from django.conf import settings
 from urllib.parse import urlsplit
+
+from django.conf import settings
 
 from django.http import Http404, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
-
 from market.services.ci_status import snapshot
+from market.services.local_ci_evidence import read_records
 
 
 def _is_local(request):
@@ -30,7 +31,7 @@ def ci_status(request):
     else:
         state = "not_configured" if settings.LOCAL_CI_STATUS_ENABLED else "disabled"
         result = {"state": state, "runs": [], "checked_at": None}
-    response = JsonResponse(result)
+    response = JsonResponse({**result, "local_results": read_records(settings.BASE_DIR)})
     response["Cache-Control"] = "no-store"
     return response
 

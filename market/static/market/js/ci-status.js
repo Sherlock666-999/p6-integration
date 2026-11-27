@@ -4,10 +4,13 @@
   if (!panel) return;
   const message = document.getElementById("ci-status-message");
   const list = document.getElementById("ci-status-runs");
+  const localMessage = document.getElementById("ci-local-message");
+  const localList = document.getElementById("ci-local-runs");
   const labels = Object.freeze({
     success: "通過", failure: "失敗", running: "執行中", queued: "排隊中",
     action_required: "需處理", cancelled: "已取消", skipped: "已略過",
     neutral: "中立", stale: "已失效", unknown: "未知",
+    interrupted: "已中斷", unavailable: "未完成", unconfirmed: "未回報完成",
   });
   const dateFormat = new Intl.DateTimeFormat("zh-TW", {
     dateStyle: "short", timeStyle: "short", timeZone: "Asia/Taipei",
@@ -19,7 +22,31 @@
   let timer;
   let pending = false;
 
+  function renderLocal(data) {
+    const runs = Array.isArray(data?.runs) ? data.runs.slice(0, 8) : [];
+    const rows = document.createDocumentFragment();
+    for (const run of runs) {
+      if (!run) continue;
+      const row = document.createElement("li");
+      const scope = run.kind === "frontend" ? "前端相關 Python 測試" : "完整回歸";
+      const status = Object.hasOwn(labels, run.state) ? labels[run.state] : labels.unknown;
+      const marker = run.dirty === true ? "（含未提交修改）" : run.dirty === null ? "（未確認工作樹）" : "";
+      const c = run.counts;
+      row.textContent = scope + " · " + status + " · Python " + run.python + " · " +
+        (run.sha || "版本不明") + marker + " · " + time(run.updated_at) +
+        (c ? " · 通過 " + c.passed + "／失敗 " + c.failed + "／跳過 " + c.skipped +
+          "／預期失敗 " + c.xfail + "／非預期通過 " + c.xpass + "／收集錯誤 " + c.collection_errors : "");
+      rows.append(row);
+    }
+    const summary = rows.childNodes.length ? "只列由專案的隔離驗收指令留下的本機紀錄；不會上傳 GitHub。" :
+      (!data || data.state === "unavailable" ? "目前無法讀取本機測試紀錄。" : "尚無本機紀錄。用 python -m ops.run_local_tests --scope frontend 開始。");
+    if (localMessage.textContent !== summary) localMessage.textContent = summary;
+    localList.hidden = rows.childNodes.length === 0;
+    if (localList.textContent !== rows.textContent) localList.replaceChildren(rows);
+  }
+
   function render(data) {
+    renderLocal(data.local_results);
     const rows = document.createDocumentFragment();
     const runs = Array.isArray(data.runs) ? data.runs.slice(0, 8) : [];
     for (const run of runs) {
