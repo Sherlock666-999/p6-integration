@@ -30,8 +30,10 @@ def assemble_intraday_cash_inputs(root,*,signal_at,horizon,as_of,profile,entry_r
     snapshot=None
     if features.path.is_file():snapshot=features.load_feature(exchange='TWSE',symbol='2330',prediction_at=signal_at,feature_version=FEATURE_VERSION)
     from market.services.research_minute_cache import SOURCE as CACHE_SOURCE
-    minute_source=snapshot['features'].get('provenance',{}).get('source',CACHE_SOURCE) if snapshot else CACHE_SOURCE
-    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root,source=minute_source)
+    from market.services.research_intraday_lineage import WARMUP_POLICY
+    provenance=snapshot['features'].get('provenance',{}) if snapshot else {}
+    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root,
+        source=provenance.get('source',CACHE_SOURCE),reviewed_warmup=provenance.get('warmup_policy')==WARMUP_POLICY)
     missing=['input:'+reason for reason in rebuilt['missing_reasons']]
     if snapshot is None:missing.append('observed_intraday_feature_snapshot_missing')
     elif (snapshot['features']!=rebuilt or snapshot['input_sha256']!=rebuilt['input_sha256']

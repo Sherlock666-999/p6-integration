@@ -51,16 +51,35 @@ def available_today(prices,day,now):
     return [row for row in rows if row.volume_shares is not None and row.volume_shares>0]
 
 
+def save_m1_snapshot(root, prices, calendars, signal):
+    from market.services.research_features import ResearchFeatureStore
+    from market.services.research_intraday_inputs import FEATURE_VERSION, build_intraday_input, validate_intraday_input
+    row=build_intraday_input(prices,calendars,signal_at=signal,receipt_root=root,source=SOURCE,reviewed_warmup=True)
+    result=dict(status=row['status'],missing=row['missing_reasons'],
+                receipt_status=row['source_receipt_status'],inserted=0)
+    if row['status']=='ready_intraday_input':
+        validate_intraday_input(row,receipt_root=root)
+        features=ResearchFeatureStore(checked_path(root,'v3-intraday-feature-observations.sqlite3'))
+        features.initialize()
+        result['inserted']=int(features.save_feature(exchange='TWSE',symbol='2330',prediction_at=signal,
+            feature_version=FEATURE_VERSION,input_sha256=row['input_sha256'],
+            source_cutoff=datetime.fromisoformat(row['source_cutoff']),features=row))
+    return result
+
+
 def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetime.now(timezone.utc),
-              pause=sleep,collector=collect_current):
+              pause=sleep,collector=collect_current,single_m1_slot=False):
     root=root_path(root);now=clock();_utc(now)
-    if set(versions)!={3,5} or type(execute) is not bool or now>datetime.now(timezone.utc):
+    if (set(versions)!={3,5} or type(execute) is not bool or type(single_m1_slot) is not bool
+            or now>datetime.now(timezone.utc)):
         raise ValueError('Explicit two pinned research horizons and actual clock required')
     for value in versions.values():check_sha(value)
     slot,signal=slot_at(now)
     report=dict(scope='TWSE2330',slot=slot,signal_at=_utc(signal) if signal else None,
         mode='execute' if execute else 'dry_run',requests=0,fit_calls=0,mysql_writes=0,
         snapshots_inserted=0,scores={},settlement=None,research_only=True,servable=False)
+    if single_m1_slot and (signal is None or signal.astimezone(TAIPEI).time()!=time(10,30)):
+        return dict(report,status='idle_outside_m1_clock')
     if slot=='idle':
         return dict(report,status='idle_outside_live_clock')
     calendar_path=checked_path(root,'v3-calendar-observations.sqlite3')
@@ -74,7 +93,7 @@ def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetim
     opened=day in calendar['sessions']
     if slot!='close' and not opened:
         return dict(report,status='closed')
-    if slot!='close':
+    if slot!='close' and not single_m1_slot:
         runs=registered(root,now)
         if any((h,versions[h]) not in runs for h in (3,5)):
             return dict(report,status='blocked_pinned_models')
@@ -86,7 +105,7 @@ def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetim
                 return dict(report,status=ready['status'])
             from market.services.research_historical_minute_proxy_setup import fill_warmup
             return dict(report,**fill_warmup(root,ready))
-        if ready['status']!='warmup_ready':
+        if ready['status']!='warmup_ready' and not single_m1_slot:
             return dict(report,status='blocked_warmup',missing_dates=ready['missing_dates'])
     if not execute:
         return dict(report,status='planned_current_slot')
@@ -112,7 +131,18 @@ def run_cycle(root,*,versions,permission_file,execute=False,clock=lambda:datetim
     current=clock()
     if not signal<=current<=signal+WINDOW:
         return dict(report,status='outside_live_window')
-    # This price-only proxy uses its own features, never writes an M1 snapshot.
+    if single_m1_slot:
+        try:
+            report['m1']=save_m1_snapshot(root,prices,calendars,signal)
+        except (OSError,ValueError,KeyError,TypeError):
+            report['m1']=dict(status='blocked_receipt_or_input_validation',inserted=0)
+        report['snapshots_inserted']=report['m1']['inserted']
+        if ready['status']!='warmup_ready':
+            return dict(report,status=report['m1']['status'])
+        runs=registered(root,current)
+        if any((h,versions[h]) not in runs for h in (3,5)):
+            return dict(report,status='m1_checked_proxy_model_unavailable')
+    # Price-only proxy inference retains its independent archive and contract.
     for h in (3,5):
         value=run_score(root,horizon=h,version=versions[h],signal_at=signal,execute=True,use_historical_warmup=True,clock=clock)
         report['scores'][str(h)]={k:v for k,v in value.items() if k!='record'}

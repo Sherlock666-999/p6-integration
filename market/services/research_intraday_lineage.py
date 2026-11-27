@@ -1,13 +1,62 @@
 """Offline verification of actual minute receipts; never authorizes HTTP access."""
-from datetime import datetime,time
+from datetime import date,datetime,time
 from decimal import Decimal
 from pathlib import Path
 import hashlib,json,re
+from urllib.parse import parse_qs,urlsplit
 from market.providers.minute_candles import parse_minute_payload
 from market.services.research_intraday_labels import IntradayMinuteReceipt
 from market.services.research_price_store import PriceObservation,_utc
 from market.services.research_shadow_models import sha
 from market.services.research_total_return import TAIPEI
+
+WARMUP_POLICY='verified-completed-historical-prior-sessions-v1'
+
+
+def historical_warmup_proofs(rows,root,signal):
+    from market.services.research_historical_minute_backfill import RECEIPTS,SCHEMA,SOURCE,historical_url
+    proofs={};packets={};total_bytes=0
+    for raw in rows:
+        row=PriceObservation(*raw[:4],*map(datetime.fromisoformat,raw[4:8]),raw[8],*map(Decimal,raw[9:13]),raw[13]);row.row()
+        digest=row.revision
+        if digest not in proofs:
+            if len(proofs)>=10 or not re.fullmatch('[a-f0-9]{64}',digest):
+                raise ValueError('Invalid historical warmup receipt count or identity')
+            folder=root/RECEIPTS;body_path=folder/(digest+'.body');meta_path=folder/(digest+'.json')
+            if folder.is_symlink() or body_path.is_symlink() or meta_path.is_symlink():
+                raise ValueError('Historical receipt aliases are not allowed')
+            if body_path.stat().st_size>5_000_000 or meta_path.stat().st_size>16_000:
+                raise ValueError('Historical warmup receipt exceeds byte budget')
+            body=body_path.read_bytes();total_bytes+=len(body)
+            if total_bytes>50_000_000:
+                raise ValueError('Historical warmup total receipt budget exceeded')
+            meta=json.loads(meta_path.read_text(encoding='utf-8'))
+            body_sha=hashlib.sha256(body).hexdigest()
+            url=meta['source_url'];query=parse_qs(urlsplit(url).query)
+            first=date.fromisoformat(query['from'][0]);last=date.fromisoformat(query['to'][0])
+            received=datetime.fromisoformat(meta['received_at']);_utc(received)
+            if (meta['schema']!=SCHEMA or meta['revision']!=digest or meta['body_sha256']!=body_sha
+                    or digest!=sha([url,body_sha]) or url!=historical_url(first,last)
+                    or not 0<=(last-first).days<20 or not last<received.astimezone(TAIPEI).date()
+                    or received>signal or meta['historical_pit_certified'] is not False
+                    or not re.fullmatch('[a-f0-9]{64}',meta['permission_sha256'])):
+                raise ValueError('Historical warmup receipt is out of scope or SHA-mismatched')
+            doc=json.loads(body.decode('utf-8'),parse_float=Decimal)
+            if (not isinstance(doc,dict) or doc.get('exchange')!='TWSE'
+                    or doc.get('market','TSE')!='TSE' or doc.get('type','EQUITY')!='EQUITY'):
+                raise ValueError('Historical warmup receipt market does not match')
+            bars=parse_minute_payload(doc,'2330')
+            if not 1<=len(bars)<=20*266 or any(not first<=b.started_at.astimezone(TAIPEI).date()<=last for b in bars):
+                raise ValueError('Historical warmup rows exceed source scope')
+            proofs[digest]=meta
+            packets[digest]=(received,{b.started_at:b for b in bars})
+        received,by_start=packets[digest];bar=by_start.get(row.bar_start_at)
+        if (row.source!=SOURCE or bar is None or bar.volume_lots is None
+                or row.bar_start_at.astimezone(TAIPEI).date()>=signal.astimezone(TAIPEI).date()
+                or row.bar_end_at>received or row.available_at!=received or row.first_seen_at!=received
+                or (row.open,row.high,row.low,row.close,row.volume_shares)!=(bar.open,bar.high,bar.low,bar.close,bar.volume_lots*1000)):
+            raise ValueError('Historical warmup row does not match an eligible retained receipt')
+    return [proofs[digest] for digest in sorted(proofs)]
 
 
 def original_minute_receipt_proofs(payload,root):
@@ -15,6 +64,12 @@ def original_minute_receipt_proofs(payload,root):
     root=Path(root).resolve();signal=datetime.fromisoformat(payload['prediction_at']);proofs={};size=0
     rows=payload['provenance']['minute_rows']
     if not rows:raise FileNotFoundError('No observed minute lineage')
+    if payload['provenance'].get('warmup_policy')==WARMUP_POLICY:
+        from market.services.research_historical_minute_backfill import SOURCE as HISTORICAL_SOURCE
+        historical=[row for row in rows if row[3]==HISTORICAL_SOURCE]
+        live=[row for row in rows if row[3]!=HISTORICAL_SOURCE]
+        live_only=dict(payload,provenance=dict(source=payload['provenance']['source'],minute_rows=live))
+        return original_minute_receipt_proofs(live_only,root)+historical_warmup_proofs(historical,root,signal)
     revisions={r[8] for r in rows}
     if len(revisions)>32:raise ValueError('Minute source receipt count budget exceeded')
     bodies={}
