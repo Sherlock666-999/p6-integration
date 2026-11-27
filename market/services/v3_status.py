@@ -63,23 +63,28 @@ def latest_feature(root, *, exchange, symbol, as_of):
     if not path.is_file():
         return None
     from market.services.research_features import ResearchFeatureStore
+    from market.services.research_long_features import FEATURE_VERSION
+    legacy_version = "long-pit-components-v2-diagnostics"
     try:
         store = ResearchFeatureStore(path)
         with store._connect("ro") as connection:
             row = connection.execute("""SELECT prediction_at,feature_version FROM research_feature_snapshot
-                WHERE exchange=? AND symbol=? AND prediction_at<=? AND created_at<=? AND feature_version=?
-                ORDER BY prediction_at DESC LIMIT 1""",
-                (exchange,symbol,_utc(as_of),_utc(as_of),"long-pit-components-v2-diagnostics")).fetchone()
+                WHERE exchange=? AND symbol=? AND prediction_at<=? AND created_at<=? AND feature_version IN (?,?)
+                ORDER BY (feature_version=?) DESC, prediction_at DESC LIMIT 1""",
+                (exchange,symbol,_utc(as_of),_utc(as_of),FEATURE_VERSION,legacy_version,FEATURE_VERSION)).fetchone()
         if row is None:
             return None
         feature=store.load_feature(exchange=exchange,symbol=symbol,prediction_at=datetime.fromisoformat(row[0]),feature_version=row[1])
         payload=feature["features"]
-        if (payload.get("exchange")!=exchange or payload.get("symbol")!=symbol
+        if (not isinstance(payload, dict) or payload.get("exchange")!=exchange or payload.get("symbol")!=symbol
             or payload.get("as_of")!=row[0] or payload.get("source_cutoff")!=feature["source_cutoff"]
-            or feature["source_cutoff"] and datetime.fromisoformat(feature["source_cutoff"])>as_of):
+            or (feature["source_cutoff"] and _utc(datetime.fromisoformat(feature["source_cutoff"]))>row[0])):
             raise ValueError("saved long feature identity or cutoff mismatch")
+        if row[1]==FEATURE_VERSION and (payload.get("feature_version")!=FEATURE_VERSION
+                or payload.get("research_only") is not True or payload.get("servable") is not False):
+            raise ValueError("saved long feature is outside the current research contract")
         return feature
-    except (sqlite3.Error, ValueError, KeyError, TypeError):
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         raise ResearchStatusUnavailable() from None
 
 
@@ -91,8 +96,12 @@ def prediction_status(root, *, instrument, horizon, kind, as_of):
 
 def _prediction_payload(instrument,horizon,kind,as_of,status,feature):
     missing = ["no_approved_serving_model"]
+    research_input = None
     if feature:
-        missing.extend(feature["features"].get("missing_reasons", []))
+        snapshot = feature["features"]
+        missing.extend(snapshot.get("missing_reasons", []))
+        research_input = {"feature_version": snapshot.get("feature_version"), "status": snapshot.get("status"),
+                          "snapshot_at": snapshot["as_of"], "recorded_at": feature["created_at"]}
     else:
         missing.append("no_saved_input_snapshot_for_this_product")
     return {"symbol":instrument.symbol,"exchange":instrument.exchange,"name":instrument.name,
@@ -100,6 +109,7 @@ def _prediction_payload(instrument,horizon,kind,as_of,status,feature):
         "data_as_of":feature["source_cutoff"] if feature else None,
         "status":"research_only" if status["registered_artifacts"] else "unavailable",
         "validation_status":"unverified","confidence":"待驗證","model_version":None,
+        **({"research_input":research_input} if kind=="long_term" else {}),
         "probability":None,"expected_net_return":None,"downside_risk":None,"recommendation":None,
         "limit_price":None,"limit_range":None,"missing":missing,"servable":False,
         "reason":"尚無通過該期間驗證及發布審查的模型，暫不提供V3買進評級或勝率。"}

@@ -1,5 +1,7 @@
 # V3 唯讀狀態 API 契約
 
+2026-11-28，長期端點及總覽的 6／12 月產品優先讀取截至查詢時間已保存的現行研究快照。查詢當時尚無現行版本時，沿用已保存的 v2 診斷。新增 `research_input`，含 `feature_version`、`status`、`snapshot_at` 與 `recorded_at`，無快照時為 null。行情和財報來源截至時間仍用 `data_as_of`。這些欄位描述研究資料，正式建議、機率與預期報酬維持 null。
+
 2026-11-21前瞻核心增量：control_ledger.mode改為research_control_only，可描述candidate審查與新schema的研究shadow控制，仍不是正式serving；舊格式不能進前瞻shadow。首頁／公開端點仍不輸出未核准的shadow數字，predictions保持null，published_models=0。新ResearchShadowStore與歷史replay分表保存，不混稱事前預測或到期績效。本輪沒有8125實站驗收，見 V3_PROSPECTIVE_SHADOW_CORE_REPORT.md。
 
 2026-11-21增量：model-status及overview.model_status可附`control_ledger`（candidate_review_only、截至as_of事件數與chain head）與每產物`control_review`（控制狀態、修訂、紀錄時間、原因碼、事件SHA）。必須綁定相同模型／manifest SHA，排除as_of之後的控制紀錄；損壞／不一致安全503。這些是模型審查metadata，不是投資評級；published_models仍0，預測仍null，不公開操作者或路徑。今日只做隔離API與直接真實研究檔服務驗證，未在停止的8125上驗收。

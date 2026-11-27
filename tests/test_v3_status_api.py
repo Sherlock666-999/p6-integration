@@ -231,6 +231,37 @@ def test_long_feature_identity_and_recording_time_are_verified(tmp_path):
         latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=after_commit)
 
 
+def test_long_api_reads_current_feature_without_enabling_recommendation(tmp_path):
+    from django.utils import timezone as django_timezone
+    from market.services.research_features import ResearchFeatureStore
+    from market.services.research_long_features import FEATURE_VERSION
+    from market.services.research_price_store import _utc
+
+    store = ResearchFeatureStore(tmp_path/"v3-long-feature-observations.sqlite3")
+    store.initialize()
+    now = django_timezone.now()
+    current = now-timedelta(minutes=2)
+    for signal, version, reason in (
+        (now-timedelta(minutes=1), "long-pit-components-v2-diagnostics", "legacy_blocker"),
+        (current, FEATURE_VERSION, "corporate_action_coverage_not_complete"),
+    ):
+        payload = dict(exchange="TWSE",symbol="2330",as_of=_utc(signal),source_cutoff=_utc(signal),
+            feature_version=version,missing_reasons=[reason],status="blocked_data",research_only=True,servable=False)
+        store.save_feature(exchange="TWSE",symbol="2330",prediction_at=signal,feature_version=version,
+            input_sha256="a"*64,source_cutoff=signal,features=payload)
+
+    with override_settings(V3_RESEARCH_ROOT=tmp_path),patch("market.v3_views.Instrument.objects.filter") as query:
+        query.return_value.order_by.return_value.first.return_value=instrument()
+        response = Client().get("/api/v3/long-term/2330/?horizon=12m")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["research_input"]["feature_version"] == FEATURE_VERSION
+    assert payload["research_input"]["snapshot_at"] == _utc(current)
+    assert payload["missing"] == ["no_approved_serving_model", "corporate_action_coverage_not_complete"]
+    assert payload["recommendation"] is None and payload["servable"] is False
+
+
 def test_coverage_reports_versions_as_partial_not_prediction_samples(tmp_path):
     from market.services.research_companies import ResearchCompanyStore
     store=ResearchCompanyStore(tmp_path/"v3-company-observations.sqlite3")
