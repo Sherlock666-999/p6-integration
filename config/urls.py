@@ -9,6 +9,7 @@ urlpatterns = [
     path("", page_views.home, name="home"),
     path("api/v1/", include("market.urls")),
     path("api/v3/", include("market.v3_urls")),
+    path("local/ci-status/", page_views.ci_status, name="local_ci_status"),
     path("healthz", views.healthz, name="healthz"),
     path("readyz", views.readyz, name="readyz"),
 ]
