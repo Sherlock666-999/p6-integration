@@ -1,0 +1,144 @@
+"""Run the standard isolated tests and record aggregate results for 8125."""
+import argparse
+import os
+import platform
+import re
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from market.services.local_ci_evidence import COUNT_FIELDS, utc_now, write_record
+
+BASE = Path(__file__).resolve().parents[1]
+SCOPES = {
+    "full": [],
+    "frontend": ["tests/test_pages.py", "tests/test_ci_status.py", "tests/test_local_ci_evidence.py"],
+}
+ISOLATION = {
+    "DJANGO_SETTINGS_MODULE": "config.settings",
+    "DJANGO_DEBUG": "1",
+    "DJANGO_SECRET_KEY": "isolated-local-tests-not-a-secret",
+    "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost,testserver",
+    "MYSQL_DATABASE": "ci_no_production_database",
+    "MYSQL_USER": "ci_unprivileged",
+    "MYSQL_PASSWORD": "",
+    "MYSQL_HOST": "127.0.0.1",
+    "MYSQL_PORT": "65534",
+    "MYSQL_CONNECT_TIMEOUT": "1",
+    "MYSQL_TEST_DATABASE": "test_local_ci_unused",
+    "MYSQL_TEST_ALLOW_DROP": "NO",
+    "RUN_MYSQL_INTEGRATION": "NO",
+    "MARKET_DATA_AUTO_REFRESH": "0",
+    "INTRADAY_QUOTE_MODE": "disabled",
+    "FUGLE_API_KEY": "",
+    "LOCAL_CI_STATUS_ENABLED": "0",
+    "LOCAL_CI_STATUS_TOKEN": "",
+    "PYTEST_ADDOPTS": "",
+    "PYTHON_DOTENV_DISABLED": "1",
+}
+
+
+class Results:
+    def __init__(self):
+        self.results = {}
+        self.collection_errors = 0
+
+    def pytest_runtest_logreport(self, report):
+        prior = self.results.get(report.nodeid)
+        if report.failed:
+            self.results[report.nodeid] = "failed"
+        elif prior != "failed":
+            if report.skipped:
+                self.results[report.nodeid] = "xfail" if hasattr(report, "wasxfail") else "skipped"
+            elif report.when == "call" and report.passed:
+                self.results[report.nodeid] = "xpass" if hasattr(report, "wasxfail") else "passed"
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.collection_errors += 1
+
+    def counts(self):
+        counts = dict.fromkeys(COUNT_FIELDS, 0)
+        for result in self.results.values():
+            counts[result] += 1
+        counts["collection_errors"] = self.collection_errors
+        return counts
+
+
+def git_identity(base):
+    def git(*cmd):
+        return subprocess.run(
+            ["git", *cmd], cwd=base, check=True, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, timeout=5,
+        ).stdout.strip()
+
+    try:
+        head = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--short", "--untracked-files=normal"))
+    except (subprocess.SubprocessError, OSError):
+        return None, None
+    return (head[:8] if re.fullmatch(r"[a-f0-9]{40}", head) else None), dirty
+
+
+def state_from_exit(exit_code, counts):
+    if exit_code == 0:
+        return "success" if counts["passed"] and not counts["failed"] and not counts["collection_errors"] else "unavailable"
+    if exit_code == 1 or counts["collection_errors"]:
+        return "failure"
+    if exit_code == 2:
+        return "interrupted"
+    return "unavailable"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", choices=SCOPES, default="full")
+    args = parser.parse_args(argv)
+    os.chdir(BASE)
+    # Match CI isolation without inheriting live provider credentials or a project .env.
+    kept = {
+        "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+        "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH",
+        "SYSTEMDRIVE", "LANG", "LC_ALL", "TERM", "TZ",
+    }
+    inherited = {k: v for k, v in os.environ.items() if k.upper() in kept}
+    os.environ.clear()
+    os.environ.update(inherited)
+    os.environ.update(ISOLATION)
+    run_id = uuid4().hex
+    # Pytest may clear --basetemp before tests; only provide a fresh controlled path.
+    temp = BASE / "work" / "local-ci-tmp" / run_id
+    temp.parent.mkdir(parents=True, exist_ok=True)
+    if temp.exists():
+        parser.error("disposable directory already exists")
+    sha, dirty = git_identity(BASE)
+    started = utc_now().isoformat()
+    record = {
+        "schema": 1, "kind": args.scope, "state": "running",
+        "python": platform.python_version(), "sha": sha, "dirty": dirty,
+        "started_at": started, "updated_at": started, "counts": None,
+    }
+    write_record(BASE, run_id, record)
+    results = Results()
+    try:
+        import pytest
+        code = int(pytest.main(["-q", "--basetemp", str(temp), *SCOPES[args.scope]], plugins=[results]))
+    except KeyboardInterrupt:
+        code = 2
+    except ImportError:
+        print("Isolated test dependencies are unavailable; install requirements-test.txt.", file=sys.stderr)
+        code = 4
+    finally:
+        if "code" in locals():
+            counts = results.counts()
+            state = state_from_exit(code, counts)
+            write_record(BASE, run_id, {
+                **record, "state": state, "counts": counts,
+                "updated_at": utc_now().isoformat(),
+            })
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
