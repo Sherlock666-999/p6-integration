@@ -1,4 +1,5 @@
 """Read-only, version-bound prospective diagnostics; never a publication gate."""
+from bisect import bisect_right
 from datetime import datetime,timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -11,24 +12,42 @@ from market.services.research_frozen_runtime import validate_frozen_runtime
 from market.services.research_price_store import _utc
 
 SCHEMA='version-matched-prospective-monitor-v1'
+PROBABILITY_BIN_BOUNDARIES=tuple(index/10 for index in range(11))
 APPROVED={'2330-raw-logistic-runtime-v1','2330-C1-logistic-runtime-v1'}
+
+
+def _probability_reliability(rows):
+    """Fixed bins; 1.0 belongs to the last bin, empty bins have no rate."""
+    bins=[[] for _ in range(10)]
+    for probability, win in rows:
+        index=bisect_right(PROBABILITY_BIN_BOUNDARIES[1:-1],probability)
+        bins[index].append((probability,win))
+    return dict(scope='version_matched_research_only',probability_method='raw_probability',
+        status='descriptive_only',frozen_reference_status='not_verified',
+        bins=[dict(lower=PROBABILITY_BIN_BOUNDARIES[index],upper=PROBABILITY_BIN_BOUNDARIES[index+1],
+            upper_inclusive=index==9,n=len(items),
+            mean_raw_probability=mean(p for p,_ in items) if items else None,
+            observed_positive_fraction=mean(y for _,y in items) if items else None)
+            for index,items in enumerate(bins)])
 
 
 def descriptive_metrics(rows):
     """No refitting, calibration, thresholds, portfolio simulation or drift claim."""
-    if not rows:return dict(status='pending_mature_evidence',n=0,metrics=None)
-    values=[]
+    if not rows:return dict(status='pending_mature_evidence',n=0,metrics=None,reliability=None)
+    values=[];reliability_rows=[]
     for row in rows:
         p,y,ret=row['probability'],row['win'],row['net_return']
         if (isinstance(p,bool) or not isinstance(p,(int,float)) or not math.isfinite(p) or not 0<=p<=1
                 or type(y) is not int or y not in (0,1) or not isinstance(ret,Decimal) or not ret.is_finite()
                 or y!=int(ret>0)):raise ValueError('Invalid matched prospective observation')
         bounded=min(1-1e-15,max(1e-15,p))
+        reliability_rows.append((p,y))
         values.append(((p-y)**2,-(y*math.log(bounded)+(1-y)*math.log(1-bounded))))
     return dict(status='descriptive_only',n=len(rows),metrics=dict(
         brier=mean(v[0] for v in values),logloss=mean(v[1] for v in values),
         mean_raw_probability=mean(r['probability'] for r in rows),observed_positive_fraction=mean(r['win'] for r in rows),
         mean_conditional_net_return=str(sum((r['net_return'] for r in rows),Decimal(0))/len(rows))),
+        reliability=_probability_reliability(reliability_rows),
         dependency_adjusted_interval=None,calibration_drift_verified=False,trading_advantage_verified=False,
         note='Overlapping labels; descriptive conditional cash outcomes, not independent trials or executable portfolio P&L')
 
