@@ -14,7 +14,7 @@
 
 ## 把後續 Windows 隔離測試顯示在首頁
 
-在專案根目錄，用已安裝 `requirements-test.txt` 的 Python 啟動：
+在 8125 使用的同一份專案工作樹根目錄，用已安裝 `requirements-test.txt` 的 Python 啟動：
 
 ```powershell
 python -m ops.run_local_tests --scope frontend

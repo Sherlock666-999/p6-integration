@@ -1,4 +1,5 @@
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -80,6 +81,8 @@ def test_cli_sets_isolation_before_pytest_and_writes_lifecycle(tmp_path, monkeyp
         assert runner.os.environ["PYTHON_DOTENV_DISABLED"] == "1"
         running, = evidence.read_records(tmp_path)["runs"]
         assert running["state"] == "running"
+        basetemp = Path(args[args.index("--basetemp") + 1])
+        assert basetemp.parent.is_dir() and not basetemp.exists()
         assert args[-1] == "tests/test_local_ci_evidence.py"
         plugins[0].pytest_runtest_logreport(
             SimpleNamespace(nodeid="private_test_name", when="call", passed=True, skipped=False, failed=False)

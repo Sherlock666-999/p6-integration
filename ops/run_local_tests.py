@@ -109,6 +109,7 @@ def main(argv=None):
     run_id = uuid4().hex
     # Pytest may clear --basetemp before tests; only provide a fresh controlled path.
     temp = BASE / "work" / "local-ci-tmp" / run_id
+    temp.parent.mkdir(parents=True, exist_ok=True)
     if temp.exists():
         parser.error("disposable directory already exists")
     sha, dirty = git_identity(BASE)
