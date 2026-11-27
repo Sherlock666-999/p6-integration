@@ -9,7 +9,9 @@ import hashlib,json,re
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
 
-from market.services.research_return_evidence import SessionConstraint,TEJ_BOUNDS_SOURCE,_decode,ResearchReturnEvidenceStore
+from market.services.research_return_evidence import (
+    SessionConstraint,TEJ_BOUNDS_SOURCE,TWSE_TWT84U_BOUNDS_SOURCE,_decode,ResearchReturnEvidenceStore,twse_price_bands_url,
+)
 from market.services.research_tej_xlsx import read_workbook,source_date,digest
 from market.services.research_total_return import TAIPEI
 
@@ -21,10 +23,58 @@ class ReviewedCashEvidence(ResearchReturnEvidenceStore):
         rows=super().as_of(kind=kind,exchange=exchange,symbol=symbol,source=source,starts_on=starts_on,ends_on=ends_on,as_of=as_of)
         if kind=='session_constraint' and source==SOURCE:
             by_day={item.trade_date:item for item in rows}
-            for item in super().as_of(kind=kind,exchange=exchange,symbol=symbol,source=TEJ_BOUNDS_SOURCE,
-                starts_on=starts_on,ends_on=ends_on,as_of=as_of):by_day.setdefault(item.trade_date,item)
+            for alternate in (TWSE_TWT84U_BOUNDS_SOURCE,TEJ_BOUNDS_SOURCE):
+                observations=super().as_of(kind=kind,exchange=exchange,symbol=symbol,source=alternate,
+                    starts_on=starts_on,ends_on=ends_on,as_of=as_of)
+                for item in observations:
+                    existing=by_day.get(item.trade_date)
+                    if existing and alternate==TWSE_TWT84U_BOUNDS_SOURCE and (
+                           existing.limit_down,existing.limit_up)!=(item.limit_down,item.limit_up):
+                        # Contradictory primary bounds withdraw any assumed
+                        # tradability for this checkout, without rewriting it.
+                        by_day[item.trade_date]=item
+                    else:
+                        by_day.setdefault(item.trade_date,item)
             return [by_day[day] for day in sorted(by_day)]
         return rows
+
+
+def reviewed_twse_price_bands(record,folder,*,now):
+    from market.services.research_price_store import _utc
+    from market.services.trading_costs import ordinary_stock_tick
+    key=record['date']
+    if not re.fullmatch(r'\d{8}',key):
+        raise ValueError('Exact TWT84U trading date required')
+    day=datetime.strptime(key,'%Y%m%d').date()
+    filename=key+'-TWT84U.json'
+    if (record['http_status']!=200 or record['source_url']!=twse_price_bands_url(day)
+            or record['body_file']!=filename or folder.is_symlink()):
+        raise ValueError('Unexpected TWT84U receipt origin or name')
+    path=folder/filename
+    if path.is_symlink() or not 0<path.stat().st_size<=500_000:
+        raise ValueError('TWT84U receipt must be a bounded original body')
+    body=path.read_bytes();sha=hashlib.sha256(body).hexdigest()
+    seen=datetime.fromisoformat(record['received_at']);_utc(seen);_utc(now)
+    if sha!=record['sha256'] or seen>now:
+        raise ValueError('TWT84U receipt SHA or observation time mismatch')
+    doc=json.loads(body)
+    fields=['證券代號','證券名稱','漲停價','開盤競價基準','跌停價','開盤競價基準',
+            '收盤價','買進揭示價','賣出揭示價','最近成交日','可否零股交易']
+    if (doc['stat']!='OK' or doc['date']!=key or doc['fields']!=fields
+            or not isinstance(doc['data'],list) or len(doc['data'])>2000):
+        raise ValueError('Unexpected TWT84U trading date or schema')
+    matched=[row for row in doc['data'] if isinstance(row,list) and row and row[0]=='2330']
+    if len(matched)!=1 or len(matched[0])!=len(fields):
+        raise ValueError('Missing or ambiguous TWT84U stock row')
+    upper,reference,lower=(Decimal(matched[0][i].replace(',','')) for i in (2,3,4))
+    if (not all(v.is_finite() and 0<v<=1_000_000 and not v%ordinary_stock_tick(v) for v in (upper,reference,lower))
+            or not lower<reference<upper):
+        raise ValueError('Invalid TWT84U bounds or opening reference')
+    result=SessionConstraint('TWSE','2330',TWSE_TWT84U_BOUNDS_SOURCE,day,sha,seen,seen,
+        twse_price_bands_url(day),sha,'TWSE historical TWT84U, official bounds only; no tradability or fill certification.',
+        None,lower,upper)
+    result.payload()
+    return result
 
 
 def review_halt_query(receipts_path,form_receipt_path):
