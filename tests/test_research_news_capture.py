@@ -1,0 +1,83 @@
+"""P4 live-capture contracts using isolated synthetic wire responses."""
+import csv
+import io
+from datetime import datetime, timedelta
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+from market.services.research_news import ResearchNewsStore
+from market.services.research_news_ablation import audit, capture_history, feature_evidence
+from market.services.research_news_capture import capture
+from market.services.research_total_return import TAIPEI
+
+
+NOW = datetime(2026, 11, 26, 19, 55, tzinfo=TAIPEI)
+
+
+def bulletin(*, symbol="2330", report="1151126", published="154900"):
+    file = io.StringIO()
+    writer = csv.writer(file)
+    writer.writerow(("出表日期", "公司代號", "公司名稱", "主旨", "發言日期", "發言時間", "說明"))
+    writer.writerow((report, symbol, "測試公司", "公告營收", "1151126", published,
+                     "公司公告十月營收為新台幣一百億元，受海外需求增加影響，較前月成長百分之五。"))
+    return file.getvalue().encode()
+
+
+def test_captured_bulletin_is_versioned_available_from_receipt_not_announcement(tmp_path):
+    store = ResearchNewsStore(tmp_path / "v3-news-observations.sqlite3")
+    fetch = Mock(return_value=bulletin())
+    dry = capture(store, fetch=fetch, clock=lambda: NOW)
+    assert dry["requests"] == 0 and not store.path.exists()
+    report = capture(store, execute=True, fetch=fetch, clock=lambda: NOW)
+    assert report["inserted"] == report["requests"] == 1
+    assert report["article_text_persisted"] is False
+    assert report["full_news_coverage_verified"] is False
+    repeat = capture(store, execute=True, fetch=fetch, clock=lambda: NOW + timedelta(minutes=1))
+    assert repeat["requests"] == repeat["inserted"] == 0
+    assert fetch.call_count == 1
+    old = NOW - timedelta(seconds=1)
+    assert not capture_history(store, old)
+    assert store.news_as_of(exchange="TWSE", symbol="2330", prediction_at=old) == []
+    rows = store.news_as_of(exchange="TWSE", symbol="2330", prediction_at=NOW)
+    assert len(rows) == 1 and rows[0]["event_topics"]
+    assert "一百億元" not in str(rows)
+    clock = NOW + timedelta(minutes=5)
+    features = feature_evidence(store, capture_history(store, clock), clock)
+    assert features["all_source_coverage"] == "unknown"
+    assert features["official_response_sha256"] == report["response_sha256"]
+    assert set(features["features"]) == {"1", "3", "7"}
+    assert features["features"]["7"]["event_topic_counts"]
+    results = audit(tmp_path, cutoff=clock)
+    assert results["fit_calls"] == 0
+    assert all(item["metrics"] is None for item in results["horizons"].values())
+
+
+def test_observed_empty_stock_snapshot_is_unknown_direction_not_neutral(tmp_path):
+    store = ResearchNewsStore(tmp_path / "events.sqlite3")
+    result = capture(store, execute=True, fetch=lambda: bulletin(symbol="2603"), clock=lambda: NOW)
+    assert result["status"] == "committed" and result["scoped_events"] == result["inserted"] == 0
+    clock = NOW + timedelta(minutes=5)
+    features = feature_evidence(store, capture_history(store, clock), clock)
+    assert features["official_scoped_events"] == 0
+    assert features["features"]["7"]["news_score"] is None
+    assert features["all_source_coverage"] == "unknown"
+
+
+def test_stale_or_future_dated_bulletin_cannot_mark_coverage(tmp_path):
+    for index, body in enumerate((bulletin(report="1151125"), bulletin(published="225500"))):
+        store = ResearchNewsStore(tmp_path / f"stale-{index}.sqlite3")
+        report = capture(store, execute=True, fetch=lambda: body, clock=lambda: NOW)
+        assert report["status"] == "blocked_source" and report["inserted"] == 0
+        assert not capture_history(store, NOW)
+        assert store.news_as_of(exchange="TWSE", symbol="2330", prediction_at=NOW) == []
+
+
+def test_403_requires_review_and_429_honors_retry_after(tmp_path):
+    for code in (403, 429):
+        store = ResearchNewsStore(tmp_path / f"status-{code}.sqlite3")
+        fetch = Mock(side_effect=HTTPError("https://example.test", code, "test", {"Retry-After":"180000"}, None))
+        first = capture(store, execute=True, fetch=fetch, clock=lambda: NOW)
+        assert first["http_status"] == code
+        next_day = capture(store, execute=True, fetch=fetch, clock=lambda: NOW + timedelta(days=1))
+        assert next_day["status"] == ("blocked_permission" if code == 403 else "cooldown")
+        fetch.assert_called_once()

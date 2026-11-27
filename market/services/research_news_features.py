@@ -12,7 +12,7 @@ FEATURE_VERSION = "news-story-baseline-v3-linked-corrections"
 
 
 def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
-                  half_life_hours=Decimal("24")):
+                  half_life_hours=Decimal("24"), include_event_details=False):
     _utc(prediction_at)
     if type(window_days) is not int or not 1 <= window_days <= 30:
         raise ValueError("News window must be 1..30 days")
@@ -47,6 +47,8 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
     sources = set()
     weighted = Decimal(0)
     total_weight = Decimal(0)
+    directional_totals = {"positive": Decimal(0), "negative": Decimal(0)}
+    topic_counts = {}
     with localcontext() as context:
         context.prec = 34
         for events in groups.values():
@@ -86,6 +88,8 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
                 candidates = clearances
             if not candidates:
                 result["unconfirmed_events"] += 1
+                if include_event_details and verified:
+                    _count_topics(verified, topic_counts)
                 continue
             signs = {1 if row["baseline_score"] > 0 else -1 if row["baseline_score"] < 0 else 0
                      for row in candidates}
@@ -106,8 +110,22 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
             result["eligible_events"] += 1
             key = "positive_events" if score > 0 else "negative_events" if score < 0 else "neutral_events"
             result[key] += 1
+            if include_event_details:
+                _count_topics([selected], topic_counts)
+                if score != 0:
+                    directional_totals["positive" if score > 0 else "negative"] += abs(score)*weight
         if total_weight:
             result["news_score"] = str(weighted / total_weight)
             result["has_eligible_news"] = True
     result["source_count"] = len(sources)
+    if include_event_details:
+        result["feature_version"] = "news-story-v4-official-structured"
+        result["positive_weighted_score"] = str(directional_totals["positive"])
+        result["negative_weighted_score"] = str(directional_totals["negative"])
+        result["event_topic_counts"] = dict(sorted(topic_counts.items()))
     return result
+
+
+def _count_topics(rows, counts):
+    for topic in {topic for row in rows for topic in row.get("event_topics", ())}:
+        counts[topic] = counts.get(topic, 0) + 1
