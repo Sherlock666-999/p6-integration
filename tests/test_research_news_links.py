@@ -1,10 +1,16 @@
 from dataclasses import replace
+from decimal import Decimal
+from io import StringIO
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from django.core.management import call_command
+
+from market.management.commands.research_news_features import Command
 
 from market.services.research_news import NewsObservation, ResearchNewsStore
-from market.services.research_news_features import news_features
+from market.services.research_news_features import EXPIRED_CORRECTION_VERSION, FEATURE_VERSION, news_features
 from market.services.research_news_links import NewsIdentity
 
 
@@ -103,3 +109,89 @@ def test_unknown_publication_of_verified_denial_still_withdraws_known_old_claim(
     assert result["unknown_publication_rows"] == 1
     assert result["withdrawn_events"] == 1
     assert result["news_score"] is None
+
+
+def test_material_correction_can_refresh_an_expired_story_only_when_observed(store):
+    old_at = NOW-timedelta(days=9)
+    denied_at = NOW-timedelta(days=4)
+    published = NOW-timedelta(hours=2)
+    old = event(published_at=old_at, first_seen_at=old_at, available_at=old_at, baseline_score=-2)
+    denial = event(event_id="denial", source="primary-denial", story_id="denial",
+        published_at=denied_at, first_seen_at=denied_at, available_at=denied_at,
+        claim_status="denied", baseline_score=None)
+    fix = event(event_id="fix", source="primary-correction", story_id="corrected",
+        published_at=published, first_seen_at=NOW, available_at=NOW,
+        claim_status="corrected", evidence_sha256="d"*64, baseline_score=2)
+    observations = [(old, old_at), (denial, denied_at), (fix, NOW)]
+    store.append_news([item for item, _ in observations],
+        identities=[identity(item, at) for item, at in observations])
+    historical = news_features(store, exchange="TWSE", symbol="2330", prediction_at=NOW-timedelta(seconds=1),
+        feature_version=EXPIRED_CORRECTION_VERSION)
+    result = news_features(store, exchange="TWSE", symbol="2330", prediction_at=NOW, feature_version=EXPIRED_CORRECTION_VERSION)
+    legacy = news_features(store, exchange="TWSE", symbol="2330", prediction_at=NOW)
+    assert legacy["news_score"] is None and "restored_expired_events" not in legacy
+    assert historical["news_score"] is None and historical["restored_expired_events"] == 0
+    assert result["restored_expired_events"] == 1
+    assert result["independent_events"] == result["eligible_events"] == result["positive_events"] == 1
+    assert result["news_score"] == "1"
+    assert result["source_cutoff"] == NOW.isoformat(timespec="microseconds")
+    ended = news_features(store, exchange="TWSE", symbol="2330", prediction_at=published+timedelta(days=7, seconds=1), feature_version=EXPIRED_CORRECTION_VERSION)
+    assert ended["news_score"] is None
+
+
+@pytest.mark.parametrize("claim,level,digest,verify_withdrawal", [
+    ("confirmed", "strong", "d"*64, True),
+    ("corrected", "medium", "d"*64, True),
+    ("corrected", "strong", "b"*64, True),
+    ("corrected", "strong", "d"*64, False),
+])
+def test_expired_story_without_clear_material_correction_remains_expired(store, claim, level, digest, verify_withdrawal):
+    old_at = NOW-timedelta(days=9)
+    denied_at = NOW-timedelta(days=4)
+    old = event(published_at=old_at, first_seen_at=old_at, available_at=old_at)
+    denial = event(event_id="denial", source="primary-denial", story_id="denial",
+        published_at=denied_at, first_seen_at=denied_at, available_at=denied_at,
+        claim_status="denied", baseline_score=None,
+        evidence_level="strong" if verify_withdrawal else "weak")
+    fix = event(event_id="fix", source="purported-correction", story_id="correction",
+        published_at=NOW, claim_status=claim, evidence_level=level, evidence_sha256=digest, baseline_score=-2)
+    observations = [(old, old_at), (denial, denied_at), (fix, NOW)]
+    store.append_news([item for item, _ in observations],
+        identities=[identity(item, at) for item, at in observations])
+    result = news_features(store, exchange="TWSE", symbol="2330", prediction_at=NOW, feature_version=EXPIRED_CORRECTION_VERSION)
+    assert result["eligible_events"] == 0 and result["news_score"] is None
+
+
+
+def test_experimental_window_decays_from_correction_not_later_import(store):
+    old_at = NOW-timedelta(days=9)
+    denied_at = NOW-timedelta(days=4)
+    published = NOW-timedelta(days=1)
+    old = event(published_at=old_at, first_seen_at=old_at, available_at=old_at)
+    denied = event(event_id="deny", story_id="deny", source="primary-denial",
+        first_seen_at=denied_at, available_at=denied_at, published_at=denied_at,
+        claim_status="retracted", baseline_score=None)
+    correction = event(event_id="fix", story_id="fix", source="primary-correction", published_at=published,
+        claim_status="corrected", evidence_sha256="d"*64, baseline_score=2)
+    today = event(event_id="independent", story_id="independent", published_at=NOW, baseline_score=-2)
+    link = [(old, old_at), (denied, denied_at), (correction, NOW)]
+    store.append_news([old, denied, correction, today], identities=[identity(item, at) for item, at in link])
+    result = news_features(store, exchange="TWSE", symbol="2330", prediction_at=NOW,
+        feature_version=EXPIRED_CORRECTION_VERSION)
+    assert result["independent_events"] == 2 and result["restored_expired_events"] == 1
+    assert abs(Decimal(result["news_score"]) + Decimal(1)/Decimal(3)) < Decimal("1e-27")
+
+
+
+def test_readonly_command_opts_in_without_writing_to_archive(store):
+    original = store.path.read_bytes()
+    args = ("--archive", str(store.path), "--exchange", "TWSE", "--symbols", "2330", "--as-of", NOW.isoformat())
+    default_out, experiment_out = StringIO(), StringIO()
+    call_command(Command(), *args, stdout=default_out)
+    call_command(Command(), *args, "--include-expired-corrections", stdout=experiment_out)
+    saved, = json.loads(default_out.getvalue())["features"]
+    trial, = json.loads(experiment_out.getvalue())["features"]
+    assert saved["feature_version"] == FEATURE_VERSION and "restored_expired_events" not in saved
+    assert trial["feature_version"] == EXPIRED_CORRECTION_VERSION and trial["restored_expired_events"] == 0
+    assert trial["news_score"] is None and trial["status"] == "research_only"
+    assert store.path.read_bytes() == original
