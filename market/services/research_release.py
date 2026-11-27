@@ -5,7 +5,7 @@ import hashlib
 import json
 
 
-POLICY_VERSION = "v3-reported-gates-v1"
+POLICY_VERSION = "v3-reported-gates-v2"
 POLICY = {"minimum_oos_dates": 60, "minimum_oos_rows": 500, "minimum_folds": 3,
           "minimum_selected_rows": 300, "brier_improvement": "0.05", "maximum_ece": "0.05"}
 POLICY_SHA256 = hashlib.sha256(json.dumps(POLICY, sort_keys=True).encode()).hexdigest()
@@ -21,22 +21,47 @@ def number(value):
     return result if result.is_finite() and (not result or abs(result.adjusted())<=100) else None
 
 
+def _evaluation_sections(report):
+    """Missing sections provide no evidence; invalid shapes are incompatible."""
+    if not isinstance(report, dict):
+        return None
+    oos = report.get("oos", {})
+    baselines = report.get("baselines", {})
+    folds = report.get("folds", [])
+    if (not isinstance(oos, dict) or not isinstance(baselines, dict)
+            or not isinstance(folds, list)
+            or any(not isinstance(row, dict) or not isinstance(row.get("status", ""), str)
+                   for row in folds)):
+        return None
+    baseline = baselines.get("training_base_rate", {})
+    selected = oos.get("selected_probability_ge_0_60", {})
+    if not isinstance(baseline, dict) or not isinstance(selected, dict):
+        return None
+    return oos, baseline, folds, selected
+
+
 def audit_release(run):
     """This artifact format has no sealed-holdout/PIT/production review contract.
 
     Recompute the existing research threshold from metrics instead of trusting its
     boolean flags. A pass is only a reported-statistics pass, never publish approval.
+    Skip incompatible report shapes, without breaking reviews of other candidates
+    or preventing operators from disabling the incompatible candidate.
     """
     checks = {}
-    if run["artifact_kind"] == "evaluation_report" and run["horizon"] in {3, 5}:
-        report = run["report"]
-        oos = report.get("oos", {})
-        baseline = report.get("baselines", {}).get("training_base_rate", {})
+    is_evaluation = run["artifact_kind"] == "evaluation_report" and run["horizon"] in {3, 5}
+    report = run["report"]
+    sections = _evaluation_sections(report) if is_evaluation else None
+    if sections is not None:
+        oos, baseline, fold_rows, selected_metrics = sections
         count, dates = report.get("oos_sample_count"), report.get("oos_signal_dates")
-        folds = [row for row in report.get("folds", []) if row.get("status") in {"calibrated", "uncalibrated"}]
+        folds = [row for row in fold_rows if row.get("status") in {"calibrated", "uncalibrated"}]
         checks["sample_size"] = type(count) is int and count>=500 and type(dates) is int and dates>=60 and len(folds)>=3
         checks["all_folds_calibrated"] = bool(folds) and all(row["status"] == "calibrated" for row in folds)
-        checks["comparable_baseline_count"] = type(count) is int and oos.get("count")==count and baseline.get("count")==count
+        comparable_counts = (count, oos.get("count"), baseline.get("count"))
+        checks["comparable_baseline_count"] = (
+            all(type(value) is int for value in comparable_counts)
+            and comparable_counts[0] == comparable_counts[1] == comparable_counts[2])
         observed, base = number(oos.get("brier_score")), number(baseline.get("brier_score"))
         with localcontext() as context:
             context.prec=34
@@ -47,12 +72,13 @@ def audit_release(run):
         interval = oos.get("mean_net_return_moving_block_bootstrap_95")
         lower, upper = (list(map(number,interval)) if isinstance(interval,list) and len(interval)==2 else [None,None])
         checks["positive_dependent_return_interval"] = lower is not None and upper is not None and 0<lower<=upper
-        selected = oos.get("selected_probability_ge_0_60", {}).get("count")
+        selected = selected_metrics.get("count")
         checks["selected_sample_size"] = type(selected) is int and type(count) is int and 300<=selected<=count
     reported_pass = bool(checks) and all(checks.values())
     blockers = [key for key, value in checks.items() if not value]
     if not checks:
-        blockers.append("no_linked_complete_evaluation_for_this_artifact")
+        blockers.append("invalid_evaluation_report_shape" if is_evaluation
+                        else "no_linked_complete_evaluation_for_this_artifact")
     blockers.extend(["historical_pit_and_execution_not_certified", "sealed_final_holdout_not_certified",
                      "production_runtime_and_review_not_approved"])
     if run["artifact_kind"] == "fold_model_json":
