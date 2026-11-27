@@ -175,3 +175,7 @@ V3_RESEARCH_ROOT = BASE_DIR / "work"
 
 if INTRADAY_STALE_RESPONSE_BACKOFF_SECONDS < 1:
     raise ImproperlyConfigured("INTRADAY_STALE_RESPONSE_BACKOFF_SECONDS must be positive.")
+
+# Private Actions metadata is opt-in and served only to direct local clients.
+LOCAL_CI_STATUS_ENABLED = os.environ.get("LOCAL_CI_STATUS_ENABLED", "") == "1"
+LOCAL_CI_STATUS_TOKEN = os.environ.get("LOCAL_CI_STATUS_TOKEN", "").strip()
