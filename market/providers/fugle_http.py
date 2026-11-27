@@ -31,16 +31,17 @@ def fugle_urlopen(request, *, timeout):
     m1_intent = (getattr(request, 'fugle_m1_receipt', False) is True
                  or getattr(request, 'fugle_minute_probe', False) is True
                  or getattr(request, 'fugle_historical_minute', False) is True)
+    benchmark_intent = getattr(request, 'fugle_benchmark_minute', False) is True
     readonly = settings.configured and getattr(settings, 'INTRADAY_READ_ONLY_CACHE', False)
     # The original non-read-only providers retain their existing control path.
     # New M1 receipt/probe requests never use that legacy fallback.
-    if control is None and not readonly and not m1_intent:
+    if control is None and not readonly and not m1_intent and not benchmark_intent:
         return _FUGLE_OPENER.open(request, timeout=timeout)
     symbol, scope, reviewed_at = _request_scope(request)
     if m1_intent and scope != 'minute':
         raise IntradayProviderError('SHARED_CONTROL_ENDPOINT_NOT_ALLOWED', 3600)
     if control is None:
-        if scope == 'minute':
+        if scope == 'minute' or benchmark_intent:
             raise IntradayProviderError('SHARED_CONTROL_REQUIRED', 3600)
         return _FUGLE_OPENER.open(request, timeout=timeout)
     return _controlled_open(control, request, timeout=timeout, symbol=symbol, scope=scope,reviewed_at=reviewed_at)
@@ -51,13 +52,23 @@ def _request_scope(request):
     import re
     from django.conf import settings
     from market.providers.intraday import IntradayProviderError
-    from market.services.fugle_minute_permission import reviewed_minute_permission
+    from market.services.fugle_minute_permission import reviewed_benchmark_permission, reviewed_minute_permission
     parsed=urlsplit(request.full_url)
     match=re.fullmatch(r'/marketdata/v1\.0/stock/(intraday/quote|historical/candles|intraday/candles)/([A-Za-z0-9._-]{1,12})',parsed.path)
     if (parsed.scheme!='https' or parsed.netloc!='api.fugle.tw' or parsed.fragment
         or request.get_method()!='GET' or request.data is not None or not match):
         raise IntradayProviderError('SHARED_CONTROL_ENDPOINT_NOT_ALLOWED',3600)
     historical_intent=getattr(request,'fugle_historical_minute',False) is True
+    if getattr(request,'fugle_benchmark_minute',False) is True:
+        try:
+            if match.groups()!=('historical/candles','IR0001') or historical_intent:
+                raise ValueError('Unreviewed benchmark intent')
+            day,reviewed_at=reviewed_benchmark_permission(request.get_header('X-api-key'),
+                getattr(settings,'FUGLE_IR0001_BENCHMARK_PERMISSION_FILE',None),url=request.full_url,
+                now=datetime.now(timezone.utc))
+        except (ValueError,TypeError,KeyError,OSError):
+            raise IntradayProviderError('BLOCKED_SOURCE_PERMISSION',3600) from None
+        return 'IR0001','index_minute:'+day.isoformat(),reviewed_at
     if historical_intent:
         try:
             query=parse_qsl(parsed.query,keep_blank_values=True,strict_parsing=True)
@@ -104,7 +115,7 @@ def _request_scope(request):
 def _controlled_open(control, request, *, timeout, symbol, scope,reviewed_at=None):
     from market.providers.intraday import IntradayProviderError, _retry_after_datetime, _retry_after_seconds
     try:
-        options={'minute_reviewed_at':reviewed_at,'minute_probe_only':getattr(request,'fugle_minute_probe',False) is True} if scope=='minute' else {}
+        options={'minute_reviewed_at':reviewed_at,'minute_probe_only':getattr(request,'fugle_minute_probe',False) is True} if scope=='minute' or scope.startswith('index_minute:') else {}
         token = control.reserve(symbol=symbol, scope=scope,
                                 now=datetime.now(timezone.utc),**options)
     except (ValueError, OSError, sqlite3.Error):

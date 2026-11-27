@@ -138,6 +138,55 @@ def settings_for(item):
         INTRADAY_MAX_ACTIVE_SYMBOLS=50, INTRADAY_ACTIVE_SYMBOL_SECONDS=60)
 
 
+def test_reviewed_ir0001_date_uses_one_shared_reservation(tmp_path):
+    from market.services.research_return_evidence import fugle_total_return_url
+    item = control(tmp_path)
+    day = date(2025,9,1)
+    permission = tmp_path/'benchmark.json'
+    permission.write_text(json.dumps(dict(schema='fugle-ir0001-benchmark-permission-v1',
+        account_sha256=account_id(KEY),trade_dates=[day.isoformat()],operator_private_retention_confirmed=True,
+        reviewed_at=(NOW-timedelta(minutes=1)).isoformat(),expires_at=(NOW+timedelta(hours=1)).isoformat())),
+        encoding='utf-8')
+
+    def request(url):
+        value = Request(url,headers={'X-API-KEY':KEY})
+        value.fugle_benchmark_minute = True
+        return value
+
+    with settings_for(item), override_settings(FUGLE_IR0001_BENCHMARK_PERMISSION_FILE=permission), \
+            patch('market.providers.fugle_http.datetime') as clock, \
+            patch('market.providers.fugle_http._FUGLE_OPENER.open',return_value=BytesIO(b'{}')) as opener:
+        clock.now.return_value = NOW
+        for url in (fugle_total_return_url(date(2025,9,2)),
+                    fugle_total_return_url(day)+'&sort=asc',
+                    fugle_total_return_url(day).replace('IR0001','2330')):
+            with pytest.raises(IntradayProviderError,match='BLOCKED_SOURCE_PERMISSION'):
+                fugle_urlopen(request(url),timeout=5)
+        opener.assert_not_called()
+        with fugle_urlopen(request(fugle_total_return_url(day)),timeout=5) as response:
+            assert response.read()==b'{}'
+        with pytest.raises(IntradayProviderError,match='SHARED_PROVIDER_COOLDOWN'):
+            item.reserve(symbol='2330',scope='quote',now=NOW)
+        with pytest.raises(IntradayProviderError,match='BENCHMARK_SESSION_ALREADY_ATTEMPTED'):
+            with fugle_urlopen(request(fugle_total_return_url(day)),timeout=5):
+                pytest.fail('Repeated benchmark reached the network')
+        assert opener.call_count==1
+    with sqlite3.connect(item.path) as connection:
+        assert connection.execute('SELECT symbol,scope,status FROM request_run').fetchall()==[
+            ('IR0001','index_minute:2025-09-01','received')]
+
+
+def test_ir0001_benchmark_denial_remains_persistent_and_separate(tmp_path):
+    item = control(tmp_path)
+    token=item.reserve(symbol='IR0001',scope='index_minute:2025-09-01',now=NOW,minute_reviewed_at=NOW)
+    item.finish(token,now=NOW+timedelta(seconds=1),error_code='UPSTREAM_HTTP_403',
+                retry_until=NOW+timedelta(hours=1))
+    later=NOW+timedelta(hours=2)
+    with pytest.raises(IntradayProviderError,match='BLOCKED_SOURCE_PERMISSION'):
+        item.reserve(symbol='IR0001',scope='index_minute:2025-09-02',now=later,minute_reviewed_at=NOW)
+    assert item.reserve(symbol='2330',scope='minute',now=later,minute_reviewed_at=NOW)
+
+
 def test_quote_and_research_use_the_same_transport_reservation_without_orm(tmp_path):
     item = control(tmp_path)
     source = FugleHistoricalProvider(KEY)

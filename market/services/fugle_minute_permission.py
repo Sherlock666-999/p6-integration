@@ -1,5 +1,5 @@
 """Explicit private evidence gate; public pricing is not account authorization."""
-from datetime import datetime,timezone
+from datetime import date,datetime,timedelta,timezone
 from pathlib import Path
 import hashlib,json,re
 
@@ -72,3 +72,35 @@ def record_historical_permission(api_key, current, destination, *, confirmed, no
     with destination.open('x',encoding='utf-8') as stream:
         stream.write(encoded)
     return reviewed_minute_permission(api_key,destination,now=now,historical=True)
+
+
+def reviewed_benchmark_permission(api_key,path,*,url,now):
+    """Verify a separate dated private IR0001 acquisition scope."""
+    from market.services.fugle_readonly_control import account_id
+    from market.services.research_return_evidence import fugle_total_return_url
+    from market.services.research_total_return import TAIPEI
+
+    if not path:
+        raise ValueError('Reviewed benchmark permission required')
+    path=Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>16_384:
+        raise ValueError('Invalid benchmark permission document')
+    doc=json.loads(path.read_text(encoding='utf-8-sig'))
+    if (set(doc)!={'schema','account_sha256','trade_dates','operator_private_retention_confirmed','reviewed_at','expires_at'}
+            or doc['schema']!='fugle-ir0001-benchmark-permission-v1'
+            or doc['account_sha256']!=account_id(api_key) or doc['operator_private_retention_confirmed'] is not True
+            or not isinstance(doc['trade_dates'],list) or not 1<=len(doc['trade_dates'])<=128):
+        raise ValueError('Unreviewed benchmark account or date list')
+    first=datetime.fromisoformat(doc['reviewed_at'])
+    expiry=datetime.fromisoformat(doc['expires_at'])
+    if (first.utcoffset() is None or expiry.utcoffset() is None or not first<=now<expiry
+            or expiry-first>timedelta(days=7)):
+        raise ValueError('Benchmark permission clock invalid or expired')
+    days=tuple(date.fromisoformat(day) for day in doc['trade_dates'])
+    today=now.astimezone(TAIPEI).date()
+    if len(set(days))!=len(days) or any(not date(2023,5,23)<=day<today for day in days):
+        raise ValueError('Unreviewed benchmark session dates')
+    for day in days:
+        if url==fugle_total_return_url(day):
+            return day,first
+    raise ValueError('Benchmark URL outside the reviewed date list')
