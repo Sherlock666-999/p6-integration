@@ -11,6 +11,12 @@ from uuid import uuid4
 from market.services.local_ci_evidence import COUNT_FIELDS, utc_now, write_record
 
 BASE = Path(__file__).resolve().parents[1]
+JS_CHECKS = (
+    ("--check", "market/static/market/js/app.js"),
+    ("--check", "market/static/market/js/v3-status.js"),
+    ("tests/frontend_regressions.cjs",),
+    ("tests/v3_frontend_regressions.cjs",),
+)
 SCOPES = {
     "full": [],
     "frontend": ["tests/test_pages.py", "tests/test_ci_status.py", "tests/test_local_ci_evidence.py"],
@@ -91,9 +97,47 @@ def state_from_exit(exit_code, counts):
     return "unavailable"
 
 
+def run_javascript(base, run_id, record):
+    """Record command outcomes, not individual simulated frontend scenarios."""
+    counts = dict.fromkeys(COUNT_FIELDS, 0)
+    version = None
+    code = 4
+    state = "unavailable"
+    try:
+        probe = subprocess.run(
+            ["node", "--version"], cwd=base, capture_output=True, text=True, timeout=5,
+        )
+        value = probe.stdout.strip()
+        if probe.returncode or not re.fullmatch(r"v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", value):
+            print("A standard Node.js installation is required for JavaScript checks.", file=sys.stderr)
+            return code
+        version = value[1:]
+        write_record(base, run_id, {**record, "node": version})
+        code = 0
+        for args in JS_CHECKS:
+            print(f"Checking: node {' '.join(args)}", flush=True)
+            result = subprocess.run(["node", *args], cwd=base)
+            if result.returncode < 0:
+                raise KeyboardInterrupt
+            counts["failed" if result.returncode else "passed"] += 1
+            code = code or result.returncode
+        state = "failure" if code else "success"
+    except KeyboardInterrupt:
+        code, state = 2, "interrupted"
+    except (OSError, subprocess.TimeoutExpired):
+        print("Could not launch Node.js checks. Check that Node.js is available on PATH.", file=sys.stderr)
+        code = 4
+    finally:
+        write_record(base, run_id, {
+            **record, "node": version, "state": state, "counts": counts,
+            "updated_at": utc_now().isoformat(),
+        })
+    return code
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", choices=SCOPES, default="full")
+    parser.add_argument("--scope", choices=[*SCOPES, "javascript"], default="full")
     args = parser.parse_args(argv)
     os.chdir(BASE)
     # Match CI isolation without inheriting live provider credentials or a project .env.
@@ -107,19 +151,23 @@ def main(argv=None):
     os.environ.update(inherited)
     os.environ.update(ISOLATION)
     run_id = uuid4().hex
-    # Pytest may clear --basetemp before tests; only provide a fresh controlled path.
-    temp = BASE / "work" / "local-ci-tmp" / run_id
-    temp.parent.mkdir(parents=True, exist_ok=True)
-    if temp.exists():
-        parser.error("disposable directory already exists")
+    if args.scope != "javascript":
+        # Pytest may clear --basetemp before tests; use a fresh controlled path.
+        temp = BASE / "work" / "local-ci-tmp" / run_id
+        temp.parent.mkdir(parents=True, exist_ok=True)
+        if temp.exists():
+            parser.error("disposable directory already exists")
     sha, dirty = git_identity(BASE)
     started = utc_now().isoformat()
     record = {
         "schema": 1, "kind": args.scope, "state": "running",
-        "python": platform.python_version(), "sha": sha, "dirty": dirty,
+        **({"node": None} if args.scope == "javascript" else {"python": platform.python_version()}),
+        "sha": sha, "dirty": dirty,
         "started_at": started, "updated_at": started, "counts": None,
     }
     write_record(BASE, run_id, record)
+    if args.scope == "javascript":
+        return run_javascript(BASE, run_id, record)
     results = Results()
     try:
         import pytest
