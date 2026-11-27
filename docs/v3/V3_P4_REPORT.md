@@ -1,5 +1,11 @@
 # V3.0 P4 新聞事件增量驗證報告
 
+## 2026-11-28 研究新聞時間窗修正
+
+實驗版 `news-story-baseline-v4-expired-corrections`：同一去重故事若原始報導已超出窗口，通常仍不計分。只有能核對既有否認／撤回，且之後有直接相關、強證據、明確更正、不同於過期證據指紋，並已於訊號時點取得的窗口內資料，才可計為一件。衰減從合格更正的發布時間起算，不從快取匯入時間起算；同案轉載、弱證據或一般確認不能重置過期故事。同案有相反合格更正仍不採方向。新增 `restored_expired_events` 診斷數。僅在唯讀 `research_news_features` 命令加 `--include-expired-corrections` 時採此版本；預設 v3、既有快照與長期研究的輸入行為不變。
+
+這是獨立研究規則的工程修正，不證明新聞來源齊全，不替歷史訊號補寫資料，不改正式預測或權重。歷史新聞增益驗證仍為 **BLOCKED_DATA**。
+
 ## 2026-11-20 研究接線更新
 
 archive_research_cached_news已接入官方、Yahoo及四海外快取；未知權限只留metadata。時點身份／關聯、否認撤回及v3特徵已驗收：七檔217最新觀測，方向皆null。真實同稿對0，十稿歸併及更正以隔離資料驗證。全套396 passed、51 skipped、10 warnings。詳見 V3_NEWS_CACHE_INTEGRATION_REPORT.md／V3_NEWS_SOURCE_POLICY.md；價量融合與歷史消融未完成。

@@ -9,11 +9,23 @@ from market.services.research_price_store import _utc
 
 
 FEATURE_VERSION = "news-story-baseline-v3-linked-corrections"
+EXPIRED_CORRECTION_VERSION = "news-story-baseline-v4-expired-corrections"
+
+
+def _clearances(candidates, latest_withdrawal):
+    # A newly acquired copy of an old claim must not revive a denied story.
+    return [row for row in candidates if row["evidence_level"] == "strong"
+            and row["claim_status"] in {"confirmed", "corrected"}
+            and row["published_at"] > (latest_withdrawal["published_at"] or latest_withdrawal["available_at"])
+            and row["available_at"] >= latest_withdrawal["available_at"]]
 
 
 def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
-                  half_life_hours=Decimal("24")):
+                  half_life_hours=Decimal("24"), feature_version=FEATURE_VERSION):
     _utc(prediction_at)
+    if feature_version not in (FEATURE_VERSION, EXPIRED_CORRECTION_VERSION):
+        raise ValueError("Unknown news feature version")
+    allow_expired_corrections = feature_version == EXPIRED_CORRECTION_VERSION
     if type(window_days) is not int or not 1 <= window_days <= 30:
         raise ValueError("News window must be 1..30 days")
     if (not isinstance(half_life_hours, Decimal) or not half_life_hours.is_finite()
@@ -27,7 +39,7 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
             unknown_publication += 1
         groups.setdefault(row["story_id"], []).append(row)
     result = {
-        "feature_version": FEATURE_VERSION, "status": "research_only",
+        "feature_version": feature_version, "status": "research_only",
         "exchange": exchange, "symbol": symbol, "as_of": _utc(prediction_at),
         "window_days": window_days, "half_life_hours": str(half_life_hours),
         "independent_events": 0, "eligible_events": 0,
@@ -44,6 +56,9 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
             rows, sort_keys=True, separators=(",", ":"),
         ).encode()).hexdigest(),
     }
+    if allow_expired_corrections:
+        result["restored_expired_events"] = 0
+    window_start = prediction_at - timedelta(days=window_days)
     sources = set()
     weighted = Decimal(0)
     total_weight = Decimal(0)
@@ -54,7 +69,31 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
             if not published_times:
                 continue
             published = min(published_times)
-            if not prediction_at - timedelta(days=window_days) <= published <= prediction_at:
+            verified = [row for row in events if row["relation"] == "direct"
+                        and row["evidence_level"] in {"strong", "medium"}]
+            candidates = [row for row in verified if row["baseline_score"] is not None and row["published_at"] is not None]
+            withdrawals = [row for row in verified if row["claim_status"] in {"denied", "retracted"}]
+            latest_withdrawal = max(
+                withdrawals, key=lambda row: (row["published_at"] or row["available_at"], row["available_at"]),
+                default=None,
+            )
+            restored_expired = published < window_start
+            if restored_expired:
+                if not allow_expired_corrections or latest_withdrawal is None:
+                    continue
+                expired_digests = {
+                    row["evidence_sha256"] for row in verified
+                    if row["published_at"] is not None and datetime.fromisoformat(row["published_at"]) < window_start
+                }
+                candidates = [
+                    row for row in _clearances(candidates, latest_withdrawal)
+                    if row["claim_status"] == "corrected" and row["evidence_sha256"] not in expired_digests
+                    and window_start <= datetime.fromisoformat(row["published_at"]) <= prediction_at
+                ]
+                if not candidates:
+                    continue
+                published = min(datetime.fromisoformat(row["published_at"]) for row in candidates)
+            elif published > prediction_at:
                 continue
             result["candidate_story_groups"] += 1
             sources.update(row["source"] for row in events)
@@ -67,23 +106,11 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
                 result["unconfirmed_events"] += 1
                 continue
             result["independent_events"] += 1
-            verified = [row for row in events if row["relation"] == "direct"
-                        and row["evidence_level"] in {"strong", "medium"}]
-            candidates = [row for row in verified if row["baseline_score"] is not None and row["published_at"] is not None]
-            withdrawals = [row for row in verified
-                           if row["claim_status"] in {"denied", "retracted"}]
-            if withdrawals:
-                latest_withdrawal = max(withdrawals, key=lambda row: (row["published_at"] or row["available_at"], row["available_at"]))
-                # A newly acquired copy of an old claim must not revive a denied
-                # story. Require a later, strong primary factual confirmation.
-                clearances = [row for row in candidates if row["evidence_level"] == "strong"
-                    and row["claim_status"] in {"confirmed", "corrected"}
-                    and row["published_at"] > (latest_withdrawal["published_at"] or latest_withdrawal["available_at"])
-                    and row["available_at"] >= latest_withdrawal["available_at"]]
-                if not clearances:
+            if latest_withdrawal is not None and not restored_expired:
+                candidates = _clearances(candidates, latest_withdrawal)
+                if not candidates:
                     result["withdrawn_events"] += 1
                     continue
-                candidates = clearances
             if not candidates:
                 result["unconfirmed_events"] += 1
                 continue
@@ -104,6 +131,8 @@ def news_features(store, *, exchange, symbol, prediction_at, window_days=7,
             weighted += score * weight
             total_weight += weight
             result["eligible_events"] += 1
+            if restored_expired:
+                result["restored_expired_events"] += 1
             key = "positive_events" if score > 0 else "negative_events" if score < 0 else "neutral_events"
             result[key] += 1
         if total_weight:
