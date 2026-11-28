@@ -420,12 +420,24 @@
       const phaseNames = { official_daily: "官方日 K", prediction: "20:00 研究預測", market_news: "新聞及市場資料",
         minute_and_fixed_settlement: "分鐘 K 與固定日期結算", daily_settlement_and_learning: "每日結算與研究訓練", monthly_retrain: "月度檢查" };
       const phaseStates = { running: "進行中", complete: "完成", blocked: "等資料或授權", failed: "失敗", not_due: "今天無須執行" };
+      const phaseDetails = {
+        blocked_source_permission: "授權不足", approved_news_scope_missing: "新聞來源授權未設定",
+        missed_20_05_no_backfill: "已過 20:05，當次預測未執行", current_2330_daily_bar_unconfirmed: "等待當日 2330 日 K",
+        market_control_unconfirmed: "市場資料同步待確認", received_incomplete_session: "分鐘 K 尚未齊全",
+        accumulating_mature_candidate_outcomes: "成熟樣本不足，本輪未訓練", no_forward_scores: "尚無可結算的進場紀錄",
+        no_inputs: "尚無可評估的輸入", pending_maturity: "等待持有期到期",
+        blocked_data: "等資料或完整性驗證", timeout: "作業逾時",
+      };
       const summary = { running: "進行中", completed: "已完成", completed_with_blocks: "已結束，部分等資料或授權",
         failed: "有步驟失敗", interrupted_or_stale: "狀態久未更新" };
       $("v3-evening-summary").textContent = "盤後工作 · " + (summary[cycle.status] || "狀態待確認");
-      $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true ? " · 此批工作已結束，可關機" : ""}`;
+      $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true && !cached ? " · 此批工作已結束，可關機" : ""}`;
       list("v3-evening-phases", cycle.phases.filter((phase) => Object.hasOwn(phaseNames, phase.name))
-        .map((phase) => `${phaseNames[phase.name]} · ${phaseStates[phase.state] || "待確認"}`));
+        .map((phase) => {
+          const detail = Object.hasOwn(phaseDetails, phase.reason) ? phaseDetails[phase.reason] : null;
+          const minutes = phase.verified_minutes === 266 ? "266 根分鐘 K 已確認" : null;
+          return [phaseNames[phase.name], detail || phaseStates[phase.state] || "待確認", minutes].filter(Boolean).join(" · ");
+        }));
     }
     const now = data.products.intraday, limit = data.products.next_limit;
     $("v3-now-status").textContent = $("v3-limit-status").textContent = "待驗證 · 暫不評級";
@@ -458,7 +470,12 @@
         : "無研究掛單價";
       $("v3-limit-expiry").textContent = timeText(preview.expires_at);
       $("v3-limit-reason").textContent = expired ? "盤前研究窗口已結束，以下為當日留存紀錄。" : "成交後的獲利機率仍待驗證。";
-      $("v3-limit-detail").textContent = "採 " + preview.price_session + " 收盤 " + preview.reference_price + " 元及近 21 個交易日資料。觸價不保證成交，限價成交需另行結算。";
+      const openingEstimates = preview.rows.flatMap((row) => {
+        const estimate = numericRatio(row.estimated_net_return);
+        return estimate === null ? [] : [`${row.horizon} 日 ${percentText(estimate, true)}`];
+      });
+      const opening = openingEstimates.length ? `開盤進場估計淨報酬為 ${openingEstimates.join("、")}。掛單成交的報酬另外結算。` : "";
+      $("v3-limit-detail").textContent = `採 ${preview.price_session} 收盤 ${preview.reference_price} 元及近 21 個交易日資料。${opening}觸價不保證成交。`;
       const reference = limit.research_reference_prices;
       if (reference?.research_only === true && reference.servable === false && Array.isArray(reference.rows)) {
         const textPrice = (value) => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value)

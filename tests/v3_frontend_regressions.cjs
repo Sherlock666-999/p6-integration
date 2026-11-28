@@ -190,6 +190,17 @@ async function testLateObservationResponseNeverLeaksIntoAnotherStock() {
 
 async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled() {
   const r = runtime((url) => {
+    if (url.includes("/overview/2330/")) {
+      const data = payload(stock());
+      data.evening_cycle = { status: "completed_with_blocks", can_shutdown: true, updated_at: data.as_of,
+        phases: [
+          { name: "official_daily", state: "blocked", reason: "current_2330_daily_bar_unconfirmed" },
+          { name: "minute_and_fixed_settlement", state: "complete", reason: "pending_maturity", verified_minutes: 266 },
+          { name: "market_news", state: "blocked", reason: "approved_news_scope_missing" },
+          { name: "daily_settlement_and_learning", state: "blocked", reason: "accumulating_mature_candidate_outcomes" },
+        ] };
+      return response(data);
+    }
     if (!url.includes("research-observations")) return null;
     const horizon = Number(new URL(url, "http://test").searchParams.get("horizon").slice(0, -1));
     const data = observations(horizon);
@@ -199,6 +210,11 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
     return response(data);
   });
   r.window.TWStockV3.select(stock()); await flush();
+  const phases = r.get("v3-evening-phases").textContent;
+  for (const line of ["等待當日 2330 日 K", "266 根分鐘 K 已確認", "等待持有期到期", "新聞來源授權未設定", "成熟樣本不足"]) {
+    assert.ok(phases.includes(line), line);
+  }
+  assert.ok(r.get("v3-evening-updated").textContent.includes("可關機"));
   assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");
   assert.ok(r.get("v3-observations").textContent.includes("排程觸發方式未驗證"));
@@ -207,6 +223,7 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   assert.equal(r.get("v3-now-return").textContent, "—");
   assert.equal(r.get("v3-limit-price").textContent, "—");
   r.window.TWStockV3.clear();
+  assert.equal(r.get("v3-evening-cycle").hidden, true);
   assert.equal(r.get("v3-research-progress").hidden, true);
 }
 
@@ -343,7 +360,8 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
     const limit = data.products.next_limit;
     limit.research_preview = { research_only: true, servable: false, target_date: "2026-11-20",
       price_session: "2026-11-19", reference_price: "2180", expires_at: "2026-11-20T07:00:30Z",
-      rows: [{ horizon: 3, limit_status: "wait", context_status: "ready" }, { horizon: 5, limit_status: "blocked_context", context_status: "blocked_calendar" }] };
+      rows: [{ horizon: 3, limit_status: "wait", context_status: "ready", estimated_net_return: -0.0142 },
+        { horizon: 5, limit_status: "blocked_context", context_status: "blocked_calendar" }] };
     limit.research_reference_prices = { research_only: true, servable: false, rows: [
       { horizon: 3, exploratory_price: "2110", exit_date: "2026-11-24", fixed_discount_price: "2165", expected_net_per_signal_score: 0.003, price_kind: "exploratory" },
       { horizon: 5, exploratory_price: null, exit_date: null, fixed_discount_price: null },
@@ -354,6 +372,7 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
   assert.equal(r.get("v3-limit-status").textContent, "等待驗證");
   assert.match(r.get("v3-limit-title").textContent, /11\/20.*週五.*開盤掛單研究/);
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+  assert.match(r.get("v3-limit-detail").textContent, /開盤進場估計淨報酬為 3 日 -1\.42%/);
   assert.ok(r.get("v3-limit-reference-prices").textContent.includes("每訊號估計淨報酬"));
   assert.ok(r.get("v3-limit-reference-prices").textContent.includes("含未成交"));
   assert.ok(r.get("v3-limit-reference-prices").textContent.includes("5 日｜無研究掛單價（持有期資料待確認）"));

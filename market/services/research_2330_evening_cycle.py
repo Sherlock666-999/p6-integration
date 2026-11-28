@@ -17,6 +17,12 @@ SCHEMA = "twse2330-evening-cycle-v1"
 PHASES = ("official_daily", "prediction", "market_news", "minute_and_fixed_settlement",
           "daily_settlement_and_learning", "monthly_retrain")
 SUCCESS = {"complete", "not_due"}
+DISPLAY_REASONS = (
+    "blocked_source_permission", "approved_news_scope_missing", "missed_20_05_no_backfill",
+    "current_2330_daily_bar_unconfirmed", "market_control_unconfirmed", "received_incomplete_session",
+    "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
+    "original_minutes_already_present", "received_266_bars", "blocked_data", "timeout",
+)
 
 
 @contextmanager
@@ -121,6 +127,8 @@ def _phase_result(name, result):
                     and row.get("previous_status") == "committed" else row.get("status") for row in reports]
         statuses.extend(child.get("status") for row in reports for key in ("market_control", "institutional_control", "monthly_revenue_control")
                         if isinstance(child := row.get(key), dict))
+        if any(not isinstance(row.get("market_control"), dict) for row in reports):
+            statuses.append("market_control_unconfirmed")
     elif name == "minute_and_fixed_settlement":
         if reports and all(row.get("source_status") in {"received_266_bars", "original_minutes_already_present"}
                            and (row.get("settlement_complete") or row.get("settlement_status") == "pending_maturity")
@@ -128,7 +136,7 @@ def _phase_result(name, result):
             completed = set(statuses)
     else:
         completed = {"completed", "evaluated_research_only", "unchanged_inputs", "existing_research_candidate",
-                     "research_candidates_registered", "existing_research_report"}
+                     "research_candidates_registered", "existing_research_candidates", "existing_research_report"}
         if name == "daily_settlement_and_learning":
             for row in reports:
                 for key in ("entry_research_settlement", "daily_cash_candidate_training", "daily_adaptive_candidate_training"):
@@ -137,6 +145,9 @@ def _phase_result(name, result):
     # A command's process exit code alone is never a successful phase.
     result["state"] = "complete" if statuses and all(status in completed for status in statuses) else "blocked"
     result["business_statuses"] = [status or "unreported" for status in statuses]
+    if name == "minute_and_fixed_settlement" and len(reports) == 1:
+        result["capture_status"] = reports[0].get("source_status")
+        result["maturity_status"] = reports[0].get("settlement_status")
     return result
 
 
@@ -190,8 +201,18 @@ def read_cycle_status(work, *, as_of):
         updated = datetime.fromisoformat(result["updated_at"])
         if not updated <= as_of:
             return None
-        phases = [{"name": name, "state": detail["state"], "reason": detail.get("reason")}
-                  for name in PHASES if (detail := result["phases"].get(name))]
+        phases = []
+        for name in PHASES:
+            if detail := result["phases"].get(name):
+                codes = [detail.get("reason"), detail.get("capture_status"), detail.get("maturity_status"),
+                         *detail.get("business_statuses", [])]
+                reason = next((code for code in DISPLAY_REASONS if code in codes), None)
+                phase = {"name": name, "state": detail["state"], "reason": reason}
+                if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
+                    "original_minutes_already_present", "received_266_bars",
+                }:
+                    phase["verified_minutes"] = 266
+                phases.append(phase)
         state = result["status"]
         if state == "running" and as_of - updated > timedelta(minutes=20):
             state = "interrupted_or_stale"
