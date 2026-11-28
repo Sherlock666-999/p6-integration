@@ -37,6 +37,7 @@ SCHEMA='2330-entry-forward-outcome-v1'
 MINUTE_ARCHIVE='v3-cached-minute-observations.sqlite3'
 COST_REVIEW='v3-forward-cost-review-20261123.json'
 LIMIT_PER_SLOT=60
+LEARNING_NEXT_SESSION_LIMIT=250
 UTC_CLOCKS={'next_session':'12:00','10:30':'02:30','11:30':'03:30','12:30':'04:30'}
 STATES={'pending_maturity','blocked_data','excluded_holder_action','observed_price_only_proxy'}
 PRICE_STATES={'unknown','wait','assumed_not_filled','assumed_fill'}
@@ -381,7 +382,23 @@ def latest_outcome(con,score,digest,as_of):
     return dict(item,record_sha256=checksum)
 
 
-def bounded_scores(con,runs,*,horizon,as_of):
+def next_session_learning_scores(con, *, horizon, as_of):
+    """Same bounded chronological window for learning and reconciliation.
+
+    Keep older scores untouched and report their omission. Never silently
+    split two versions of the same signal at the rolling window boundary.
+    """
+    cutoff=_utc(as_of)
+    rows=con.execute(runtime.SELECT+" WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)='12:00'"
+        " ORDER BY signal_at DESC,version LIMIT ?",(horizon,cutoff,LEARNING_NEXT_SESSION_LIMIT+1)).fetchall()
+    if len(rows)>LEARNING_NEXT_SESSION_LIMIT and rows[-1][0]==rows[-2][0]:
+        raise ValueError('Multiple versions at learning cohort boundary require review')
+    count=con.execute("SELECT COUNT(*) FROM entry_score WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)='12:00'",
+        (horizon,cutoff)).fetchone()[0]
+    return rows[:LEARNING_NEXT_SESSION_LIMIT],max(0,count-LEARNING_NEXT_SESSION_LIMIT)
+
+
+def bounded_scores(con,runs,*,horizon,as_of,reconcile_learning=False):
     # Independent slot budgets allow 30+ distinct dates even when all four
     # slots run every day. The public display may still show only 100 scores.
     items=[]
@@ -389,8 +406,11 @@ def bounded_scores(con,runs,*,horizon,as_of):
     count=con.execute('SELECT COUNT(*) FROM entry_score WHERE horizon=? AND created_at<=?',
         (horizon,cutoff)).fetchone()[0]
     for slot,clock_text in UTC_CLOCKS.items():
-        rows=con.execute(runtime.SELECT+" WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)=? "
-            "ORDER BY signal_at DESC,version LIMIT ?",(horizon,cutoff,clock_text,LIMIT_PER_SLOT)).fetchall()
+        if reconcile_learning and slot=='next_session':
+            rows,_=next_session_learning_scores(con,horizon=horizon,as_of=as_of)
+        else:
+            rows=con.execute(runtime.SELECT+" WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)=? "
+                "ORDER BY signal_at DESC,version LIMIT ?",(horizon,cutoff,clock_text,LIMIT_PER_SLOT)).fetchall()
         for row in rows:
             record=runtime.read_record(row,runs)
             if record['slot']!=slot:raise ValueError('Entry score slot index mismatch')
@@ -399,20 +419,22 @@ def bounded_scores(con,runs,*,horizon,as_of):
     return items,max(0,count-len(items))
 
 
-def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc)):
+def run_settlement(root,*,execute=False,reconcile_learning=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
-    if type(execute) is not bool or now>datetime.now(timezone.utc):raise ValueError('Actual settlement clock required')
+    if type(execute) is not bool or type(reconcile_learning) is not bool or now>datetime.now(timezone.utc):raise ValueError('Actual settlement clock required')
     report=dict(schema=SCHEMA,scope='TWSE2330',mode='execute' if execute else 'dry_run',
         status='no_forward_scores',inspected=0,inserted=0,states={},limit_states={},
         business_status='no_forward_scores',settlement_complete=False,
-        omitted_older_scores=0,limit_per_slot=LIMIT_PER_SLOT,requests=0,mysql_writes=0,fit_calls=0,
+        omitted_older_scores=0,limit_per_slot=LIMIT_PER_SLOT,
+        next_session_limit=LEARNING_NEXT_SESSION_LIMIT if reconcile_learning else LIMIT_PER_SLOT,
+        learning_reconciliation=reconcile_learning,requests=0,mysql_writes=0,fit_calls=0,
         research_only=True,servable=False,automatic_selection=False)
     path=private_path(root,runtime.ARCHIVE)
     if not path.is_file():return report
     runs=runtime.model_runs(root,now);items=[]
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as con:
         for h in (3,5):
-            rows,omitted=bounded_scores(con,runs,horizon=h,as_of=now)
+            rows,omitted=bounded_scores(con,runs,horizon=h,as_of=now,reconcile_learning=reconcile_learning)
             items.extend(rows);report['omitted_older_scores']+=omitted
     if not items:return report
     calculated=[];cache={}

@@ -28,7 +28,7 @@ SCHEMA = '2330-forward-adaptive-learning-v1'
 MODEL_ID = '2330-forward-adaptive-price-candidate'
 REGISTRY = 'v3-2330-forward-adaptive-learning.sqlite3'
 SLOT = 'next_session'
-MAX_SCORES = 250
+MAX_SCORES = settlement.LEARNING_NEXT_SESSION_LIMIT
 HOLDOUT_DATES = 30
 
 
@@ -87,13 +87,11 @@ def _collect(root, horizon, as_of, *, verify=False):
     seen = set()
     cache = {}
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as con:
-        records = con.execute(runtime.SELECT +
-            " WHERE horizon=? AND created_at<=? AND SUBSTR(signal_at,12,5)='12:00'"
-            " ORDER BY signal_at,version LIMIT ?",
-            (horizon, _utc(as_of), MAX_SCORES+1)).fetchall()
-        if len(records) > MAX_SCORES:
-            raise ValueError('Forward cohort exceeds explicit bounded scope')
-        for raw in records:
+        records, omitted = settlement.next_session_learning_scores(con, horizon=horizon, as_of=as_of)
+        counts['older_scores_outside_rolling_cohort'] = omitted
+        # Select by recency only, never performance. The selected records are
+        # then restored to chronological order before the purge and holdout.
+        for raw in sorted(records,key=lambda row:(row[0],row[2])):
             record = runtime.read_record(raw, runs)
             counts['saved_scores'] += 1
             if record['slot'] != SLOT:
@@ -229,7 +227,8 @@ def _prepare(root, horizon, now, *, verify=False):
     manifest = dict(schema=SCHEMA,scope='TWSE2330',slot=SLOT,horizon=horizon,
         code_sha256=_code_hash(),cost_contract=list(contracts[0]),
         calendar_sessions_sha256=sha([day.isoformat() for day in cal['sessions']]),
-        cohort_policy='latest_30_signal_dates_holdout_with_session_embargo_v1',
+        cohort_policy='rolling_latest_250_scores_then_30_signal_dates_holdout_with_session_embargo_v2',
+        max_saved_scores=MAX_SCORES,
         embargo_sessions=policy.EMBARGO,training_sha256=sha(training),holdout_sha256=sha(holdout),
         training_sources=[[r['score_sha256'],r['outcome_sha256']] for r in training],
         holdout_sources=[[r['score_sha256'],r['outcome_sha256']] for r in holdout])
