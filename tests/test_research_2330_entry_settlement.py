@@ -204,3 +204,46 @@ def test_maintenance_scope_requires_explicit_twse_2330(tmp_path):
             call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',
                 exchange='TWSE',symbols=['2317'],settle_entry_research=True,stdout=StringIO())
     assert not list(tmp_path.iterdir())
+
+
+def test_exploratory_price_uses_original_score_without_changing_wait(workspace,monkeypatch):
+    root,_,_=workspace
+    signal=datetime.combine(DAY,time(20),TAIPEI)
+    features=dict.fromkeys(policy.FAMILY['daily'],0.)
+    evidence=dict(signal_at=_utc(signal),source_cutoff=_utc(signal-timedelta(hours=1)),
+        features_sha256=sha(features),reference_price='1000')
+    payload=dict(status='ready',features=features,reference_price='1000',evidence=evidence,input_sha256=sha(evidence))
+    monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
+    original_score=runtime.score
+    def score(run,payload,slot,context):
+        value=original_score(run,payload,slot,context)
+        if slot=='next_session':
+            value['limit_scenario']=dict(status='wait',candidate_price=None,
+                strategy='2330-adaptive-price-policy-v2',exploratory_best={'limit_price':'1020'})
+        return value
+    monkeypatch.setattr(runtime,'score',score)
+    saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
+    assert saved['inserted']==2
+    record=saved['records'][0]
+    add_minutes(root,DAY+timedelta(days=1),1010)
+    add_minutes(root,DAY+timedelta(days=3),1030)
+    result=settlement.evaluate(root,record,NOW)
+    assert result['status']=='observed_price_only_proxy',result
+    assert record['output']['limit_scenario']['candidate_price'] is None
+    assert result['limit_scenario']['status']=='wait'
+    exploratory=result['exploratory_limit_scenario']
+    assert exploratory['status']=='assumed_fill' and exploratory['limit_price']=='1020'
+    settlement._validate_result(result,record)
+    from copy import deepcopy
+    bad=deepcopy(result)
+    bad['exploratory_limit_scenario']['limit_price']='1025'
+    with pytest.raises(ValueError):
+        settlement._validate_result(bad,record)
+    first=settlement.run_settlement(root,execute=True,clock=lambda:NOW)
+    assert first['inserted']==4
+    assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0
+    view=runtime.status(root,horizon=3,as_of=NOW)
+    report=next(row for row in view['forward_comparison'] if row['slot']=='next_session')
+    assert report['price_policy']['waits']==1 and report['price_policy']['assumed_fills']==0
+    assert report['exploratory_price_policy']['assumed_fills']==1
+    assert report['exploratory_price_policy']['candidate_signals']==1

@@ -165,6 +165,20 @@ def _limit(record,bars,terminal,start,end,daily,days,sell,buy):
         utility=str(net-Decimal(str(policy.PENALTY))*downside),whole_day_risk_fallback=fallback)
 
 
+def _exploratory_record(record):
+    """A comparison of the exact saved displayed price, not a changed decision."""
+    choice=record['output']['limit_scenario']
+    best=choice.get('exploratory_best')
+    if (record['slot']!='next_session' or record['context']['status']!='ready'
+            or choice['status'] not in {'wait','research_candidate'}
+            or choice.get('strategy')!='2330-adaptive-price-policy-v2' or not best):
+        return None
+    price=str(best['limit_price'])
+    policy.legal_limit(Decimal(price),0)
+    return dict(record,output=dict(record['output'],limit_scenario=dict(
+        choice,status='research_candidate',candidate_price=price)))
+
+
 def evaluate(root,record,as_of,cache=None,*,price_session=None):
     signal=datetime.fromisoformat(record['signal_at'])
     actual=datetime.fromisoformat(record['created_at'])
@@ -240,10 +254,14 @@ def evaluate(root,record,as_of,cache=None,*,price_session=None):
                                original_receipts_sha256=endpoints[d][2]) for d in (days[0],days[-1])],
         action_coverage_sha256=actions['coverage_sha256'],action_rows_sha256=sha([list(a.row()) for a in actions['actions']]),
         cost_review_sha256=cost_hash,cost_profile=sell.version,limit_buy_profile=buy.version)
-    return dict(status='observed_price_only_proxy',missing=[] if limit['status']!='unknown' else ['limit_entry_window_incomplete'],
+    result=dict(status='observed_price_only_proxy',missing=[] if limit['status']!='unknown' else ['limit_entry_window_incomplete'],
         exit_date=planned_exit,immediate=immediate,limit_scenario=limit,
         evidence=evidence,evidence_sha256=sha(evidence),
         research_only=True,servable=False,broker_fills_verified=False,tradability_verified=False)
+    exploratory=_exploratory_record(record)
+    if exploratory is not None:
+        result['exploratory_limit_scenario']=_limit(exploratory,entry_bars,terminal,start,end,daily,days,sell,buy)
+    return result
 
 
 def _validate_result(result,score):
@@ -289,6 +307,15 @@ def _validate_result(result,score):
             start,end=_entry_window(score,date.fromisoformat(score['context']['entry_date']))
             if not start<=penetration<end or penetration<=datetime.fromisoformat(score['created_at']):
                 raise ValueError('Invalid assumed fill timing')
+    # Older immutable outcomes need no migration. Newly recorded exploratory
+    # results must bind to their original saved candidate and holding window.
+    if 'exploratory_limit_scenario' in result:
+        exploratory=_exploratory_record(score)
+        if exploratory is None or result['status']!='observed_price_only_proxy':
+            raise ValueError('Unexpected exploratory outcome')
+        scenario=dict(result,limit_scenario=result['exploratory_limit_scenario'])
+        scenario.pop('exploratory_limit_scenario')
+        _validate_result(scenario,exploratory)
     return result
 
 
@@ -359,7 +386,8 @@ def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc))
     # conflate the worker's exit status with a fully settled research batch.
     effective=Counter(
         'blocked_data' if result['status']=='observed_price_only_proxy'
-            and result['limit_scenario']['status']=='unknown' else result['status']
+            and (result['limit_scenario']['status']=='unknown'
+                 or result.get('exploratory_limit_scenario',{}).get('status')=='unknown') else result['status']
         for _,_,result in calculated)
     report['settlement_complete']=set(effective)<={'observed_price_only_proxy','excluded_holder_action'} and not report['omitted_older_scores']
     report['business_status']=next(iter(effective)) if len(effective)==1 else 'partial'
@@ -420,6 +448,9 @@ def comparison(records,runs):
         rank=sorted(metrics,key=lambda f:(metrics[f]['brier'],metrics[f]['logloss'],f)) if adequate else []
         price=[o['limit_scenario'] for _,o in mature if o['limit_scenario']['status']!='unknown']
         fills=[o for o in price if o['status']=='assumed_fill']
+        exploratory=[o['exploratory_limit_scenario'] for _,o in mature
+                     if 'exploratory_limit_scenario' in o and o['exploratory_limit_scenario']['status']!='unknown']
+        exploratory_fills=[o for o in exploratory if o['status']=='assumed_fill']
         reports.append(dict(horizon=h,version=version,slot=slot,signals=len(items),observed_dates=dates,
             outcome_states=dict(Counter(o['result']['status'] if o else 'not_evaluated' for _,o in items)),
             matched_families=metrics,descriptive_probability_ranking=rank,
@@ -428,6 +459,12 @@ def comparison(records,runs):
                 waits=sum(o['status']=='wait' for o in price),assumed_fills=len(fills),
                 mean_net_per_signal=mean(float(o['net_per_signal']) for o in price) if price else None,
                 positive_if_assumed_filled=mean(float(o['net_per_signal'])>0 for o in fills) if fills else None),
+            exploratory_price_policy=dict(complete_signals=len(exploratory),
+                candidate_signals=sum(_exploratory_record(r) is not None for r,_ in items),
+                assumed_fills=len(exploratory_fills),
+                mean_net_per_candidate=mean(float(o['net_per_signal']) for o in exploratory) if exploratory else None,
+                positive_if_assumed_filled=mean(float(o['net_per_signal'])>0 for o in exploratory_fills) if exploratory_fills else None,
+                probability_calibrated=False),
             automatic_selection=False,predictive_edge_verified=False,broker_fills_verified=False,
             research_only=True,servable=False))
     return reports
