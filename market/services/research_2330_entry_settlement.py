@@ -52,10 +52,10 @@ def empty(status,reason,exit_date=None):
         research_only=True,servable=False,broker_fills_verified=False,tradability_verified=False)
 
 
-def _schedule(calendars,record,as_of):
+def _schedule(calendars,record,as_of,*,price_session=None):
     signal=datetime.fromisoformat(record['signal_at'])
     next_session=record['slot']=='next_session'
-    schedule=holding_schedule(calendars,exchange='TWSE',signal_date=signal.astimezone(TAIPEI).date(),
+    schedule=holding_schedule(calendars,exchange='TWSE',signal_date=price_session or signal.astimezone(TAIPEI).date(),
         horizon=record['horizon'] if next_session else record['horizon']-1,as_of=as_of)
     if schedule['status']!='available':return None,schedule
     for source in schedule['sources']:validate_calendar_supplements(source,as_of=as_of)
@@ -165,7 +165,7 @@ def _limit(record,bars,terminal,start,end,daily,days,sell,buy):
         utility=str(net-Decimal(str(policy.PENALTY))*downside),whole_day_risk_fallback=fallback)
 
 
-def evaluate(root,record,as_of,cache=None):
+def evaluate(root,record,as_of,cache=None,*,price_session=None):
     signal=datetime.fromisoformat(record['signal_at'])
     actual=datetime.fromisoformat(record['created_at'])
     if not signal<=actual<=as_of:raise ValueError('Outcome cutoff precedes score')
@@ -177,12 +177,12 @@ def evaluate(root,record,as_of,cache=None):
     cal_path=private_path(root,CALENDAR)
     if not cal_path.is_file():return empty('blocked_data','holding_calendar_missing',planned_exit)
     cal=ResearchCalendarStore(cal_path)
-    days,original=_schedule(cal,record,signal)
+    days,original=_schedule(cal,record,signal,price_session=price_session)
     if days is None or days[0].isoformat()!=record['context']['entry_date'] or days[-1].isoformat()!=planned_exit:
         return empty('blocked_data','score_calendar_not_reproducible',planned_exit)
     if sha([original['sources'],[d.isoformat() for d in days]])!=record['context']['calendar_sha256']:
         return empty('blocked_data','score_calendar_hash_mismatch',planned_exit)
-    current,schedule=_schedule(cal,record,as_of)
+    current,schedule=_schedule(cal,record,as_of,price_session=price_session)
     if current!=days:return empty('blocked_data','holding_calendar_changed_requires_review',planned_exit)
     try:sell,buy,cost_hash=_profiles(root,record,days)
     except (OSError,ValueError,KeyError,TypeError):
@@ -198,8 +198,9 @@ def evaluate(root,record,as_of,cache=None):
     # Reproduce the input using its original cutoff. Revoked original receipts
     # or changed source provenance cannot support an accepted outcome.
     cache={} if cache is None else cache
-    key=('input',record['signal_at'])
-    if key not in cache:cache[key]=runtime.live_input(root,record['slot'],signal)
+    key=('input',record['signal_at'],price_session)
+    if key not in cache:
+        cache[key]=runtime.live_input(root,record['slot'],signal,price_session=price_session) if price_session else runtime.live_input(root,record['slot'],signal)
     payload=cache[key]
     if payload['status']!='ready' or payload['input_sha256']!=record['input_sha256']:
         return empty('blocked_data','score_input_no_longer_verifiable',planned_exit)

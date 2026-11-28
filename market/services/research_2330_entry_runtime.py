@@ -88,13 +88,16 @@ def slot_at(now):
     return None,None,None
 
 
-def live_input(root,slot,signal):
+def live_input(root,slot,signal,*,price_session=None):
     path=private_path(root,CALENDAR)
     local=signal.astimezone(TAIPEI)
     if not path.is_file():return dict(status='blocked_data',missing=['calendar_missing'])
+    session = price_session or local.date()
+    if price_session is not None and (slot != 'next_session' or datetime.combine(session,time(13,30),TAIPEI)>signal):
+        raise ValueError('Preview requires a completed daily session')
     cal=ResearchCalendarStore(path).sessions_as_of(exchange='TWSE',
-        since=local.date()-timedelta(days=65),until=local.date(),prediction_at=signal)
-    if cal['status']!='available' or not cal['sessions'] or cal['sessions'][-1]!=local.date():
+        since=session-timedelta(days=65),until=session,prediction_at=signal)
+    if cal['status']!='available' or not cal['sessions'] or cal['sessions'][-1]!=session:
         return dict(status='blocked_data',missing=['signal_not_in_available_calendar'])
     for source in cal['sources']:validate_calendar_supplements(source,as_of=signal)
     days=cal['sessions'][-21:] if slot=='next_session' else cal['sessions'][-22:-1]
@@ -124,10 +127,10 @@ def live_input(root,slot,signal):
                 evidence=evidence,input_sha256=sha(evidence),missing=[])
 
 
-def context_for_horizon(root,slot,signal,horizon):
+def context_for_horizon(root,slot,signal,horizon,*,price_session=None):
     """Check future schedule and explicit reviewed cost window, not future prices."""
     cal=ResearchCalendarStore(private_path(root,CALENDAR))
-    day=signal.astimezone(TAIPEI).date()
+    day=price_session or signal.astimezone(TAIPEI).date()
     h=horizon if slot=='next_session' else horizon-1
     schedule=holding_schedule(cal,exchange='TWSE',signal_date=day,horizon=h,as_of=signal)
     if schedule['status']!='available':

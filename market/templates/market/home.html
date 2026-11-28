@@ -42,6 +42,7 @@
     <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market">量價與進場</button>
     <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news">全球新聞</button>
     <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings">持有策略</button>
+    <button id="tab-research" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-research" tabindex="-1" data-tab="research">研究成果</button>
   </nav>
 
   <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" data-panel="overview">
@@ -110,7 +111,6 @@
       </aside>
     </div>
 
-    {% include "market/_v3_status.html" %}
     <section class="summary-strip" aria-label="新聞與持有策略摘要">
       <article><div><p class="eyebrow">個股新聞情緒</p><h2 id="overview-news-sentiment">等待新聞資料</h2><p id="overview-news-reason">選擇股票後依可追溯新聞更新；不代表外資買賣超。</p><details class="indicator-detail"><summary id="overview-news-evidence-label">新聞證據：待評估</summary><p id="overview-news-evidence-reason">選股後依原文支持句逐件判定，不按轉載數加權。</p></details></div><button class="text-link" type="button" data-open-tab="news">新聞明細 →</button></article>
       <article><div><p class="eyebrow">持有期間判斷 · 1–5 日</p><h2 id="overview-holding-status">待評估</h2><p id="overview-holding-reason">選股後讀取已保存日線與官方資料。</p></div><button class="text-link" type="button" data-open-tab="holdings">持有策略 →</button></article>
@@ -227,9 +227,12 @@
       </section>
     </div>
   </section>
+  <section id="panel-research" class="tab-panel" role="tabpanel" aria-labelledby="tab-research" tabindex="0" data-panel="research" hidden>
+    {% include "market/_v3_status.html" %}
+  </section>
 </main>
 {% endblock %}
 {% block scripts %}
-<script defer src="{% static 'market/js/v3-status.js' %}?v=da21dc0d662754fc"></script>
-<script defer src="{% static 'market/js/app.js' %}?v=091983f9586dee2d"></script>
+<script defer src="{% static 'market/js/v3-status.js' %}?v=7a97dcdf43dbdb82"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=51554e767b16166d"></script>
 {% endblock %}

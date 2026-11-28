@@ -15,7 +15,9 @@ def test_homepage_renders_market_shell_without_database_queries():
     assert f'data-intraday-mode="{settings.INTRADAY_QUOTE_MODE}"' in page
     assert "2330" in page
     assert "量價圖" in page and "進場建議" in page
-    assert all(label in page for label in ("總覽", "量價與進場", "全球新聞", "持有策略"))
+    assert all(label in page for label in ("總覽", "量價與進場", "全球新聞", "持有策略", "研究成果"))
+    assert 'aria-controls="panel-research"' in page
+    assert page.index('id="panel-research"') < page.index('id="v3-status-panel"')
     assert "交易成本" not in page and "損益兩平" not in page
     assert "交易日買入區間" in page
     assert "next-range-value" in page and "next-range-backtest" in page

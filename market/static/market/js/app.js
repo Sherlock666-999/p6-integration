@@ -1737,7 +1737,7 @@
 
   function panelsTabFromHash(hash) {
     const value = hash.replace(/^#/, "");
-    return ["overview", "market", "news", "holdings"].includes(value) ? value : "";
+    return ["overview", "market", "news", "holdings", "research"].includes(value) ? value : "";
   }
 
   function initChart() {

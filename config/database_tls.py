@@ -30,3 +30,4 @@ def build_mysql_tls_options(environ: Mapping[str, str], *, debug: bool) -> dict[
     if debug:
         raise ImproperlyConfigured("MYSQL_SSL_MODE must be VERIFY_IDENTITY or VERIFY_CA in development mode.")
     raise ImproperlyConfigured("MYSQL_SSL_MODE must be VERIFY_IDENTITY for production database connections.")
+                                                            

@@ -1,6 +1,8 @@
 """Read-only V3 product status; no training, market requests, migrations or inferred forecasts."""
 
 from datetime import datetime
+from hashlib import sha256
+import json
 from pathlib import Path
 import sqlite3
 
@@ -13,7 +15,37 @@ class ResearchStatusUnavailable(Exception):
     pass
 
 
-def registry_status(root, *, as_of):
+def _long_price_candidate(root, *, instrument, as_of):
+    """Expose only the reviewed local research artifact and its frozen diagnosis."""
+    if ((instrument.exchange, instrument.symbol) != ("TWSE", "2330")
+            or as_of < datetime.fromisoformat("2026-11-28T05:16:52+00:00")):
+        return None
+    folder = Path(root) / "p5-126-price-candidate-20261128"
+
+    def checked_json(name, expected):
+        with (folder / name).open("rb") as stream:
+            raw = stream.read(1_000_001)
+        if sha256(raw).hexdigest() != expected:
+            raise ValueError("Research artifact checksum differs")
+        return json.loads(raw)
+
+    try:
+        fit = checked_json("frozen-model.json", "b0a409c16b53b985b2e56b8e595a3e6a85f04b0ad3cfb5038440c560bbc8bbfd")
+        replay = checked_json("historical-replay.json", "ce3eb22dcc3394f9387d65351a1e4337cf51af9ca53f2266fc3903bdd4f5a3be")
+    except (OSError, ValueError):
+        return None
+    return {
+        "status": "fitted_research_candidate", "version": fit["schema"],
+        "trained_at": fit["training_as_of"], "training_samples": fit["selected"],
+        "nonoverlapping_windows": fit["nonoverlapping_windows"], "fit_calls": fit["fit_calls"],
+        "independent_oos_samples": replay["qualified_independent_oos"], "servable": False,
+        "historical_diagnostic": {key: replay[key] for key in (
+            "sample_count", "signal", "absolute_error", "constant_baseline_absolute_error",
+            "zero_baseline_absolute_error")},
+    }
+
+
+def registry_status(root, *, as_of, include_cash_results=False):
     path = Path(root)/"v3-model-registry.sqlite3"
     runs = []
     if path.is_file():
@@ -52,10 +84,31 @@ def registry_status(root, *, as_of):
         raise ResearchStatusUnavailable() from None
     return {"as_of": _utc(as_of), "status": "research_only" if runs else "unavailable",
             "models": models, "registered_artifacts": len(runs),
+            **({"historical_cash_results": _historical_cash_results(runs)} if include_cash_results else {}),
             "published_models": 0, "predictive_edge_verified": False, "site_recommendation_enabled": False,
             "control_ledger":{"mode":"research_control_only","visible_events":len(visible_events),
                               "chain_head":visible_events[-1]['event_sha256'] if visible_events else None},
             "note": "尚無通過完整發布審查的V3模型；登錄與工程測試不等於預測有效。"}
+
+
+def _historical_cash_results(runs):
+    from market.services.research_2330_results import MODEL_ID
+
+    results = {}
+    for run in sorted(runs, key=lambda row: row["created_at"]):
+        if run["model_id"] != MODEL_ID or run["horizon"] not in (3, 5) or run["artifact_kind"] != "evaluation_report":
+            continue
+        report = run["report"]
+        metric = report.get("metrics", {}).get("test", {}).get("logistic", {})
+        period = report.get("periods", {}).get("test", {})
+        count, positive = metric.get("count"), metric.get("positive_count")
+        if type(count) is not int or type(positive) is not int or not 0 <= positive <= count or count == 0:
+            continue
+        results[f"{run['horizon']}d"] = {
+            "count": count, "positive_count": positive, "since": period.get("first"), "until": period.get("last"),
+            "oos_status": report.get("oos_status"), "strategy_win_rate": None,
+        }
+    return results
 
 
 def latest_feature(root, *, exchange, symbol, as_of):
@@ -91,10 +144,26 @@ def latest_feature(root, *, exchange, symbol, as_of):
 def prediction_status(root, *, instrument, horizon, kind, as_of):
     status = registry_status(root, as_of=as_of)
     feature = latest_feature(root,exchange=instrument.exchange,symbol=instrument.symbol,as_of=as_of) if kind=="long_term" else None
-    return _prediction_payload(instrument,horizon,kind,as_of,status,feature)
+    candidate = _long_price_candidate(root, instrument=instrument, as_of=as_of) if kind=="long_term" and horizon=="6m" else None
+    result = _prediction_payload(instrument,horizon,kind,as_of,status,feature,candidate)
+    if kind == "next_limit":
+        _add_next_preview(result, root, instrument=instrument, as_of=as_of)
+    return result
 
 
-def _prediction_payload(instrument,horizon,kind,as_of,status,feature):
+def _add_next_preview(product, root, *, instrument, as_of):
+    if (instrument.exchange, instrument.symbol) == ("TWSE", "2330"):
+        from market.services.research_2330_next_preview import read_preview, read_reference_prices
+
+        preview = read_preview(Path(root), as_of=as_of, show_on_target_date=True)
+        if preview is not None:
+            product["research_preview"] = preview
+            prices = read_reference_prices(Path(root), preview, as_of=as_of)
+            if prices is not None:
+                product["research_reference_prices"] = prices
+
+
+def _prediction_payload(instrument,horizon,kind,as_of,status,feature,candidate=None):
     missing = ["no_approved_serving_model"]
     research_input = None
     if feature:
@@ -107,20 +176,24 @@ def _prediction_payload(instrument,horizon,kind,as_of,status,feature):
     return {"symbol":instrument.symbol,"exchange":instrument.exchange,"name":instrument.name,
         "horizon":horizon,"product":kind,"prediction_at":None,"evaluated_at":_utc(as_of),
         "data_as_of":feature["source_cutoff"] if feature else None,
-        "status":"research_only" if status["registered_artifacts"] else "unavailable",
+        "status":"research_only" if status["registered_artifacts"] or candidate else "unavailable",
         "validation_status":"unverified","confidence":"待驗證","model_version":None,
         **({"research_input":research_input} if kind=="long_term" else {}),
+        **({"research_candidate":candidate} if candidate else {}),
         "probability":None,"expected_net_return":None,"downside_risk":None,"recommendation":None,
         "limit_price":None,"limit_range":None,"missing":missing,"servable":False,
         "reason":"尚無通過該期間驗證及發布審查的模型，暫不提供V3買進評級或勝率。"}
 
 
 def prediction_overview(root, *, instrument, as_of):
-    status=registry_status(root,as_of=as_of)
+    status=registry_status(root,as_of=as_of,include_cash_results=(instrument.exchange,instrument.symbol)==("TWSE","2330"))
     feature=latest_feature(root,exchange=instrument.exchange,symbol=instrument.symbol,as_of=as_of)
-    products={key:_prediction_payload(instrument,horizon,kind,as_of,status,feature if kind=="long_term" else None)
+    candidate = _long_price_candidate(root, instrument=instrument, as_of=as_of)
+    products={key:_prediction_payload(instrument,horizon,kind,as_of,status,feature if kind=="long_term" else None,
+                                      candidate if key=="6m" else None)
               for key,horizon,kind in (("intraday","3d","intraday"),("next_limit","1d","next_limit"),
                   ("3d","3d","short_term"),("5d","5d","short_term"),("6m","6m","long_term"),("12m","12m","long_term"))}
+    _add_next_preview(products["next_limit"], root, instrument=instrument, as_of=as_of)
     return {"symbol":instrument.symbol,"exchange":instrument.exchange,"name":instrument.name,
             "as_of":_utc(as_of),"products":products,"model_status":status,"servable":False}
 

@@ -302,3 +302,17 @@ def test_overview_combines_six_products_with_one_registry_and_feature_read(tmp_p
     with patch("market.v3_views.Instrument.objects.filter") as query:
         assert Client().get("/api/v3/overview/2330/?horizon=3d").status_code==400
         query.assert_not_called()
+
+
+def test_research_result_uses_observed_counts_and_never_claims_strategy_win_rate():
+    from market.services.research_2330_results import MODEL_ID
+    from market.services.v3_status import _historical_cash_results
+
+    run = dict(model_id=MODEL_ID, horizon=3, artifact_kind="evaluation_report", created_at="2026-11-28",
+               report={"metrics": {"test": {"logistic": {"count": 168, "positive_count": 85}}},
+                       "periods": {"test": {"first": "2026-01-02", "last": "2026-10-19"}},
+                       "oos_status": "historical_2026_evaluation_already_exposed_not_new_blind_holdout"})
+    result = _historical_cash_results([run, dict(run, model_id="unrelated")])
+    assert set(result) == {"3d"}
+    assert result["3d"]["positive_count"] == 85 and result["3d"]["count"] == 168
+    assert result["3d"]["strategy_win_rate"] is None

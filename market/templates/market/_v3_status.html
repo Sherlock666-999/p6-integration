@@ -1,10 +1,17 @@
 <section id="v3-status-panel" class="v3-panel" aria-labelledby="v3-title" aria-busy="false">
   <header class="v3-heading">
-    <div><p class="eyebrow">V3 · 統計模型狀態</p><h2 id="v3-title">投資決策研究</h2><p id="v3-stock">選擇股票以查看最近保存的狀態</p></div>
+    <div><h2 id="v3-title">研究成果</h2><p id="v3-stock">選擇股票以查看最近保存的狀態</p></div>
     <button id="v3-refresh" class="text-link" type="button" disabled>檢查狀態</button>
   </header>
   <p id="v3-feedback" class="status-line" role="status" aria-live="polite" aria-atomic="true">尚未讀取研究狀態。</p>
-  <p class="v3-note">下方與既有規則觀察分開。沒有通過驗證的模型時，暫不提供勝率、價格或買進評級。</p>
+  <p class="v3-note">正式推薦前的研究紀錄。歷史獲利比例依各自的成交假設計算，正式買賣建議須通過獨立驗證。</p>
+  <section class="v3-research-dashboard" aria-labelledby="v3-research-results-title">
+    <header class="v3-research-header"><h3 id="v3-research-results-title">歷史獲利比例與進出場結果</h3></header>
+    <div class="v3-research-grid">
+      <article class="v3-research-card"><h4>日線 3／5 日</h4><ul id="v3-cash-results"><li>選股後讀取已保存的歷史結果。</li></ul></article>
+      <article class="v3-research-card"><h4>隔日掛單與出場</h4><ul id="v3-entry-results"><li>選股後讀取已保存的策略結果。</li></ul></article>
+    </div>
+  </section>
   <div class="v3-grid">
     <article class="v3-card" aria-labelledby="v3-now-title">
       <p class="eyebrow">盤中 · 訊號後 3／5 交易日</p><h3 id="v3-now-title">現在買進</h3>
@@ -16,8 +23,9 @@
     <article class="v3-card" aria-labelledby="v3-limit-title">
       <p class="eyebrow">下一交易日 · 元／股</p><h3 id="v3-limit-title">隔日掛單</h3>
       <p id="v3-limit-status" class="v3-state">等待選股</p>
-      <dl class="v3-facts"><div><dt>合理價格／區間</dt><dd id="v3-limit-price">—</dd></div><div><dt>有效期限</dt><dd id="v3-limit-expiry">未建立委託計畫</dd></div></dl>
+      <dl class="v3-facts"><div><dt>開盤研究掛單價</dt><dd id="v3-limit-price">—</dd></div><div><dt>盤前研究截止</dt><dd id="v3-limit-expiry">尚無紀錄</dd></div></dl>
       <p id="v3-limit-reason">尚無通過驗證的限價模型。</p>
+      <ul id="v3-limit-reference-prices" hidden aria-label="未通過驗證的研究參考價"></ul>
       <details class="v3-detail"><summary>成交與失效條件</summary><p id="v3-limit-detail">日線觸及價格不代表委託可成交；未核實成交條件時不提供掛單建議。</p></details>
     </article>
     <article class="v3-card" aria-labelledby="v3-periods-title">

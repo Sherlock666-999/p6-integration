@@ -320,6 +320,43 @@ async function testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch() {
   assert.equal(r.get("v3-intraday-dashboard").hidden,true);
   assert.ok(!r.get("v3-intraday-chart-3d").textContent.includes("0.2637"));
 }
+async function testHistoricalCashResultsAreScopedAndNotCurrentRecommendations() {
+  const r = runtime((url) => {
+    if (!url.includes("/overview/2330/")) return null;
+    const data = payload(stock());
+    data.model_status.historical_cash_results = {
+      "3d": { count: 168, positive_count: 85, since: "2026-01-02", until: "2026-10-19" },
+    };
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.ok(r.get("v3-cash-results").textContent.includes("50.60%"));
+  assert.ok(r.get("v3-cash-results").textContent.includes("策略成交勝率尚未驗證"));
+  assert.equal(r.get("v3-now-return").textContent, "—");
+  r.window.TWStockV3.select(stock("2881")); await flush();
+  assert.ok(!r.get("v3-cash-results").textContent.includes("50.60%"));
+}
+async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() {
+  const r = runtime((url) => {
+    if (!url.includes("/overview/2330/")) return null;
+    const data = payload(stock());
+    const limit = data.products.next_limit;
+    limit.research_preview = { research_only: true, servable: false, target_date: "2026-11-20",
+      price_session: "2026-11-19", reference_price: "2180", expires_at: "2026-11-20T07:00:30Z",
+      rows: [{ horizon: 3, limit_status: "wait" }, { horizon: 5, limit_status: "wait" }] };
+    limit.research_reference_prices = { research_only: true, servable: false, rows: [
+      { horizon: 3, exploratory_price: "2110", exit_date: "2026-11-24", fixed_discount_price: "2165" },
+      { horizon: 5, exploratory_price: null, exit_date: "2026-11-26", fixed_discount_price: "2165" },
+    ] };
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.equal(r.get("v3-limit-status").textContent, "等待驗證");
+  assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+  await r.advance(60_000);
+  assert.equal(r.get("v3-limit-status").textContent, "盤前紀錄已到期 · 等待驗證");
+  assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+}
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
@@ -328,6 +365,8 @@ async function testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch() {
     testAutomaticPollDisplaysNewFixtureVersionWithoutReload, testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests,
     testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled,
     testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
-    testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch]) await test();
-  console.log("V3 frontend status checks passed (17 suites)");
+    testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch,
+    testHistoricalCashResultsAreScopedAndNotCurrentRecommendations,
+    testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay]) await test();
+  console.log("V3 frontend status checks passed (19 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
