@@ -10,6 +10,7 @@ on:
       - 'tests/test_research_scheduler.py'
       - 'tests/test_research_prediction_scheduler.py'
       - 'tests/test_research_followup_scheduler.py'
+      - 'tests/test_research_maintenance_scheduler.py'
       - '.github/workflows/windows-research-scheduler.yml'
   workflow_dispatch:
 
@@ -32,6 +33,7 @@ jobs:
           - { name: source previews, file: tests/test_research_scheduler.py, minimum: 10 }
           - { name: prediction, file: tests/test_research_prediction_scheduler.py, minimum: 12 }
           - { name: follow-up, file: tests/test_research_followup_scheduler.py, minimum: 6 }
+          - { name: maintenance, file: tests/test_research_maintenance_scheduler.py, minimum: 2 }
     env:
       WINDOWS_SCHEDULER_HOSTED_QA: "1"
       SCHEDULER_TEST_FILE: ${{ matrix.suite.file }}
