@@ -26,5 +26,5 @@ class Command(BaseCommand):
             raise CommandError("Windows could not contain the evening worker. No phase was launched.") from error
         result = run_cycle(Path(settings.BASE_DIR))
         self.stdout.write(json.dumps(result, ensure_ascii=False))
-        if result["status"] == "failed":
-            raise CommandError("One or more evening phases failed. See the private run report.")
+        if result["status"] in {"failed", "blocked_calendar"}:
+            raise CommandError("Evening work failed or the trading calendar is unavailable. See the private run report.")
