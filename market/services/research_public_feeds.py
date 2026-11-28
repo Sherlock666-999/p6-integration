@@ -175,30 +175,34 @@ class ResearchPublicFeedStore(ResearchPriceStore):
         placeholders=','.join('?' for _ in event_keys)
         results = []
         cutoff = _utc(prediction_at)
+        proof_columns = proof_joins = proof_order = ''
+        proof_args = ()
+        if require_committed:
+            # A later receipt must not hide a revision already known at cutoff.
+            proof_columns = ',f.response_sha256,j.finished_at,f.members_json,f.members_sha256'
+            proof_joins = """JOIN research_public_feed f ON f.source_key=o.source_key AND f.fetched_at=o.available_at
+                JOIN research_job_run j ON j.job_key='official-feed:'||f.source_key AND j.status='committed'
+                AND j.finished_at BETWEEN f.fetched_at AND ?
+                AND json_extract(j.result_json,'$.response_sha256')=f.response_sha256
+                AND json_extract(j.result_json,'$.fetched_at')=f.fetched_at
+                AND json_extract(j.result_json,'$.requests')=1 AND json_extract(j.result_json,'$.http_status')=200"""
+            proof_order = ',j.finished_at,j.rowid'
+            proof_args = (cutoff,)
         with self._connect('ro') as connection:
-            rows=connection.execute(f"""SELECT id,event_key,available_at,revision,payload_json,payload_sha256 FROM (
-                SELECT *,ROW_NUMBER() OVER(PARTITION BY event_key ORDER BY available_at DESC,id DESC) AS rank
-                FROM research_public_observation WHERE source_key=? AND available_at<=?
-                AND event_key IN ({placeholders})
-                ) WHERE rank=1 ORDER BY event_key""",(source_key,cutoff,*event_keys)).fetchall()
-            for row_id,event,available,revision,raw,digest in rows:
+            rows=connection.execute(f"""SELECT * FROM (
+                SELECT o.id,o.event_key,o.available_at,o.revision,o.payload_json,o.payload_sha256{proof_columns},
+                    ROW_NUMBER() OVER(PARTITION BY o.event_key ORDER BY o.available_at DESC,o.id DESC{proof_order}) AS pick
+                FROM research_public_observation o {proof_joins} WHERE o.source_key=? AND o.available_at<=?
+                AND o.event_key IN ({placeholders})
+                ) WHERE pick=1 ORDER BY event_key""",(*proof_args,source_key,cutoff,*event_keys)).fetchall()
+            for row_id,event,available,revision,raw,digest,*proof_and_rank in rows:
                 if hashlib.sha256(raw.encode()).hexdigest()!=digest:
                     raise ValueError('Official event integrity failure')
                 payload=json.loads(raw)
                 if payload['event_key']!=event or payload['source_key']!=source_key or payload['source']!=SOURCES[source_key]['url']:
                     raise ValueError('Official event identity mismatch')
                 if require_committed:
-                    receipt = connection.execute("""SELECT f.response_sha256, j.finished_at, f.members_json, f.members_sha256
-                        FROM research_public_feed f JOIN research_job_run j
-                        ON j.job_key=? AND j.status='committed' AND j.finished_at BETWEEN f.fetched_at AND ?
-                        AND json_extract(j.result_json,'$.response_sha256')=f.response_sha256
-                        AND json_extract(j.result_json,'$.fetched_at')=f.fetched_at
-                        WHERE f.source_key=? AND f.fetched_at=? AND json_extract(j.result_json,'$.requests')=1
-                        AND json_extract(j.result_json,'$.http_status')=200 LIMIT 1""",
-                        ('official-feed:'+source_key,cutoff,source_key,available)).fetchone()
-                    if receipt is None:
-                        continue
-                    response_sha, committed, members, member_sha = receipt
+                    response_sha, committed, members, member_sha, _ = proof_and_rank
                     if (re.fullmatch('[a-f0-9]{64}',response_sha) is None
                             or hashlib.sha256(members.encode()).hexdigest()!=member_sha
                             or row_id not in json.loads(members)):

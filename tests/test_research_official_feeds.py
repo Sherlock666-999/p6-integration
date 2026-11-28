@@ -136,6 +136,31 @@ def test_strict_event_lookup_needs_observation_and_committed_http_receipt(tmp_pa
         store.observations_for_events(**query, prediction_at=committed)
 
 
+def test_late_revision_does_not_hide_earlier_committed_market_value_at_cutoff(tmp_path):
+    store = ResearchPublicFeedStore(tmp_path / "official.sqlite3")
+    store.initialize()
+    key = "twse_total_return"
+    job = "official-feed:" + key
+    provider = FakeProvider()
+    next_fetch = NOW + timedelta(hours=12)
+    for when, value in ((NOW, "100.01"), (next_fetch, "101.01")):
+        provider.rows = index_rows(value)
+        token = store.claim_job(job, now=when, seconds=120)
+        try:
+            store.reserve(key, token=token, now=when)
+            run = store.start_run(job, {}, now=when, lease_token=token)
+            fetched = provider.fetch(key, clock=lambda: when)
+            store.commit_feed(key, fetched, token=token, run_id=run, committed_at=when+timedelta(seconds=2))
+        finally:
+            store.release_job(job, token)
+    query = dict(source_key=key, event_keys=["2026-11-19"], require_committed=True)
+    before, = store.observations_for_events(**query, prediction_at=next_fetch+timedelta(seconds=1))
+    after, = store.observations_for_events(**query, prediction_at=next_fetch+timedelta(seconds=2))
+    assert before["close"] == "100.01"
+    assert after["close"] == "101.01"
+    assert before["committed_at"] == (NOW+timedelta(seconds=2)).isoformat(timespec="microseconds")
+
+
 def test_revisions_restore_previous_content_without_reviving_old_first_seen(tmp_path):
     store = ResearchPublicFeedStore(tmp_path / "official.sqlite3")
     store.initialize()
