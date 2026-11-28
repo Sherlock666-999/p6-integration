@@ -10,7 +10,7 @@ import sys
 from time import sleep
 from uuid import uuid4
 
-from market.services.research_calendar import ResearchCalendarStore
+from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_total_return import TAIPEI
 
 
@@ -268,16 +268,39 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
     with process_lock(work / "v3-2330-evening.lock") as locked:
         if not locked:
             return {"status": "busy", "can_shutdown": False}
-        archive = ResearchCalendarStore(work / "v3-calendar-observations.sqlite3")
-        calendar = archive.sessions_as_of(exchange="TWSE", since=day.replace(day=1), until=day, prediction_at=now)
-        if calendar["status"] != "available" or day not in calendar["sessions"]:
-            return {"status": "closed_session" if calendar["status"] == "available" else "blocked_calendar",
-                    "can_shutdown": False}
         state_file = work / f"v3-2330-evening-state-{day}.json"
         state = json.loads(state_file.read_bytes()) if state_file.is_file() else {
             "schema": SCHEMA, "market_date": day.isoformat(), "phases": {}, "started_at": now.isoformat()}
+        if (state.get("schema") != SCHEMA or state.get("market_date") != day.isoformat()
+                or not isinstance(state.get("phases"), dict)):
+            raise ValueError("Invalid saved evening state; no market job launched")
+        # Verify the retained calendar before any child starts. An early return
+        # must still leave a durable witness and suppress a stale shutdown flag.
+        gate = None
+        try:
+            from market.services.research_2330_entry_training import private_path
+            archive = ResearchCalendarStore(private_path(work, "v3-calendar-observations.sqlite3"))
+            calendar = archive.sessions_as_of(exchange="TWSE", since=day.replace(day=1), until=day, prediction_at=now)
+            if calendar["status"] != "available":
+                gate = "blocked_calendar"
+            else:
+                for source in calendar.get("sources", []):
+                    validate_calendar_supplements(source, as_of=now)
+                if day not in calendar["sessions"]:
+                    gate = "closed_session"
+        except (OSError, SQLiteError, ValueError, KeyError, TypeError, ArithmeticError):
+            gate = "blocked_calendar"
+        if gate:
+            finished_at = clock().isoformat()
+            # Preserve completed phase proof for safe same-day recovery after
+            # the calendar is restored; do not synthesize any phase result.
+            state.update(status=gate, can_shutdown=False, finished_at=finished_at, updated_at=finished_at)
+            _atomic(work / f"v3-2330-evening-run-{day}-{uuid4().hex}.json", state)
+            _atomic(state_file, state)
+            return state
         steps = state["phases"]
         # A resumed run records a separate attempt and retains existing phase proof.
+        state.pop("finished_at", None)
         state.update(status="running", can_shutdown=False)
         month_file = work / f"v3-2330-evening-monthly-{day:%Y-%m}.json"
         commands = _commands(project, work, day, day.isoformat() >= "2026-12-01" and not month_file.is_file())

@@ -356,3 +356,60 @@ def test_verified_capture_does_not_mask_settlement_block_in_display(tmp_path):
     phase = cycle.read_cycle_status(tmp_path, as_of=now)["phases"][0]
     assert phase["reason"] == "blocked_data"
     assert phase["verified_minutes"] == 266
+
+
+@pytest.mark.parametrize("failure", ["missing", "closed", "sqlite", "invalid_supplement"])
+def test_calendar_gate_persists_actual_status_without_starting_children(tmp_path, monkeypatch, failure):
+    work = tmp_path / "work"
+    work.mkdir()
+    now = datetime(2026, 11, 30, 19, 55, tzinfo=TAIPEI)
+    day = now.date()
+    def read_calendar(**kwargs):
+        if failure == "sqlite":
+            raise sqlite3.OperationalError("isolated archive unavailable")
+        if failure == "missing":
+            return {"status": "missing", "sessions": []}
+        if failure == "closed":
+            return {"status": "available", "sessions": [], "sources": []}
+        return {"status": "available", "sessions": [day], "sources": [{}]}
+    monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(sessions_as_of=read_calendar))
+    def never_start(*args, **kwargs):
+        raise AssertionError("Calendar gate must not start a market child")
+    result = cycle.run_cycle(tmp_path, clock=lambda: now, start=never_start)
+    expected = "closed_session" if failure == "closed" else "blocked_calendar"
+    assert result["status"] == expected and result["can_shutdown"] is False
+    assert result["phases"] == {}
+    assert cycle.read_cycle_status(work, as_of=now)["status"] == expected
+    assert len(list(work.glob("v3-2330-evening-run-*.json"))) == 1
+
+
+def test_calendar_gate_preserves_prior_phase_proof_and_revokes_shutdown(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    now = datetime(2026, 11, 30, 20, 30, tzinfo=TAIPEI)
+    day = now.date()
+    path = work / f"v3-2330-evening-state-{day}.json"
+    saved = {"schema": cycle.SCHEMA, "market_date": day.isoformat(),
+             "phases": {"prediction": {"state": "complete"}}, "status": "completed_with_blocks",
+             "started_at": now.isoformat(), "updated_at": now.isoformat(), "can_shutdown": True}
+    cycle._atomic(path, saved)
+    monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
+        sessions_as_of=lambda **_: {"status": "missing", "sessions": []}))
+    result = cycle.run_cycle(tmp_path, clock=lambda: now)
+    assert result["phases"] == saved["phases"]
+    assert result["status"] == "blocked_calendar" and result["can_shutdown"] is False
+    assert cycle.read_cycle_status(work, as_of=now)["can_shutdown"] is False
+
+
+def test_calendar_block_is_nonzero_for_bounded_scheduler_retry(monkeypatch, tmp_path):
+    from io import StringIO
+    from django.core.management import call_command, CommandError
+    from django.test import override_settings
+    from market.management.commands import run_2330_evening_cycle as command
+    monkeypatch.setattr(command, "contain_worker_process", lambda: None)
+    monkeypatch.setattr(command, "run_cycle", lambda _: {"status": "blocked_calendar", "can_shutdown": False})
+    output = StringIO()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True, BASE_DIR=tmp_path):
+        with pytest.raises(CommandError, match="calendar is unavailable"):
+            call_command("run_2330_evening_cycle", execute=True, stdout=output)
+    assert json.loads(output.getvalue())["status"] == "blocked_calendar"

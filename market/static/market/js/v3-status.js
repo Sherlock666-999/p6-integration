@@ -430,7 +430,8 @@
         official_daily_validation_failed: "官方日 K 封存驗證失敗", child_report_unavailable: "子工作報告讀取失敗",
       };
       const summary = { running: "進行中", completed: "已完成", completed_with_blocks: "已結束，部分等資料或授權",
-        failed: "有步驟失敗", interrupted_or_stale: "狀態久未更新" };
+        failed: "有步驟失敗", interrupted_or_stale: "狀態久未更新",
+        blocked_calendar: "交易日曆無法驗證，未啟動市場作業", closed_session: "今日非交易日，無須執行盤後研究" };
       $("v3-evening-summary").textContent = "盤後工作 · " + (summary[cycle.status] || "狀態待確認");
       $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true && !cached ? " · 此批工作已結束，可關機" : ""}`;
       list("v3-evening-phases", cycle.phases.filter((phase) => Object.hasOwn(phaseNames, phase.name))

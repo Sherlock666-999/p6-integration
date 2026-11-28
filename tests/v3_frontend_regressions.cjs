@@ -380,8 +380,23 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
   assert.equal(r.get("v3-limit-status").textContent, "盤前紀錄已到期 · 等待驗證");
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
 }
+async function testCalendarGateDoesNotAppearAsFinished() {
+  for (const [status, message] of [["blocked_calendar", "交易日曆無法驗證"], ["closed_session", "今日非交易日"]]) {
+    const r = runtime((url) => {
+      if (!url.includes("/overview/2330/")) return null;
+      const data = payload(stock());
+      data.evening_cycle = { status, can_shutdown: false, updated_at: data.as_of, phases: [] };
+      return response(data);
+    });
+    r.window.TWStockV3.select(stock()); await flush();
+    assert.equal(r.get("v3-evening-cycle").hidden, false);
+    assert.ok(r.get("v3-evening-summary").textContent.includes(message));
+    assert.ok(!r.get("v3-evening-updated").textContent.includes("可關機"));
+  }
+}
+
 (async () => {
-  for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
+  for (const test of [testCalendarGateDoesNotAppearAsFinished, testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
     testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
     testTimeoutAndWrongIdentityRemainUnverified, testSafeTextAndBoundedThirtyStockCache,
@@ -391,5 +406,5 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
     testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch,
     testHistoricalCashResultsAreScopedAndNotCurrentRecommendations,
     testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay]) await test();
-  console.log("V3 frontend status checks passed (19 suites)");
+  console.log("V3 frontend status checks passed (20 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
