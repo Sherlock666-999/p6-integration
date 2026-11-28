@@ -67,6 +67,10 @@ def test_pre_reservation_rejection_does_not_consume_single_attempt(prepared, tmp
     third = run()
     assert third["source_status"] == "already_attempted_today" and third["requests"] == 0
     assert len(calls) == 2 and len(list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))) == 1
+    # Three invocations at an identical clock must retain three separate reports.
+    reports = list(tmp_path.glob("v3-2330-preview-followup-*.json"))
+    assert len(reports) == 3
+    assert sorted(json.loads(path.read_text())["requests"] for path in reports) == [0, 0, 1]
 
 
 def test_cross_day_recovery_is_retained_only_and_keeps_permission_gate(prepared, monkeypatch):
@@ -130,3 +134,46 @@ def test_daily_mode_requires_independent_grant_and_current_trading_session(prepa
         raise ValueError("no daily grant")
     monkeypatch.setattr(job, "reviewed_minute_permission", denied)
     assert run(daily=True)["status"] == "blocked_source_permission"
+
+
+@pytest.mark.parametrize("attempted", [False, True])
+def test_scheduled_retry_only_for_unspent_reservation(prepared, monkeypatch, attempted):
+    clock, run = prepared
+    calls = []
+    pauses = []
+    def capture(*args, **kwargs):
+        calls.append(kwargs["now"])
+        if len(calls) == 1:
+            return dict(requests=int(attempted), source_status="UPSTREAM_TIMEOUT" if attempted else "SHARED_PROVIDER_COOLDOWN",
+                        retry_unspent_attempt=not attempted, retry_after_seconds=30)
+        return dict(requests=1, source_status="received_266_bars")
+    def pause(seconds):
+        pauses.append(seconds)
+        clock[0] += timedelta(seconds=seconds)
+    monkeypatch.setattr(job, "capture_completed_session", capture)
+    monkeypatch.setattr(job, "sleep", pause)
+    result = run(retry_unspent_once=True)
+    assert result["requests"] == 1
+    assert len(calls) == (1 if attempted else 2)
+    assert len(pauses) == (0 if attempted else 1)
+    if not attempted:
+        assert result["retry_count"] == 1
+        assert result["source_status"] == "received_266_bars"
+
+
+def test_scheduled_retry_cannot_use_changed_grant(prepared, monkeypatch):
+    clock, run = prepared
+    calls = []
+    def capture(*args, **kwargs):
+        calls.append(1)
+        return dict(requests=0, source_status="SHARED_PROVIDER_COOLDOWN",
+                    retry_unspent_attempt=True, retry_after_seconds=30)
+    def pause(seconds):
+        clock[0] += timedelta(seconds=seconds)
+        monkeypatch.setattr(job, "reviewed_minute_permission", lambda *a, **k: {"sha256": "b"*64})
+    monkeypatch.setattr(job, "capture_completed_session", capture)
+    monkeypatch.setattr(job, "sleep", pause)
+    report = run(retry_unspent_once=True)
+    assert report["requests"] == 0
+    assert report["retry_status"] == "blocked_permission_changed"
+    assert len(calls) == 1

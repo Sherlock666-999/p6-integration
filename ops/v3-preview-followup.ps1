@@ -68,6 +68,7 @@ Push-Location -LiteralPath $project
 try {
     $arguments = @('manage.py', 'run_2330_preview_followup', '--root', $work, '--execute')
     if ($Action -eq 'recover') { $arguments += '--settle-retained-only' }
+    else { $arguments += '--retry-unspent-once' }
     if ($Daily) { $arguments += '--daily' }
     $previousErrorPolicy = $ErrorActionPreference
     try {
