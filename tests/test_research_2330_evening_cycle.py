@@ -65,7 +65,12 @@ def test_clock_priority_resume_and_business_status(tmp_path, monkeypatch):
     assert rerun["phases"]["prediction"]["state"] == "complete"
     status = cycle.read_cycle_status(tmp_path / "work", as_of=now)
     assert status["status"] == "failed" and status["can_shutdown"] is False
-    assert all(set(step) == {"name", "state", "reason"} for step in status["phases"])
+    for step in status["phases"]:
+        expected = {"name", "state", "reason"}
+        if step["name"] == "market_news":
+            expected.add("source_checks")
+            assert step["source_checks"] == {"news": "committed", "market": "not_due"}
+        assert set(step) == expected
     assert [step["reason"] for step in status["phases"] if step["reason"]] == [
         "blocked_source_permission", "no_inputs",
     ]

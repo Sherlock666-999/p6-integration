@@ -464,6 +464,10 @@
         busy: "等待其他作業", unchanged_inputs: "沿用既有資料", ready_to_retrain: "可檢查訓練資格",
         research_candidate_registered: "已保存研究候選", forward_adaptive_candidate_registered: "已保存研究候選",
         existing_research_candidate: "沿用研究候選", existing_forward_adaptive_candidate: "沿用研究候選" };
+      const sourceLabels = { news: "公司公告", market: "含息大盤", institutional: "前一交易日法人", revenue: "月營收" };
+      const sourceStates = { committed: "已保存", not_due: "未到更新時間", already_attempted_today: "今日已嘗試，成果待確認",
+        cooldown: "等候來源重試", blocked_permission: "授權不足", blocked_local_evidence: "本機證據待確認",
+        blocked_source: "來源資料受阻", blocked_prior_official_session: "前一交易日待確認", failed: "同步失敗", busy: "作業進行中" };
       $("v3-evening-summary").textContent = "盤後工作 · " + (summary[cycle.status] || "狀態待確認");
       $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true && !cached ? " · 此批工作已結束，可關機" : ""}`;
       list("v3-evening-phases", cycle.phases.filter((phase) => Object.hasOwn(phaseNames, phase.name))
@@ -471,6 +475,12 @@
           const detail = Object.hasOwn(phaseDetails, phase.reason) ? phaseDetails[phase.reason] : null;
           const minutes = phase.verified_minutes === 266 ? "266 根分鐘 K 已確認" : null;
           const heading = [phaseNames[phase.name], detail || phaseStates[phase.state] || "待確認", minutes].filter(Boolean).join(" · ");
+          if (phase.source_checks) {
+            return [heading, ...Object.entries(sourceLabels).flatMap(([source, label]) => {
+              const status = phase.source_checks[source];
+              return Object.hasOwn(sourceStates, status) ? [`${label} · ${sourceStates[status]}`] : [];
+            })];
+          }
           if (phase.training_checks) {
             const checks = Object.entries(trainingLabels).flatMap(([family, label]) => [3, 5].flatMap((horizon) => {
               const status = phase.training_checks[family]?.horizons?.[horizon]?.status;

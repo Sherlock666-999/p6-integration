@@ -34,6 +34,16 @@ TRAINING_CHECKS = {"daily_cash_candidate_training": "cash", "daily_adaptive_cand
 TRAINING_STATES = {"blocked_data", "busy", "accumulating_mature_candidate_outcomes", "unchanged_inputs",
                    "research_candidate_registered", "existing_research_candidate", "ready_to_retrain",
                    "forward_adaptive_candidate_registered", "existing_forward_adaptive_candidate"}
+MARKET_CONTROLS = {"market_control": "market", "institutional_control": "institutional",
+                   "monthly_revenue_control": "revenue"}
+SOURCE_STATES = {"committed", "not_due", "already_attempted_today", "blocked_local_evidence", "blocked_source",
+                 "blocked_permission", "blocked_prior_official_session", "cooldown", "failed", "busy"}
+
+
+def _source_checks(value):
+    if not isinstance(value, dict):
+        raise ValueError("Invalid market source summary")
+    return {key: value[key] for key in ("news", *MARKET_CONTROLS.values()) if value.get(key) in SOURCE_STATES}
 
 
 def _training_checks(value):
@@ -192,12 +202,16 @@ def _phase_result(name, result):
             statuses.append("daily_predictions_unconfirmed")
     elif name == "market_news":
         completed = {"committed", "not_due"}
-        controls = [child for row in reports for key in ("market_control", "institutional_control", "monthly_revenue_control")
+        controls = [child for row in reports for key in MARKET_CONTROLS
                     if isinstance(child := row.get(key), dict)]
         statuses = ["committed" if row.get("status") == "already_attempted_today"
                     and row.get("previous_status") == "committed" else row.get("status") for row in [*reports, *controls]]
         if any(not isinstance(row.get("market_control"), dict) for row in reports):
             statuses.append("market_control_unconfirmed")
+        if len(reports) == 1:
+            identities = ["news", *(label for key, label in MARKET_CONTROLS.items() if isinstance(reports[0].get(key), dict))]
+            if checks := _source_checks(dict(zip(identities, statuses))):
+                result["source_checks"] = checks
     elif name == "minute_and_fixed_settlement":
         settlement_details = [_settlement_details(row) for row in reports]
         if reports and all(row.get("source_status") in {"received_266_bars", "original_minutes_already_present"}
@@ -327,6 +341,8 @@ def read_cycle_status(work, *, as_of):
                     phase["outcome_states_by_horizon"] = counts
                 if checks := _training_checks(detail.get("training_checks", {})):
                     phase["training_checks"] = checks
+                if checks := _source_checks(detail.get("source_checks", {})):
+                    phase["source_checks"] = checks
                 if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
                     "original_minutes_already_present", "received_266_bars",
                 }:

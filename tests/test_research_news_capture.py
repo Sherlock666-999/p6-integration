@@ -61,6 +61,36 @@ def test_scheduled_source_archive_failure_does_not_discard_other_controls(failed
     phase = _phase_result("market_news", {"state": "checked", "reports": [report]})
     assert phase["state"] == "blocked"
     assert "blocked_local_evidence" in phase["business_statuses"]
+    assert phase["source_checks"]["institutional"] == phase["source_checks"]["revenue"] == "committed"
+    assert phase["source_checks"]["news" if failed == "news" else "market"] == "blocked_local_evidence"
+
+
+def test_market_cooldown_without_success_is_not_reported_as_healthy(tmp_path, monkeypatch):
+    from market.management.commands import capture_2330_research_news as job
+    key = "twse_total_return"
+    source = {"source_key": key, "last_success_at": None, "error_code": "UPSTREAM_HTTP_429"}
+    monkeypatch.setattr(job, "_index_store", lambda *_: Mock(status=lambda: [source]))
+    monkeypatch.setattr(job, "sync_official_feed", lambda *_args, **_kwargs: {"status": "not_due", "requests": 0})
+    assert job._market(tmp_path)["status"] == "cooldown"
+    source.update(last_success_at=NOW.isoformat(), error_code=None)
+    assert job._market(tmp_path)["status"] == "not_due"
+
+
+@pytest.mark.parametrize("previous,expected", [("committed", "not_due"), ("failed", "blocked_source")])
+def test_weekly_revenue_reuses_only_a_successful_attempt(previous, expected, tmp_path, monkeypatch):
+    from market.management.commands import capture_2330_research_news as job
+
+    path = tmp_path / "official.sqlite3"
+    store = job._index_store(path)
+    key = "official-feed:twse_2330_monthly_revenue"
+    token = store.claim_job(key, now=NOW, seconds=120)
+    run = store.start_run(key, {}, now=NOW, lease_token=token)
+    store.finish_run(run, now=NOW, result={"status": previous})
+    store.release_job(key, token)
+    no_request = Mock(side_effect=AssertionError("Weekly retry budget must remain unchanged"))
+    monkeypatch.setattr(job, "sync_official_feed", no_request)
+    assert job._monthly_revenue(path, NOW+timedelta(minutes=5)) == {"status": expected, "requests": 0}
+    no_request.assert_not_called()
 
 
 def bulletin(*, symbol="2330", report="1151126", published="154900"):

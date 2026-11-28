@@ -33,7 +33,14 @@ def _index_store(path):
 
 
 def _market(path):
-    return sync_official_feed(_index_store(path), source_key="twse_total_return", provider=OfficialResearchProvider())
+    store = _index_store(path)
+    key = "twse_total_return"
+    result = sync_official_feed(store, source_key=key, provider=OfficialResearchProvider())
+    if result["status"] == "not_due":
+        state = next((item for item in store.status() if item["source_key"] == key), None)
+        if not state or not state["last_success_at"] or state["error_code"]:
+            return dict(result, status="cooldown")
+    return result
 
 
 def _institutional(path, calendar, now):
@@ -51,11 +58,11 @@ def _institutional(path, calendar, now):
 def _monthly_revenue(path, now):
     index = _index_store(path)
     with index._connect("ro") as connection:
-        last_attempt = connection.execute("""SELECT started_at FROM research_job_run
+        last_attempt = connection.execute("""SELECT started_at,status FROM research_job_run
             WHERE job_key='official-feed:twse_2330_monthly_revenue'
             ORDER BY rowid DESC LIMIT 1""").fetchone()
     if last_attempt and datetime.fromisoformat(last_attempt[0]).astimezone(TAIPEI).date().isocalendar()[:2] == now.date().isocalendar()[:2]:
-        return dict(status="not_due", requests=0)
+        return dict(status="not_due" if last_attempt[1] == "committed" else "blocked_source", requests=0)
     return sync_official_feed(index, source_key="twse_2330_monthly_revenue", provider=OfficialResearchProvider())
 
 
