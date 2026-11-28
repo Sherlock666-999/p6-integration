@@ -393,17 +393,25 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
 }
 async function testCalendarGateDoesNotAppearAsFinished() {
-  for (const [status, message] of [["blocked_calendar", "交易日曆無法驗證"], ["closed_session", "今日非交易日"]]) {
+  for (const [status, message] of [["blocked_calendar", "交易日曆無法驗證"], ["closed_session", "今日非交易日"],
+    ["interrupted_or_stale", "狀態久未更新"]]) {
     const r = runtime((url) => {
       if (!url.includes("/overview/2330/")) return null;
       const data = payload(stock());
       data.evening_cycle = { status, can_shutdown: false, updated_at: data.as_of, phases: [] };
+      if (status === "interrupted_or_stale") data.evening_cycle.phases = [
+        { name: "official_daily", state: "unconfirmed" }, { name: "prediction", state: "not_started" },
+      ];
       return response(data);
     });
     r.window.TWStockV3.select(stock()); await flush();
     assert.equal(r.get("v3-evening-cycle").hidden, false);
     assert.ok(r.get("v3-evening-summary").textContent.includes(message));
     assert.ok(!r.get("v3-evening-updated").textContent.includes("可關機"));
+    if (status === "interrupted_or_stale") {
+      assert.match(r.get("v3-evening-phases").textContent, /官方日 K · 執行狀態待確認/);
+      assert.match(r.get("v3-evening-phases").textContent, /20:00 研究預測 · 尚未開始/);
+    }
   }
 }
 

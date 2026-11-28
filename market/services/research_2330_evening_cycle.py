@@ -236,23 +236,31 @@ def read_cycle_status(work, *, as_of):
         updated = datetime.fromisoformat(result["updated_at"])
         if not updated <= as_of:
             return None
+        state = result["status"]
+        if state == "running" and as_of - updated > timedelta(minutes=20):
+            state = "interrupted_or_stale"
+        saved = result["phases"]
         phases = []
         for name in PHASES:
-            if detail := result["phases"].get(name):
+            if detail := saved.get(name):
                 codes = [detail.get("reason"), detail.get("capture_status"), detail.get("maturity_status"),
                          *detail.get("business_statuses", [])]
                 reason = next((code for code in DISPLAY_REASONS if code in codes), None)
-                phase = {"name": name, "state": detail["state"], "reason": reason}
+                phase_state = detail["state"]
+                if phase_state == "running" and state != "running":
+                    phase_state = "unconfirmed"
+                phase = {"name": name, "state": phase_state, "reason": reason}
                 if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
                     "original_minutes_already_present", "received_266_bars",
                 }:
                     phase["verified_minutes"] = 266
                 phases.append(phase)
-        state = result["status"]
-        if state == "running" and as_of - updated > timedelta(minutes=20):
-            state = "interrupted_or_stale"
+            elif state in {"running", "failed", "interrupted_or_stale"}:
+                phases.append({"name": name, "state": "not_started", "reason": None})
+        ready_to_stop = (result["can_shutdown"] is True and state in {"completed", "completed_with_blocks"}
+                         and all(saved.get(name, {}).get("state") in SUCCESS | {"blocked"} for name in PHASES))
         return {"status": state, "market_date": day.isoformat(), "updated_at": result["updated_at"],
-                "can_shutdown": result["can_shutdown"] is True and state in {"completed", "completed_with_blocks"},
+                "can_shutdown": ready_to_stop,
                 "phases": phases}
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -353,6 +361,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
 
         interrupted = False
         try:
+            save()
             if should_run("official_daily"):
                 launch("official_daily")
             wait_until(20, 0)

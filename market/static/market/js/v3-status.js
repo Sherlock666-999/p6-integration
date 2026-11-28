@@ -442,7 +442,8 @@
     if (!evening.hidden) {
       const phaseNames = { official_daily: "官方日 K", prediction: "20:00 研究預測", market_news: "新聞及市場資料",
         minute_and_fixed_settlement: "分鐘 K 與固定日期結算", daily_settlement_and_learning: "每日結算與研究訓練", monthly_retrain: "月度檢查" };
-      const phaseStates = { running: "進行中", complete: "完成", blocked: "等資料或授權", failed: "失敗", not_due: "今天無須執行" };
+      const phaseStates = { running: "進行中", complete: "完成", blocked: "等資料或授權", failed: "失敗",
+        not_due: "今天無須執行", not_started: "尚未開始", unconfirmed: "執行狀態待確認" };
       const phaseDetails = {
         blocked_source_permission: "授權不足", approved_news_scope_missing: "新聞來源授權未設定",
         missed_20_05_no_backfill: "已過 20:05，當次預測未執行", current_2330_daily_bar_unconfirmed: "等待當日 2330 日 K",

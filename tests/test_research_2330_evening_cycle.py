@@ -353,9 +353,49 @@ def test_verified_capture_does_not_mask_settlement_block_in_display(tmp_path):
                       "state": "blocked", "capture_status": "received_266_bars",
                       "maturity_status": "blocked_data", "business_statuses": ["blocked_data"]}}}
     cycle._atomic(tmp_path / f"v3-2330-evening-state-{day}.json", report)
-    phase = cycle.read_cycle_status(tmp_path, as_of=now)["phases"][0]
+    displayed = cycle.read_cycle_status(tmp_path, as_of=now)
+    phase = displayed["phases"][0]
     assert phase["reason"] == "blocked_data"
     assert phase["verified_minutes"] == 266
+    assert displayed["can_shutdown"] is False
+
+
+def test_running_report_lists_not_started_and_does_not_claim_stale_children_are_live(tmp_path):
+    now = datetime(2026, 11, 30, 19, 56, tzinfo=TAIPEI)
+    path = tmp_path / f"v3-2330-evening-state-{now.date()}.json"
+    cycle._atomic(path, {"schema": cycle.SCHEMA, "market_date": now.date().isoformat(),
+                         "updated_at": now.isoformat(), "status": "running", "can_shutdown": False,
+                         "phases": {"official_daily": {"state": "running"}}})
+    fresh = cycle.read_cycle_status(tmp_path, as_of=now)
+    assert [phase["name"] for phase in fresh["phases"]] == list(cycle.PHASES)
+    assert [phase["state"] for phase in fresh["phases"]] == ["running"] + ["not_started"] * 5
+    stale = cycle.read_cycle_status(tmp_path, as_of=now + timedelta(minutes=21))
+    assert stale["status"] == "interrupted_or_stale"
+    assert stale["phases"][0]["state"] == "unconfirmed"
+    assert stale["can_shutdown"] is False
+
+
+def test_resume_clears_previous_shutdown_flag_before_waiting(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    now = datetime(2026, 11, 30, 19, 56, tzinfo=TAIPEI)
+    path = work / f"v3-2330-evening-state-{now.date()}.json"
+    cycle._atomic(path, {"schema": cycle.SCHEMA, "market_date": now.date().isoformat(),
+                         "updated_at": now.isoformat(), "status": "completed_with_blocks",
+                         "can_shutdown": True, "phases": {name: {"state": "blocked" if name == "prediction"
+                                                               else "complete"} for name in cycle.PHASES}})
+    monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
+        sessions_as_of=lambda **_: {"status": "available", "sessions": [now.date()]}))
+    assert cycle.read_cycle_status(work, as_of=now)["can_shutdown"] is True
+
+    def wait(_):
+        current = cycle.read_cycle_status(work, as_of=now)
+        assert current["status"] == "running" and current["can_shutdown"] is False
+        raise RuntimeError("End isolated test before later work")
+
+    result = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait,
+                             start=lambda *_args, **_options: pytest.fail("Unexpected subprocess"))
+    assert result["status"] == "failed" and result["can_shutdown"] is False
 
 
 @pytest.mark.parametrize("failure", ["missing", "closed", "sqlite", "invalid_supplement"])
