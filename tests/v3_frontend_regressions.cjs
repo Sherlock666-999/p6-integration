@@ -193,6 +193,11 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
     if (url.includes("/overview/2330/")) {
       const data = payload(stock());
       data.evening_schedule = { status: "scheduled", next_fixed_at: "2026-11-30T19:55:00+08:00" };
+      data.minute_permissions = {
+        m1: { status: "verified", expires_at: "2026-12-05T20:27:06+08:00" },
+        fixed: { status: "unverified" },
+        daily: { status: "verified", expires_at: "2026-01-01T20:27:06+08:00" },
+      };
       data.evening_cycle = { status: "completed_with_blocks", can_shutdown: true, updated_at: data.as_of,
         phases: [
           { name: "official_daily", state: "blocked", reason: "current_2330_daily_bar_unconfirmed" },
@@ -213,6 +218,9 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   r.window.TWStockV3.select(stock()); await flush();
   const phases = r.get("v3-evening-phases").textContent;
   assert.match(r.get("v3-evening-schedule").textContent, /19:55:00.*休市時略過行情作業/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /M1 盤中 · 已通過本機預檢.*20:27:06/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /固定日期盤後 · 未通過本機預檢/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /每日盤後 · 本機授權紀錄已到期/);
   for (const line of ["等待當日 2330 日 K", "266 根分鐘 K 已確認", "等待持有期到期", "新聞來源授權未設定", "成熟樣本不足"]) {
     assert.ok(phases.includes(line), line);
   }
@@ -227,6 +235,7 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   r.window.TWStockV3.clear();
   assert.equal(r.get("v3-evening-cycle").hidden, true);
   assert.equal(r.get("v3-evening-schedule").hidden, true);
+  assert.equal(r.get("v3-minute-permissions").hidden, true);
   assert.equal(r.get("v3-research-progress").hidden, true);
 }
 

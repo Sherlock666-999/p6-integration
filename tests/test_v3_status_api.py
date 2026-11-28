@@ -304,6 +304,23 @@ def test_overview_combines_six_products_with_one_registry_and_feature_read(tmp_p
         query.assert_not_called()
 
 
+def test_current_windows_schedule_and_permissions_are_omitted_from_historical_queries(tmp_path):
+    with (override_settings(V3_RESEARCH_ROOT=tmp_path, INTRADAY_READ_ONLY_CACHE=True),
+          patch("market.v3_views.Instrument.objects.filter") as query,
+          patch("market.services.research_2330_schedule_status.read_fixed_schedule",
+                return_value={"status": "disabled"}) as schedule,
+          patch("market.services.fugle_minute_permission.minute_permission_status",
+                return_value={"daily": {"status": "unverified"}}) as grants):
+        query.return_value.order_by.return_value.first.return_value = instrument()
+        endpoint = "/api/v3/overview/2330/"
+        current = Client().get(endpoint).json()
+        past = Client().get(endpoint, {"as_of": "2026-11-20T08:00:00Z"}).json()
+    assert current["evening_schedule"] == {"status": "disabled"}
+    assert current["minute_permissions"] == {"daily": {"status": "unverified"}}
+    assert {"evening_schedule", "minute_permissions"}.isdisjoint(past)
+    assert schedule.call_count == grants.call_count == 1
+
+
 def test_research_result_uses_observed_counts_and_never_claims_strategy_win_rate():
     from market.services.research_2330_results import MODEL_ID
     from market.services.v3_status import _historical_cash_results

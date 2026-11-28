@@ -55,7 +55,22 @@ def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,al
         if historical or scope not in FILENAMES:
             raise ValueError('BLOCKED_SOURCE_PERMISSION')
         validate_scope_review(api_key,path,doc,scope=scope,now=now)
-    return dict(sha256=hashlib.sha256(raw).hexdigest(),reviewed_at=reviewed,raw_retention_confirmed=doc['raw_retention_confirmed'])
+    return dict(sha256=hashlib.sha256(raw).hexdigest(), reviewed_at=reviewed, expires_at=expires,
+                raw_retention_confirmed=doc['raw_retention_confirmed'])
+
+
+def minute_permission_status(root, api_key, *, as_of):
+    """Only expose outcomes and expiry for the three operational grant checks."""
+    from market.services.fugle_minute_grant_review import FILENAMES
+
+    status = {}
+    for scope, filename in FILENAMES.items():
+        try:
+            grant = reviewed_minute_permission(api_key, Path(root) / filename, now=as_of)
+            status[scope] = {"status": "verified", "expires_at": grant["expires_at"].isoformat()}
+        except (OSError, ValueError, TypeError, KeyError):
+            status[scope] = {"status": "unverified"}
+    return status
 
 
 def record_historical_permission(api_key, current, destination, *, confirmed, now=None):

@@ -362,6 +362,7 @@
   function resetStock() {
     $("v3-evening-cycle").hidden = true;
     $("v3-evening-schedule").hidden = true;
+    $("v3-minute-permissions").hidden = true;
     list("v3-cash-results", ["選股後讀取已保存的歷史結果。"]);
     list("v3-entry-results", ["選股後讀取已保存的策略結果。"]);
     const showResearch = isResearchStock();
@@ -414,6 +415,19 @@
         && data.products[key].exchange === stock.exchange && data.products[key].horizon === horizon && Array.isArray(data.products[key].missing));
   }
   function render(data, { cached = false, stale = false } = {}) {
+    const grants = $("v3-minute-permissions");
+    const permissions = data.minute_permissions;
+    grants.hidden = stale || !isResearchStock() || !permissions;
+    if (!grants.hidden) {
+      const names = { m1: "M1 盤中", fixed: "固定日期盤後", daily: "每日盤後" };
+      list("v3-minute-permission-list", Object.entries(names).map(([scope, label]) => {
+        const grant = permissions[scope];
+        const expiry = Date.parse(grant?.expires_at);
+        if (grant?.status !== "verified" || !Number.isFinite(expiry)) return `${label} · 未通過本機預檢`;
+        if (expiry <= Date.now()) return `${label} · 本機授權紀錄已到期`;
+        return `${label} · 已通過本機預檢，有效至 ${timeText(grant.expires_at)}`;
+      }));
+    }
     const schedule = $("v3-evening-schedule");
     const scheduled = data.evening_schedule;
     schedule.hidden = stale || !isResearchStock() || !scheduled;

@@ -114,10 +114,14 @@ def stock_status(request,symbol,kind="short_term"):
             return error_response("INSTRUMENT_NOT_FOUND","找不到可用的普通股標的。",404)
         if kind=="overview":
             report = prediction_overview(settings.V3_RESEARCH_ROOT, instrument=instrument, as_of=as_of)
-            if (market, symbol) == ("TWSE", "2330") and getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
+            if ((market, symbol) == ("TWSE", "2330") and "as_of" not in request.GET
+                    and getattr(settings, "INTRADAY_READ_ONLY_CACHE", False)):
+                from market.services.fugle_minute_permission import minute_permission_status
                 from market.services.research_2330_schedule_status import read_fixed_schedule
 
                 report["evening_schedule"] = read_fixed_schedule(settings.BASE_DIR, as_of=as_of)
+                report["minute_permissions"] = minute_permission_status(
+                    Path(settings.BASE_DIR) / "work", getattr(settings, "FUGLE_API_KEY", ""), as_of=as_of)
             return _json(report)
         if kind == "history":
             records = prediction_history(settings.V3_RESEARCH_ROOT,exchange=instrument.exchange,symbol=symbol,

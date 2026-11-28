@@ -6,7 +6,7 @@ import json
 import pytest
 
 from market.services.fugle_minute_grant_review import FILENAMES, SCHEMA, record_grant
-from market.services.fugle_minute_permission import reviewed_minute_permission
+from market.services.fugle_minute_permission import minute_permission_status, reviewed_minute_permission
 from tests.test_fugle_readonly_control import KEY, NOW, control
 from tests.test_m1_minute_source import permission
 
@@ -100,3 +100,20 @@ def test_prior_provider_denial_requires_new_review(tmp_path):
         record_grant(tmp_path, KEY, scope='daily', review_name=name, control=ledger,
                      now=NOW+timedelta(seconds=2), execute=True)
     assert not (tmp_path / FILENAMES['daily']).exists()
+
+
+def test_display_grant_check_uses_runtime_validation_and_only_exposes_expiry(tmp_path):
+    ledger = control(tmp_path)
+    name = review(tmp_path)
+    record_grant(tmp_path, KEY, scope='daily', review_name=name, control=ledger, now=NOW, execute=True)
+    expires = NOW + timedelta(days=7)
+    before = ledger.path.read_bytes()
+    assert minute_permission_status(tmp_path, KEY, as_of=NOW) == {
+        'm1': {'status': 'unverified'},
+        'fixed': {'status': 'unverified'},
+        'daily': {'status': 'verified', 'expires_at': expires.isoformat()},
+    }
+    assert minute_permission_status(tmp_path, KEY, as_of=expires)['daily'] == {'status': 'unverified'}
+    (tmp_path / 'synthetic-provider-retention-evidence.txt').write_text('changed')
+    assert minute_permission_status(tmp_path, KEY, as_of=NOW)['daily'] == {'status': 'unverified'}
+    assert ledger.path.read_bytes() == before
