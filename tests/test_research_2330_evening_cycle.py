@@ -73,7 +73,7 @@ def test_after_deadline_never_starts_prediction(tmp_path, monkeypatch):
     now = datetime(2026, 11, 30, 20, 12, tzinfo=TAIPEI)
     monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
         sessions_as_of=lambda **_: {"status": "available", "sessions": [now.date()]}))
-    monkeypatch.setattr(cycle, "_commands", lambda *_: dict.fromkeys(cycle.PHASES, None))
+    monkeypatch.setattr(cycle, "_commands", lambda *_: {phase: [phase] for phase in cycle.PHASES})
     names = []
 
     def start(_, work, args, name, **options):
@@ -82,7 +82,8 @@ def test_after_deadline_never_starts_prediction(tmp_path, monkeypatch):
 
     result = cycle.run_cycle(tmp_path, clock=lambda: now, start=start,
                              finish=lambda *_: {"state": "checked", "reports": []})
-    assert "prediction" not in names
+    assert names == ["official_daily", "market_news", "minute_and_fixed_settlement",
+                     "daily_settlement_and_learning", "monthly_retrain"]
     assert result["phases"]["prediction"]["reason"] == "missed_20_05_no_backfill"
 
 
@@ -158,7 +159,7 @@ def test_atomic_report_retries_a_transient_sharing_violation(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows PowerShell required")
-@pytest.mark.parametrize("official_error", [None, "archive", "report"])
+@pytest.mark.parametrize("official_error", [None, "archive", "report", "malformed"])
 def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch, official_error):
     work = tmp_path / "work"
     ops = tmp_path / "ops"
@@ -203,6 +204,9 @@ else { exit 9 }
 """,
     }
     for filename, script in scripts.items():
+        if filename == "v3-maintenance-scheduler.ps1" and official_error == "malformed":
+            script = script.replace('"entry_research_settlement":{"status":"evaluated_research_only"}',
+                                    '"entry_research_settlement":null')
         (ops / filename).write_text(script, encoding="ascii")
     for filename in ("v3-daily-prediction-twse.json", "v3-maintenance-task-evaluate-TWSE.json",
                      "v3-maintenance-task-retrain-TWSE.json"):
@@ -233,11 +237,12 @@ else:
     report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait, finish=finish)
     assert report["status"] == ("failed" if official_error else "completed"), report["phases"]
     assert report["can_shutdown"] is (official_error is None)
-    assert all(report["phases"][phase]["state"] == "complete" for phase in cycle.PHASES if phase != "official_daily")
+    failed_phase = "daily_settlement_and_learning" if official_error == "malformed" else "official_daily"
+    assert all(report["phases"][phase]["state"] == "complete" for phase in cycle.PHASES if phase != failed_phase)
     assert len(list(work.glob("v3-evening-*.log"))) == 6
     assert (work / "v3-2330-evening-monthly-2026-12.json").is_file()
     if official_error:
-        phase = report["phases"]["official_daily"]
+        phase = report["phases"][failed_phase]
         assert phase["state"] == "failed"
         assert phase["reason"] == ("official_daily_validation_failed" if official_error == "archive" else "child_report_unavailable")
         return

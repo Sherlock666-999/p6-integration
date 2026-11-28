@@ -323,7 +323,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
         def settle_phase(name, timeout):
             child, log = active[name]
             try:
-                result = _phase_result(name, finish(child, log, timeout))
+                child_report = finish(child, log, timeout)
             except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
                 steps[name] = {"state": "failed", "reason": "child_report_unavailable", "log": log.name}
                 if child.poll() is not None:
@@ -331,6 +331,12 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 save()
                 return
             del active[name]
+            try:
+                result = _phase_result(name, child_report)
+            except (AttributeError, ValueError, TypeError, KeyError):
+                # Structurally invalid child JSON is a failure of this phase.
+                # The child is already reaped, so later phases can still run.
+                result = {"state": "failed", "reason": "child_report_unavailable", "log": log.name}
             if name == "official_daily" and result["state"] == "complete":
                 from market.services.research_2330_entry_training import daily_rows
 
