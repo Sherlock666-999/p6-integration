@@ -365,6 +365,26 @@ def test_verified_capture_does_not_mask_settlement_block_in_display(tmp_path):
     assert displayed["can_shutdown"] is False
 
 
+@pytest.mark.parametrize("mature_state, expected", [("observed_price_only_proxy", "complete"), ("blocked_data", "blocked")])
+def test_fixed_followup_distinguishes_due_three_day_from_pending_five_day(tmp_path, mature_state, expected):
+    counts = {"3": {mature_state: 3}, "5": {"pending_maturity": 2}}
+    report = {"status": "followup_checked", "business_status": "partial", "settlement_status": "partial",
+              "source_status": "received_266_bars", "settlement_complete": False,
+              "outcome_states_by_horizon": counts}
+    name = "minute_and_fixed_settlement"
+    phase = cycle._phase_result(name, {"state": "checked", "reports": [report]})
+    assert phase["state"] == expected
+    assert phase["maturity_status"] == "partial"
+    assert phase["outcome_states_by_horizon"] == counts
+    now = datetime(2026, 12, 2, 20, 22, tzinfo=TAIPEI)
+    cycle._atomic(tmp_path / f"v3-2330-evening-state-{now.date()}.json", {
+        "schema": cycle.SCHEMA, "market_date": now.date().isoformat(), "updated_at": now.isoformat(),
+        "status": "running", "can_shutdown": False, "phases": {name: phase}})
+    audit = next(item for item in cycle.read_cycle_status(tmp_path, as_of=now)["phases"] if item["name"] == name)
+    assert audit["outcome_states_by_horizon"] == counts
+    assert audit["reason"] == ("pending_maturity" if expected == "complete" else "blocked_data")
+
+
 def test_running_report_lists_not_started_and_does_not_claim_stale_children_are_live(tmp_path):
     now = datetime(2026, 11, 30, 19, 56, tzinfo=TAIPEI)
     path = tmp_path / f"v3-2330-evening-state-{now.date()}.json"

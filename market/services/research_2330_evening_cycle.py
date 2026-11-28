@@ -26,6 +26,26 @@ DISPLAY_REASONS = (
     "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
     "original_minutes_already_present", "received_266_bars",
 )
+OUTCOME_STATES = {"pending_maturity", "blocked_data", "excluded_holder_action", "observed_price_only_proxy"}
+
+
+def _outcome_counts(value):
+    if not isinstance(value, dict) or set(value) - {"3", "5"}:
+        raise ValueError("Invalid settlement horizons")
+    for counts in value.values():
+        if (not isinstance(counts, dict) or not counts or set(counts) - OUTCOME_STATES
+                or any(type(count) is not int or not 1 <= count <= 10_000 for count in counts.values())):
+            raise ValueError("Invalid settlement counts")
+    return value
+
+
+def _settlement_details(report):
+    nested = report.get("entry_research_settlement", {})
+    status = report.get("settlement_status") or nested.get("business_status")
+    counts = _outcome_counts(report.get("outcome_states_by_horizon", nested.get("outcome_states_by_horizon", {})))
+    states = {state for horizon in counts.values() for state in horizon}
+    only_waiting = status == "partial" and "pending_maturity" in states and len(states) > 1 and "blocked_data" not in states
+    return status, counts, only_waiting
 
 
 @contextmanager
@@ -152,11 +172,11 @@ def _phase_result(name, result):
         if any(not isinstance(row.get("market_control"), dict) for row in reports):
             statuses.append("market_control_unconfirmed")
     elif name == "minute_and_fixed_settlement":
+        settlement_details = [_settlement_details(row) for row in reports]
         if reports and all(row.get("source_status") in {"received_266_bars", "original_minutes_already_present"}
                            and (row.get("settlement_complete") is True
-                                or (row.get("settlement_status") or row.get("entry_research_settlement", {}).get("business_status"))
-                                in {"pending_maturity", "no_forward_scores"})
-                           for row in reports):
+                                or status in {"pending_maturity", "no_forward_scores"} or only_waiting)
+                           for row, (status, _, only_waiting) in zip(reports, settlement_details)):
             completed = set(statuses)
     else:
         completed = {"completed", "evaluated_research_only", "unchanged_inputs", "existing_research_candidate",
@@ -182,7 +202,14 @@ def _phase_result(name, result):
     result["business_statuses"] = [status or "unreported" for status in statuses]
     if name == "minute_and_fixed_settlement" and len(reports) == 1:
         result["capture_status"] = reports[0].get("source_status")
-        result["maturity_status"] = reports[0].get("settlement_status") or reports[0].get("entry_research_settlement", {}).get("business_status")
+        status, counts, only_waiting = settlement_details[0]
+        result["maturity_status"] = status
+        if counts:
+            result["outcome_states_by_horizon"] = counts
+        if only_waiting and result["state"] == "complete":
+            result["reason"] = "pending_maturity"
+        elif any("blocked_data" in horizon for horizon in counts.values()):
+            result["reason"] = "blocked_data"
     return result
 
 
@@ -251,6 +278,8 @@ def read_cycle_status(work, *, as_of):
                 if phase_state == "running" and state != "running":
                     phase_state = "unconfirmed"
                 phase = {"name": name, "state": phase_state, "reason": reason}
+                if counts := _outcome_counts(detail.get("outcome_states_by_horizon", {})):
+                    phase["outcome_states_by_horizon"] = counts
                 if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
                     "original_minutes_already_present", "received_266_bars",
                 }:

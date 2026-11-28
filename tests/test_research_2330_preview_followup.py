@@ -277,6 +277,7 @@ def test_frozen_inspection_reuses_settlement_without_capture_or_report(prepared,
     assert observed == clock
     assert report["requests"] == 0 and report["settlement_complete"] is False
     assert report["outcome_states"] == {"pending_maturity": 5}
+    assert report["outcome_states_by_horizon"] == {"3": {"pending_maturity": 3}, "5": {"pending_maturity": 2}}
     assert [(row["horizon"], row["outcome"]["exit_date"]) for row in report["outcomes"]] == (
         [(3, "2026-12-02")] * 3 + [(5, "2026-12-04")] * 2)
     assert set(tmp_path.iterdir()) == before

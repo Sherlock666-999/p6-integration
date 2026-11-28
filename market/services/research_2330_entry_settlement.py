@@ -427,11 +427,21 @@ def bounded_scores(con,runs,*,horizon,as_of,reconcile_learning=False):
     return items,max(0,count-len(items))
 
 
+def effective_outcome_state(result):
+    """An unknown limit scenario leaves a matured price outcome incomplete."""
+    if result['status']=='observed_price_only_proxy' and (
+            result['limit_scenario']['status']=='unknown'
+            or result.get('exploratory_limit_scenario',{}).get('status')=='unknown'
+            or any(value['status']=='unknown' for value in result.get('adaptive_candidate_outcomes',{}).values())):
+        return 'blocked_data'
+    return result['status']
+
+
 def run_settlement(root,*,execute=False,reconcile_learning=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
     if type(execute) is not bool or type(reconcile_learning) is not bool or now>datetime.now(timezone.utc):raise ValueError('Actual settlement clock required')
     report=dict(schema=SCHEMA,scope='TWSE2330',mode='execute' if execute else 'dry_run',
-        status='no_forward_scores',inspected=0,inserted=0,states={},limit_states={},
+        status='no_forward_scores',inspected=0,inserted=0,states={},limit_states={},outcome_states_by_horizon={},
         business_status='no_forward_scores',settlement_complete=False,
         omitted_older_scores=0,limit_per_slot=LIMIT_PER_SLOT,
         next_session_limit=LEARNING_NEXT_SESSION_LIMIT if reconcile_learning else LIMIT_PER_SLOT,
@@ -457,12 +467,13 @@ def run_settlement(root,*,execute=False,reconcile_learning=False,clock=lambda:da
         limit_states=dict(Counter(result['limit_scenario']['status'] for _,_,result in calculated)))
     # A completed evaluation can contain pending or blocked outcomes. Do not
     # conflate the worker's exit status with a fully settled research batch.
-    effective=Counter(
-        'blocked_data' if result['status']=='observed_price_only_proxy'
-            and (result['limit_scenario']['status']=='unknown'
-                 or result.get('exploratory_limit_scenario',{}).get('status')=='unknown'
-                 or any(value['status']=='unknown' for value in result.get('adaptive_candidate_outcomes',{}).values())) else result['status']
-        for _,_,result in calculated)
+    effective=Counter()
+    by_horizon=defaultdict(Counter)
+    for record,_,result in calculated:
+        state=effective_outcome_state(result)
+        effective[state]+=1
+        by_horizon[str(record['horizon'])][state]+=1
+    report['outcome_states_by_horizon']={h:dict(counts) for h,counts in by_horizon.items()}
     report['settlement_complete']=set(effective)<={'observed_price_only_proxy','excluded_holder_action'} and not report['omitted_older_scores']
     report['business_status']=next(iter(effective)) if len(effective)==1 else 'partial'
     if report['omitted_older_scores']:report['business_status']='partial_bounded_coverage'

@@ -17,7 +17,7 @@ from market.providers.minute_candles import FugleMinuteCandleProvider
 from market.services.fugle_minute_permission import AFTER_CLOSE_CAPTURE_START, reviewed_minute_permission
 from market.services.fugle_readonly_control import configured_control
 from market.services.research_2330_entry_runtime import context_for_horizon
-from market.services.research_2330_entry_settlement import _day_minutes, evaluate, empty, run_settlement
+from market.services.research_2330_entry_settlement import _day_minutes, evaluate, effective_outcome_state, empty, run_settlement
 from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_2330_next_preview import read_preview, read_reference_prices
 from market.services.research_minute_source import ResearchMinuteSourceStore, validate_packet
@@ -49,12 +49,11 @@ def release_unspent_attempt(root, attempt, error, *, checked_at):
 
 def outcome_summary(outcomes):
     states = Counter()
+    by_horizon = {"3": Counter(), "5": Counter()}
     for item in outcomes:
-        outcome = item["outcome"]
-        state = outcome["status"]
-        if state == "observed_price_only_proxy" and outcome["limit_scenario"]["status"] == "unknown":
-            state = "blocked_data"
+        state = effective_outcome_state(item["outcome"])
         states[state] += 1
+        by_horizon[str(item["horizon"])][state] += 1
     if not states:
         status = "no_outcomes"
     elif len(states) == 1:
@@ -62,6 +61,7 @@ def outcome_summary(outcomes):
     else:
         status = "partial"
     return dict(settlement_status=status, outcome_states=dict(states),
+                outcome_states_by_horizon={h: dict(counts) for h, counts in by_horizon.items() if counts},
                 settlement_complete=bool(states) and set(states) <= {
                     "observed_price_only_proxy", "excluded_holder_action"})
 
