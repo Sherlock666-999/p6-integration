@@ -1,0 +1,20 @@
+  backup-20261126-222123                            [m c74f69f fix: recover bounded 2330 daily gaps through existing official data job
+  backup-20261126-223132                            [m 577c1aa Merge pull request #19 from Sherlock666-999/feature/2330-entry-forward-settlement-20261126
+  codex/local-data-recovery-20261126                [m c74f69f fix: recover bounded 2330 daily gaps through existing official data job
+  codex/local-natural-acceptance-20261124           [m 8eb55fa Record local 2330 natural-chain evidence and outstanding Windows blockers
++ [36mcodex/m1-2330-historical-warmup-20261124          [m ca21d78 ([36mC:/Users/abcd2/Documents/ChatGPT/台股網站系統/work/v3-m1-historical-warmup[m) [[34morigin/main[m: ahead 2, behind 55] docs: record real M1 source warmup PIT and pending cash evidence
++ [36mcodex/m1-retained-acceptance-20261124             [m cce8de1 ([36mC:/Users/abcd2/Documents/ChatGPT/台股網站系統/work/v3-m1-retained-acceptance[m) [[34morigin/main[m: behind 55] Merge pull request #9 from Sherlock666-999/integration/m1-2330-reviewed-20261124
+  codex/p3-evening-forward-20261127                 [m ee2d5cd Run 2330 next-session entry research in the existing evening job
+  codex/p4-news-research-20261127                   [m 14b3165 Read current P5 research snapshots and record verified data readiness
+* [32mcodex/p5-2330-126d                                [m dac61a6 [[34morigin/codex/p5-2330-126d[m] Sync latest local website updates
++ [36mcodex/p6-observed-cost-binding-20261124           [m b94cfa2 ([36mC:/Users/abcd2/Documents/ChatGPT/台股網站系統/work/v3-p6-observed-cost-binding[m) docs: record cost binding QA and real runtime reproducibility limitation
+  codex/review-m1-2330-source-20261124              [m 153c34b [[34morigin/codex/review-m1-2330-source-20261124[m] Record real minute HTTP acceptance, regression results and remaining gates
+  codex/review-v3-goal-audit-20261124               [m 118750c Audit current V3 data, frozen models and pending natural-job gates
++ [36mcodex/v3-forward-evidence-reproducibility-20261124[m ad788fe ([36mC:/Users/abcd2/Documents/ChatGPT/台股網站系統/work/v3-forward-evidence-reproducibility[m) [[34morigin/main[m: ahead 2, behind 49] feat: opt in reviewed observed cost binding for research evaluate jobs
+  feat/m1-2330-fugle-minute-unblock                 [m 8eb55fa Record local 2330 natural-chain evidence and outstanding Windows blockers
+  main                                              [m 2816490 [[34morigin/main[m: behind 64] Merge pull request #3 from Sherlock666-999/fix/model-training-integrity-20261123
+  pr4/2330-real-data-acceptance-20261123            [m d8a7656 [[34morigin/pr4/2330-real-data-acceptance-20261123[m: behind 4] Verify real 2330 data path and distinguish prospective from scheduled observations
+  release-20261126-222123                           [m 577c1aa Merge pull request #19 from Sherlock666-999/feature/2330-entry-forward-settlement-20261126
+  release-20261126-223132                           [m 577c1aa Merge pull request #19 from Sherlock666-999/feature/2330-entry-forward-settlement-20261126
+  sync-main-20261124-103048                         [m 174c39d [[34morigin/main[m: behind 49] Merge pull request #12 from Sherlock666-999/feature/historical-intraday-bootstrap-20261124
+  sync-main-20261124-214058                         [m c6db673 [[34morigin/main[m: behind 29] Merge pull request #17 from Sherlock666-999/feature/2330-adaptive-price-research-v2-20261125
