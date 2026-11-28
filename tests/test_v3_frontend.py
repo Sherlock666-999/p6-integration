@@ -23,4 +23,4 @@ def test_v3_frontend_race_cache_and_failure_contract():
     root=Path(__file__).resolve().parents[1]
     result=subprocess.run([node,str(root/"tests/v3_frontend_regressions.cjs")],cwd=root,capture_output=True,text=True,check=False)
     assert result.returncode==0,result.stdout+result.stderr
-    assert "19 suites" in result.stdout
+    assert "V3 frontend status checks passed (20 suites)" in result.stdout
