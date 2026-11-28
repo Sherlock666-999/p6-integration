@@ -110,17 +110,12 @@ if ($Action -eq 'run') {
         Push-Location -LiteralPath $ProjectRoot
         try {
             $env:DJANGO_SETTINGS_MODULE='config.readonly_acceptance_settings'
-            $log=Join-Path $WorkRoot ('v3-prediction-task-'+[guid]::NewGuid().ToString('N')+'.log')
-            # Windows PowerShell treats redirected native stderr as an error.
-            # Capture the real exit code, but still attempt the independent
-            # evening entry job within its own strict live-clock contract.
+            # Both inference paths read independently retained inputs at the
+            # same 20:00 cutoff. Prioritize the user-facing entry-price pair;
+            # the other worker must not exhaust its five-minute live window.
+            # Keep both real exit codes and attempt both even after native stderr.
             $previousErrorPolicy=$ErrorActionPreference
-            try {
-                $ErrorActionPreference='Continue'
-                & $PythonPath @arguments *> $log
-                $code=$LASTEXITCODE
-            } finally {$ErrorActionPreference=$previousErrorPolicy}
-            Get-Content -LiteralPath $log
+            $entryCode=0
             if ($entryArguments.Count) {
                 $entryLog=Join-Path $WorkRoot ('v3-entry-research-task-'+[guid]::NewGuid().ToString('N')+'.log')
                 try {
@@ -129,9 +124,17 @@ if ($Action -eq 'run') {
                     $entryCode=$LASTEXITCODE
                 } finally {$ErrorActionPreference=$previousErrorPolicy}
                 Get-Content -LiteralPath $entryLog
-                if ($entryCode -ne 0) {throw "Next-session entry research failed ($entryCode); see local log."}
             }
-            if ($code -ne 0) {throw "Prediction job failed ($code); see local log."}
+            $log=Join-Path $WorkRoot ('v3-prediction-task-'+[guid]::NewGuid().ToString('N')+'.log')
+            try {
+                $ErrorActionPreference='Continue'
+                & $PythonPath @arguments *> $log
+                $code=$LASTEXITCODE
+            } finally {$ErrorActionPreference=$previousErrorPolicy}
+            Get-Content -LiteralPath $log
+            if ($entryCode -ne 0 -or $code -ne 0) {
+                throw "Research job failed (entry=$entryCode; daily=$code); see separate local logs."
+            }
         } finally {$env:DJANGO_SETTINGS_MODULE=$previous;Pop-Location}
     }
     return

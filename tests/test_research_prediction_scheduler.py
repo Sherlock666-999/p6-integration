@@ -61,9 +61,10 @@ def test_unowned_run_config_cannot_execute(tmp_path):
     assert b'owned registered configuration' in result.stderr
 
 
-@pytest.mark.parametrize('include_entry_research',[False,True])
-@pytest.mark.parametrize('daily_failure',[False,True])
-def test_run_passes_eight_separate_path_arguments_to_real_python(tmp_path,include_entry_research,daily_failure):
+@pytest.mark.parametrize('include_entry_research,daily_failure,entry_failure',[
+    (False,False,False),(False,True,False),
+    (True,False,False),(True,True,False),(True,False,True),(True,True,True)])
+def test_run_passes_eight_separate_path_arguments_to_real_python(tmp_path,include_entry_research,daily_failure,entry_failure):
     project = tmp_path / 'isolated project with spaces'
     (project / 'ops').mkdir(parents=True); (project / 'work').mkdir()
     shutil.copy2(ROOT / 'ops/v3-daily-prediction.ps1', project / 'ops/v3-daily-prediction.ps1')
@@ -92,6 +93,9 @@ if sys.argv[1]=='run_2330_entry_research':
     assert a.version_3=='a'*64 and a.version_5=='b'*64
     assert a.execute and a.next_session_only
     print(json.dumps({'status':'isolated_evening_entry_check'}))
+    if Path('entry-fails').exists():
+        print('isolated entry native stderr', file=sys.stderr)
+        sys.exit(8)
     sys.exit(0)
 p.add_argument('command', choices=['run_daily_research_prediction'])
 p.add_argument('--exchange', choices=['TWSE','TPEX'])
@@ -103,7 +107,14 @@ assert len({getattr(a,n) for n in ('prices','calendars','companies','features','
 assert a.execute and a.exchange=='TWSE'
 print(json.dumps({'status':'isolated_argument_check','archives':8}))
 ''' + ("\nprint('isolated native stderr', file=sys.stderr)\nsys.exit(7)\n" if daily_failure else ""), encoding='utf-8')
+    if entry_failure:
+        (project/'entry-fails').touch()
     result = invoke(project, '-Action', 'run', '-ConfigPath', str(path))
-    assert (result.returncode != 0) is daily_failure, result.stderr
+    assert (result.returncode != 0) is (daily_failure or entry_failure), result.stderr
     assert b'isolated_argument_check' in result.stdout
     assert (b'isolated_evening_entry_check' in result.stdout) is include_entry_research
+    if include_entry_research:
+        assert result.stdout.index(b'isolated_evening_entry_check') < result.stdout.index(b'isolated_argument_check')
+    if daily_failure or entry_failure:
+        assert ('entry='+('8' if entry_failure else '0')).encode() in result.stderr
+        assert ('daily='+('7' if daily_failure else '0')).encode() in result.stderr

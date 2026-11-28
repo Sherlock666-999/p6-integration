@@ -444,9 +444,18 @@
         if (regions.length) {
           $("v3-limit-price").textContent = regions.map((row) => `${textPrice(row.exploratory_price)}（${row.horizon} 日研究）`).join(" · ");
         }
-        const labels = reference.rows.map((row) => `${row.horizon} 日｜${row.exploratory_price
-          ? `假設 ${preview.target_date.slice(5).replace("-", "/")} 成交，${row.exit_date.slice(5).replace("-", "/")} 收盤出場 · 勝率待驗證`
-          : "無研究掛單價"}`);
+        const labels = reference.rows.map((row) => {
+          const plan = preview.rows.find((item) => item.horizon === row.horizon);
+          const exit = typeof row.exit_date === "string" ? row.exit_date.slice(5).replace("-", "/") : "未定";
+          if (!row.exploratory_price) {
+            const blocked = plan?.context_status && plan.context_status !== "ready";
+            return `${row.horizon} 日｜無研究掛單價${blocked ? "（持有期資料待確認）" : ""} · 出場日 ${exit}`;
+          }
+          const perSignal = numericRatio(row.expected_net_per_signal_score);
+          const estimate = perSignal !== null ? ` · 每訊號估計淨報酬 ${percentText(perSignal, true)}（含未成交）` : "";
+          const kind = row.price_kind === "research_candidate" ? "研究候選" : "探索性研究";
+          return `${row.horizon} 日｜${kind} · 假設 ${preview.target_date.slice(5).replace("-", "/")} 成交，${exit} 收盤出場 · 成交後勝率待驗證${estimate}`;
+        });
         const benchmark = reference.rows[0]?.fixed_discount_price;
         if (benchmark) labels.push(`固定折價對照 ${textPrice(benchmark)}`);
         list("v3-limit-reference-prices", labels);

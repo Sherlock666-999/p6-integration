@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 import json
+import math
 import sqlite3
 
 from market.services.research_2330_entry_runtime import context_for_horizon, live_input, model_runs, score
@@ -153,10 +154,15 @@ def read_scheduled_plan(root, *, as_of):
             try:
                 a, b = (runtime.read_record(row, runs) for row in pair)
                 if (a["input_sha256"] != b["input_sha256"]
-                        or a["reference_price"] != b["reference_price"]
-                        or a["context"]["entry_date"] != b["context"]["entry_date"]):
+                        or a["reference_price"] != b["reference_price"]):
                     continue
-                target = date.fromisoformat(a["context"]["entry_date"])
+                targets = {r["context"]["entry_date"] for r in (a,b)
+                           if r["context"].get("entry_date") is not None}
+                # A missing calendar for one horizon cannot hide the other
+                # valid plan. Two conflicting known targets are ambiguous.
+                if len(targets)!=1:
+                    continue
+                target = date.fromisoformat(next(iter(targets)))
                 price_session = datetime.fromisoformat(signal).astimezone(TAIPEI).date()
                 if target < today or target <= price_session:
                     continue
@@ -171,9 +177,13 @@ def read_scheduled_plan(root, *, as_of):
                 references = []
                 for record in (a, b):
                     ctx, output = record["context"], record["output"]
-                    exit_day = date.fromisoformat(ctx["exit_date"])
-                    if exit_day < target:
+                    exit_day = date.fromisoformat(ctx["exit_date"]) if ctx.get("exit_date") else None
+                    if ((exit_day is not None and exit_day < target)
+                            or ctx["status"]=="ready" and
+                            (ctx.get("entry_date")!=target.isoformat() or exit_day is None)
+                            or ctx.get("entry_date") is None and exit_day is not None):
                         raise ValueError("Invalid holding window")
+                    exit_text = exit_day.isoformat() if exit_day else None
                     choice = output["limit_scenario"]
                     selected = choice["candidate_price"] if ctx["status"] == "ready" and choice["status"] == "research_candidate" else None
                     exploratory = choice.get("exploratory_best") if ctx["status"] == "ready" and choice["status"] in {"wait", "research_candidate"} else None
@@ -184,12 +194,32 @@ def read_scheduled_plan(root, *, as_of):
                         value = Decimal(research_price)
                         if not value.is_finite() or value <= 0 or value % ordinary_stock_tick(value):
                             raise ValueError("Invalid saved research price")
+                    # The adaptive score is per signal, including the
+                    # no-fill outcome; it is NOT a fill-conditioned return.
+                    # Bind the number to the very candidate shown, if present.
+                    net_score = None
+                    candidate = None
+                    if research_price is not None:
+                        action = choice.get("action") if selected is not None else (exploratory or {}).get("action")
+                        matches = [c for c in choice.get("candidates",[])
+                                   if action is not None and c.get("action")==action
+                                   and c.get("limit_price")==research_price]
+                        if len(matches)==1:
+                            candidate = matches[0]
+                        if candidate is not None:
+                            value = candidate.get("expected_net_per_signal_score")
+                            if type(value) in (int,float) and math.isfinite(value):
+                                net_score = value
                     rows.append(dict(horizon=record["horizon"], model_version=record["version"],
-                                     exit_date=exit_day.isoformat(), candidate_price=selected,
+                                     exit_date=exit_text, candidate_price=selected,
+                                     context_status=ctx["status"],
                                      limit_status=choice["status"], reason=choice.get("reason"),
                                      estimated_net_return=output["immediate_entry_scores"]["daily_next_open"]["net_return_score"]))
-                    references.append(dict(horizon=record["horizon"], exit_date=exit_day.isoformat(),
+                    references.append(dict(horizon=record["horizon"], exit_date=exit_text,
                                            exploratory_price=research_price, fixed_discount_price=None,
+                                           expected_net_per_signal_score=net_score,
+                                           price_kind=("research_candidate" if selected is not None else
+                                                       "exploratory" if research_price is not None else None),
                                            conditional_net_win_rate=None))
                 preview = dict(schema=SCHEMA, status="saved_scheduled_research_scores",
                                source="scheduled_entry_scores", exchange="TWSE", symbol="2330",
