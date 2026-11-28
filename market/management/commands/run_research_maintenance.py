@@ -33,7 +33,7 @@ class Command(BaseCommand):
         parser.add_argument('--price-source')
         parser.add_argument('--settle-entry-research',action='store_true',help='Also evaluate saved 2330 entry scores; no new source request.')
         parser.add_argument('--retrain-ready',action='store_true',
-            help='After the approved daily evaluation, check and fit only qualified exact-cash research candidates; not entry-price model promotion.')
+            help='After approved evaluation, check and fit qualified cash and forward adaptive research candidates; no model promotion.')
         mode=parser.add_mutually_exclusive_group()
         mode.add_argument('--dry-run',action='store_true');mode.add_argument('--execute',action='store_true')
 
@@ -90,6 +90,18 @@ class Command(BaseCommand):
                 else:
                     result['daily_cash_candidate_training']=dict(status='deferred_evaluation_not_complete',
                         models_trained=0,servable=False)
+                # Entry-price learning is a separate target, archive and gate.
+                # A cash-label failure does not invalidate retained price outcomes.
+                if result['entry_research_settlement']['status'] in {'evaluated_research_only','no_forward_scores'}:
+                    from market.services.research_2330_forward_adaptive_learning import run_forward_learning
+                    try:
+                        result['daily_adaptive_candidate_training']=run_forward_learning(root,execute=options['execute'])
+                    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,ArithmeticError):
+                        result['daily_adaptive_candidate_training']=dict(status='blocked_data',fit_calls=0,
+                            missing=['forward_learning_evidence_unavailable'],servable=False)
+                else:
+                    result['daily_adaptive_candidate_training']=dict(status='deferred_entry_settlement_not_complete',
+                        fit_calls=0,servable=False)
             self.stdout.write(json.dumps(result,ensure_ascii=False))
             if result['status']=='failed':raise CommandError('Maintenance job failed; inspect generic local job status')
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
