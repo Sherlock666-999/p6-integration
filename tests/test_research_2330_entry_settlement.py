@@ -247,3 +247,50 @@ def test_exploratory_price_uses_original_score_without_changing_wait(workspace,m
     assert report['price_policy']['waits']==1 and report['price_policy']['assumed_fills']==0
     assert report['exploratory_price_policy']['assumed_fills']==1
     assert report['exploratory_price_policy']['candidate_signals']==1
+
+
+def test_forward_adaptive_matrix_is_complete_frozen_and_separate(workspace,monkeypatch):
+    from copy import deepcopy
+    from market.services import research_2330_adaptive_price as adaptive
+    root,_,_=workspace
+    signal=datetime.combine(DAY,time(20),TAIPEI)
+    features=dict.fromkeys(policy.FAMILY['daily'],0.)
+    evidence=dict(signal_at=_utc(signal),source_cutoff=_utc(signal-timedelta(hours=1)),
+        features_sha256=sha(features),reference_price='1030')
+    payload=dict(status='ready',features=features,reference_price='1030',
+        evidence=evidence,input_sha256=sha(evidence))
+    monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
+    original_score=runtime.score
+    def score(run,payload,slot,context):
+        value=original_score(run,payload,slot,context)
+        if slot=='next_session':
+            candidates=[dict(action=a,limit_price=str(adaptive.candidate_price(
+                Decimal(payload['reference_price']),payload['features'],a))) for a in adaptive.ACTIONS]
+            value['limit_scenario']=dict(status='wait',candidate_price=None,
+                strategy=adaptive.SCHEMA,exploratory_best=candidates[0],candidates=candidates)
+        return value
+    monkeypatch.setattr(runtime,'score',score)
+    saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
+    record=saved['records'][0]
+    add_minutes(root,DAY+timedelta(days=1),1010)
+    add_minutes(root,DAY+timedelta(days=3),1030)
+    result=settlement.evaluate(root,record,NOW)
+    assert result['status']=='observed_price_only_proxy'
+    matrix=result['adaptive_candidate_outcomes']
+    assert set(matrix)==set(adaptive.ACTIONS)
+    assert matrix['fixed_0']['status']=='assumed_fill'
+    assert result['limit_scenario']['status']=='wait'
+    assert matrix['fixed_0']==result['exploratory_limit_scenario']
+    settlement._validate_result(result,record)
+    bad=deepcopy(result)
+    bad['adaptive_candidate_outcomes']['fixed_0']['limit_price']='1035'
+    with pytest.raises(ValueError):settlement._validate_result(bad,record)
+    settlement.run_settlement(root,execute=True,clock=lambda:NOW)
+    assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0
+    view=runtime.status(root,horizon=3,as_of=NOW)
+    report=next(r for r in view['forward_comparison'] if r['slot']=='next_session')
+    readiness=report['adaptive_learning_inputs']
+    assert readiness['candidate_outcome_dates']==1
+    assert readiness['candidate_assumed_fills']['fixed_0']==1
+    assert readiness['status']=='accumulating_mature_candidate_outcomes'
+    assert readiness['fit_calls']==0
