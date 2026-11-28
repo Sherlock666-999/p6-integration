@@ -62,20 +62,38 @@ def test_metrics_are_independently_checkable_and_not_release_evidence():
     assert Decimal(value['metrics']['mean_conditional_net_return'])==Decimal('-.005')
     assert value['trading_advantage_verified'] is False and value['dependency_adjusted_interval'] is None
     assert descriptive_metrics([])['metrics'] is None
+    assert descriptive_metrics([])['reliability'] is None
     for bad in (dict(rows[0],win=True),dict(rows[0],probability=float('nan')),dict(rows[0],win=0)):
         with pytest.raises(ValueError):descriptive_metrics([bad])
+
+def test_reliability_uses_fixed_not_overlapping_bins_with_missing_rates():
+    rows=[dict(probability=p,win=y,net_return=Decimal(1 if y else -1))
+          for p,y in ((0,0),(.0999,1),(.1,1),(.3,0),(.9,1),(1,1))]
+    value=descriptive_metrics(rows)
+    reliability=value['reliability']
+    bins=reliability['bins']
+    assert [item['n'] for item in bins]==[2,1,0,1,0,0,0,0,0,2]
+    assert bins[0]['mean_raw_probability']==pytest.approx(.04995)
+    assert bins[0]['observed_positive_fraction']==.5
+    assert bins[2]['mean_raw_probability'] is None and bins[2]['observed_positive_fraction'] is None
+    assert bins[9]['upper_inclusive'] is True and bins[8]['upper_inclusive'] is False
+    assert reliability['frozen_reference_status']=='not_verified'
+    assert value['calibration_drift_verified'] is False
+
 
 def test_exact_identity_matched_mature_outcome_only(retained):
     root,store,outcome=retained
     result=prospective_monitor(root,as_of=NOW)
     assert result['status']=='observed_research_status'
     assert result['models'][0]['diagnostics']['n']==1
+    assert result['models'][0]['diagnostics']['reliability']['bins'][5]['n']==1
     assert result['models'][0]['metrics']['brier']==.25 and result['fit_calls']==0 and result['servable'] is False
     # A later verified withdrawal wins over the earlier ready outcome; no score survives.
     revised=deepcopy(outcome);revised.update(settlement_key='isolated-2',computed_at=_utc(NOW),status='blocked_data')
     put_outcome(store,revised)
     row=prospective_monitor(root,as_of=NOW)['models'][0]
     assert row['blocked']==1 and row['metrics'] is None
+    assert row['diagnostics']['reliability'] is None
     assert prospective_monitor(root,as_of=NOW-timedelta(minutes=30))['models'][0]['diagnostics']['n']==1
 
 @pytest.mark.parametrize('change',[
@@ -87,6 +105,7 @@ def test_replay_or_mismatched_result_is_not_calibration_evidence(retained,change
     put_outcome(store,newer)
     row=prospective_monitor(root,as_of=NOW)['models'][0]
     assert row['target_or_evidence_mismatch']==1 and row['metrics'] is None
+    assert row['diagnostics']['reliability'] is None
 
 def test_missing_archive_and_expired_runtime_are_explicit(retained):
     root,store,outcome=retained
@@ -137,3 +156,20 @@ def test_equal_timestamps_use_recorded_revision_for_withdrawal_and_recovery(reta
     put_outcome(store,restored)
     assert prospective_monitor(root,as_of=NOW)['models'][0]['diagnostics']['n']==1
     assert observation_status(root,horizon=3,as_of=NOW)['prospective'][0]['result_status']=='settled_research'
+
+
+def test_weekly_report_preserves_descriptive_reliability_without_calling_drift(retained):
+    from io import StringIO
+    from django.core.management import call_command
+    root,_,_=retained
+    # Use the actual report CLI and its file output. The clock fixture is
+    # historical, but all populated rows and artifacts are isolated test data.
+    stdout=StringIO()
+    call_command('report_research_weekly',root=root,execute=True,stdout=stdout)
+    receipt=json.loads(stdout.getvalue())
+    saved=json.loads((root/'v3-weekly-monitor'/receipt['report_file']).read_text(encoding='utf-8'))['report']
+    row=saved['prospective_diagnostics']['models'][0]
+    assert row['diagnostics']['reliability']['bins'][5]['n']==1
+    assert saved['calibration_drift']['status']=='not_evaluated'
+    assert saved['calibration_drift']['statistical_drift_verified'] is False
+    assert saved['production_predictions_enabled'] is False and saved['servable'] is False

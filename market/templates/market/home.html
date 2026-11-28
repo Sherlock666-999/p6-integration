@@ -111,6 +111,7 @@
       </aside>
     </div>
 
+    {% if ci_status_local %}{% include "market/_ci_status.html" %}{% endif %}
     <section class="summary-strip" aria-label="新聞與持有策略摘要">
       <article><div><p class="eyebrow">個股新聞情緒</p><h2 id="overview-news-sentiment">等待新聞資料</h2><p id="overview-news-reason">選擇股票後依可追溯新聞更新；不代表外資買賣超。</p><details class="indicator-detail"><summary id="overview-news-evidence-label">新聞證據：待評估</summary><p id="overview-news-evidence-reason">選股後依原文支持句逐件判定，不按轉載數加權。</p></details></div><button class="text-link" type="button" data-open-tab="news">新聞明細 →</button></article>
       <article><div><p class="eyebrow">持有期間判斷 · 1–5 日</p><h2 id="overview-holding-status">待評估</h2><p id="overview-holding-reason">選股後讀取已保存日線與官方資料。</p></div><button class="text-link" type="button" data-open-tab="holdings">持有策略 →</button></article>
@@ -233,6 +234,7 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script defer src="{% static 'market/js/v3-status.js' %}?v=229aecfc93cad671"></script>
+{% if ci_status_local %}<script defer src="{% static 'market/js/ci-status.js' %}?v=9f601f42530ea0e1"></script>{% endif %}
+<script defer src="{% static 'market/js/v3-status.js' %}?v=3061504f07172305"></script>
 <script defer src="{% static 'market/js/app.js' %}?v=51554e767b16166d"></script>
 {% endblock %}
