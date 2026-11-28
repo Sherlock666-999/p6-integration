@@ -9,7 +9,7 @@ HISTORICAL_MINUTE_URL='https://api.fugle.tw/marketdata/v1.0/stock/historical/can
 HISTORICAL_SCHEMA='fugle-2330-historical-minute-permission-v1'
 
 
-def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,allow_probe=False,historical=False):
+def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,allow_probe=False,historical=False,scope=None):
     """Read only. No credential, provider request or quota reservation is made."""
     from market.services.fugle_readonly_control import account_id
     from market.services.research_price_store import _utc
@@ -46,6 +46,15 @@ def reviewed_minute_permission(api_key,path,*,now=None,require_retention=True,al
         if (evidence.is_symlink() or not evidence.is_file() or evidence.stat().st_size>1000000
             or hashlib.sha256(evidence.read_bytes()).hexdigest()!=item['sha256']):
             raise ValueError('BLOCKED_SOURCE_PERMISSION')
+    # New daily capture must have an independently scoped evidence review.
+    # Keep existing M1/fixed/historical grant contracts unchanged by default.
+    from market.services.fugle_minute_grant_review import FILENAMES, validate_scope_review
+    if scope is None and path.name == FILENAMES['daily']:
+        scope='daily'
+    if scope is not None:
+        if historical or scope not in FILENAMES:
+            raise ValueError('BLOCKED_SOURCE_PERMISSION')
+        validate_scope_review(api_key,path,doc,scope=scope,now=now)
     return dict(sha256=hashlib.sha256(raw).hexdigest(),reviewed_at=reviewed,raw_retention_confirmed=doc['raw_retention_confirmed'])
 
 
