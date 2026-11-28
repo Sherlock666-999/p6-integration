@@ -299,3 +299,60 @@ with process_lock(Path(sys.argv[1])) as locked:
         finally:
             if child.poll() is None:
                 child.kill()
+
+
+@pytest.mark.parametrize("sibling", ["blocked_data", "busy", "accumulating_mature_candidate_outcomes"])
+def test_registered_candidate_does_not_hide_other_horizon(sibling):
+    report = {"status": "evaluated_research_only",
+              "entry_research_settlement": {"status": "evaluated_research_only"},
+              "daily_cash_candidate_training": {"status": "existing_research_candidates"},
+              "daily_adaptive_candidate_training": {
+                  "status": "research_candidates_registered",
+                  "horizons": {"3": {"status": "forward_adaptive_candidate_registered"},
+                               "5": {"status": sibling}}}}
+    phase = cycle._phase_result("daily_settlement_and_learning", {"state": "checked", "reports": [report]})
+    assert phase["state"] == "blocked"
+    assert sibling in phase["business_statuses"]
+
+
+@pytest.mark.parametrize("phase_name", ["daily_settlement_and_learning", "monthly_retrain"])
+def test_cash_retrain_reports_both_horizons(phase_name):
+    training = {"status": "research_candidates_registered",
+                "horizons": {"3": {"status": "research_candidate_registered"},
+                             "5": {"status": "existing_research_candidate"}}}
+    report = (training if phase_name == "monthly_retrain" else {
+        "status": "evaluated_research_only",
+        "entry_research_settlement": {"status": "evaluated_research_only"},
+        "daily_cash_candidate_training": training,
+        "daily_adaptive_candidate_training": {"status": "existing_research_candidates"}})
+    assert cycle._phase_result(phase_name, {"state": "checked", "reports": [report]})["state"] == "complete"
+    training["horizons"]["5"]["status"] = "blocked_data"
+    assert cycle._phase_result(phase_name, {"state": "checked", "reports": [report]})["state"] == "blocked"
+
+
+@pytest.mark.parametrize("maturity,expected", [
+    ("pending_maturity", "complete"), ("no_forward_scores", "complete"),
+    ("blocked_data", "blocked"), ("partial", "blocked")])
+def test_daily_capture_nested_maturity_is_preserved(maturity, expected):
+    report = {"status": "daily_followup_checked", "business_status": maturity,
+              "source_status": "received_266_bars", "settlement_complete": False,
+              "entry_research_settlement": {"business_status": maturity}}
+    phase = cycle._phase_result("minute_and_fixed_settlement", {"state": "checked", "reports": [report]})
+    assert phase["state"] == expected
+    assert phase["maturity_status"] == maturity
+    assert phase["capture_status"] == "received_266_bars"
+
+
+def test_verified_capture_does_not_mask_settlement_block_in_display(tmp_path):
+    now = datetime(2026, 12, 1, 20, 22, tzinfo=TAIPEI)
+    day = now.date()
+    report = {"schema": cycle.SCHEMA, "market_date": day.isoformat(),
+              "updated_at": now.isoformat(), "status": "completed_with_blocks",
+              "can_shutdown": True, "phases": {
+                  "minute_and_fixed_settlement": {
+                      "state": "blocked", "capture_status": "received_266_bars",
+                      "maturity_status": "blocked_data", "business_statuses": ["blocked_data"]}}}
+    cycle._atomic(tmp_path / f"v3-2330-evening-state-{day}.json", report)
+    phase = cycle.read_cycle_status(tmp_path, as_of=now)["phases"][0]
+    assert phase["reason"] == "blocked_data"
+    assert phase["verified_minutes"] == 266

@@ -49,8 +49,15 @@ $previous=$env:DJANGO_SETTINGS_MODULE
 Push-Location -LiteralPath $ProjectRoot
 try {
     $env:DJANGO_SETTINGS_MODULE='config.readonly_acceptance_settings'
-    & $PythonPath @arguments
-    if ($LASTEXITCODE -ne 0) {throw 'Research maintenance failed; no production model enabled.'}
+    # Windows PowerShell 5.1 can turn redirected native stderr into a
+    # terminating error under Stop, losing the child's final report/exit code.
+    $nativePolicy=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        & $PythonPath @arguments
+        $nativeExit=$LASTEXITCODE
+    } finally {$ErrorActionPreference=$nativePolicy}
+    if ($nativeExit -ne 0) {throw ('Research maintenance failed (native exit '+$nativeExit+'); no production model enabled.')}
 } finally {$env:DJANGO_SETTINGS_MODULE=$previous;Pop-Location}
 # Task registration is intentionally separate. Review real source/target configuration
 # and validate the real data chain before activating daily/monthly Windows triggers.

@@ -63,8 +63,15 @@ if ($Action -eq 'run') {
             $runOptions.ActionSource='2330IssuerDividendAndReviewedCapital-v1'
             $runOptions.ConstraintSource='2330ReviewedConditionalCashSession-v1'
         }
-        & (Join-Path $PSScriptRoot 'v3-maintenance.ps1') @runOptions *> $log
-        Get-Content -LiteralPath $log -Encoding UTF8
+        # Replay the private log even when the underlying worker throws. The
+        # coordinator must retain actual business evidence, not just exit 1.
+        try {
+            & (Join-Path $PSScriptRoot 'v3-maintenance.ps1') @runOptions *> $log
+        } finally {
+            if (Test-Path -LiteralPath $log -PathType Leaf) {
+                Get-Content -LiteralPath $log -Encoding UTF8
+            }
+        }
     }
     return
 }

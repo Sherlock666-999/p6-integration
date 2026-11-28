@@ -21,9 +21,9 @@ SUCCESS = {"complete", "not_due"}
 DISPLAY_REASONS = (
     "blocked_source_permission", "approved_news_scope_missing", "missed_20_05_no_backfill",
     "current_2330_daily_bar_unconfirmed", "market_control_unconfirmed", "received_incomplete_session",
+    "official_daily_validation_failed", "child_report_unavailable", "timeout", "blocked_data",
     "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
-    "original_minutes_already_present", "received_266_bars", "blocked_data", "timeout",
-    "official_daily_validation_failed", "child_report_unavailable",
+    "original_minutes_already_present", "received_266_bars",
 )
 
 
@@ -152,7 +152,9 @@ def _phase_result(name, result):
             statuses.append("market_control_unconfirmed")
     elif name == "minute_and_fixed_settlement":
         if reports and all(row.get("source_status") in {"received_266_bars", "original_minutes_already_present"}
-                           and (row.get("settlement_complete") or row.get("settlement_status") == "pending_maturity")
+                           and (row.get("settlement_complete") is True
+                                or (row.get("settlement_status") or row.get("entry_research_settlement", {}).get("business_status"))
+                                in {"pending_maturity", "no_forward_scores"})
                            for row in reports):
             completed = set(statuses)
     else:
@@ -163,12 +165,23 @@ def _phase_result(name, result):
                 for key in ("entry_research_settlement", "daily_cash_candidate_training", "daily_adaptive_candidate_training"):
                     child = row.get(key, {})
                     statuses.append(child.get("business_status") or child.get("status"))
+                    # A top-level candidate_registered can hide a blocked/busy
+                    # sibling horizon. Preserve each real training outcome.
+                    if key != "entry_research_settlement" and isinstance(child.get("horizons"), dict):
+                        statuses.extend(horizon.get("status") for horizon in child["horizons"].values())
+            completed.update({"research_candidate_registered", "existing_research_candidate",
+                              "forward_adaptive_candidate_registered", "existing_forward_adaptive_candidate"})
+        elif name == "monthly_retrain":
+            for row in reports:
+                if isinstance(row.get("horizons"), dict):
+                    statuses.extend(horizon.get("status") for horizon in row["horizons"].values())
+            completed.update({"research_candidate_registered", "existing_research_candidate"})
     # A command's process exit code alone is never a successful phase.
     result["state"] = "complete" if statuses and all(status in completed for status in statuses) else "blocked"
     result["business_statuses"] = [status or "unreported" for status in statuses]
     if name == "minute_and_fixed_settlement" and len(reports) == 1:
         result["capture_status"] = reports[0].get("source_status")
-        result["maturity_status"] = reports[0].get("settlement_status")
+        result["maturity_status"] = reports[0].get("settlement_status") or reports[0].get("entry_research_settlement", {}).get("business_status")
     return result
 
 
