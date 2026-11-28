@@ -62,3 +62,27 @@ def test_snapshot_created_after_m1_window_is_not_launch_evidence(tmp_path, monke
     phase = check.verify(tmp_path, day=DAY, now=NOW)["phases"]["m1_snapshot"]
     assert phase["status"] == "validation_failed"
     assert phase["records"] == []
+
+
+def test_evening_witness_separates_cutoff_day_bar_and_original_completed_minutes(tmp_path, monkeypatch):
+    monkeypatch.setattr(check, "ResearchCalendarStore", lambda _: SimpleNamespace(
+        sessions_as_of=lambda **_: {"status": "available", "sessions": [DAY]}))
+    late = datetime(2026, 11, 30, 20, 1, tzinfo=TAIPEI)
+    bar = SimpleNamespace(available_at=late)
+    checked_cutoffs = []
+
+    def day_rows(root, days, cutoff):
+        assert root == tmp_path and days == [DAY]
+        checked_cutoffs.append(cutoff)
+        return {DAY: bar} if cutoff >= late else {}
+
+    monkeypatch.setattr(check, "daily_rows", day_rows)
+    minute_rows = [SimpleNamespace(available_at=late)] * 266
+    monkeypatch.setattr(check, "_day_minutes", lambda *_: (minute_rows, [object()] * 266, "a" * 64))
+    report = check.verify(tmp_path, day=DAY, now=NOW)
+    assert checked_cutoffs == [datetime(2026, 11, 30, 20, tzinfo=TAIPEI)]
+    assert report["phases"]["official_day_k_at_cutoff"]["records"] == []
+    assert report["phases"]["completed_minutes_after_close"]["records"] == [
+        {"verified_minutes": 266, "original_receipts_sha256": "a" * 64, "available_at": _utc(late)},
+    ]
+    assert report["evening_cycle"] is None

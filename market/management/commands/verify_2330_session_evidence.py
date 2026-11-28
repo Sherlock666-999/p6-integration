@@ -9,8 +9,10 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from market.services import research_2330_entry_runtime as entry
-from market.services.research_2330_entry_training import private_path
-from market.services.research_calendar import ResearchCalendarStore
+from market.services.research_2330_entry_settlement import _day_minutes
+from market.services.research_2330_entry_training import daily_rows, private_path
+from market.services.research_2330_evening_cycle import read_cycle_status
+from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_features import ResearchFeatureStore
 from market.services.research_historical_minute_shadow import WINDOW
 from market.services.research_intraday_inputs import FEATURE_VERSION, validate_intraday_input
@@ -79,20 +81,44 @@ def _daily(root, signal, now):
     return result
 
 
+def _day_k_at_signal(root, signal, now):
+    day = signal.astimezone(TAIPEI).date()
+    bar = daily_rows(root, [day], min(signal, now)).get(day)
+    if bar is None:
+        return []
+    return [{"source": bar.source, "available_at": _utc(bar.available_at), "completed_at": _utc(bar.bar_end_at)}]
+
+
+def _completed_minutes(root, signal, now):
+    day = signal.astimezone(TAIPEI).date()
+    rows, bars, digest = _day_minutes(root, day, now)
+    if len(bars) != 266 or not digest:
+        return []
+    return [{"verified_minutes": len(bars), "original_receipts_sha256": digest,
+             "available_at": _utc(max(row.available_at for row in rows))}]
+
+
 def verify(root, *, day, now):
     day = day or now.astimezone(TAIPEI).date()
     report = {"market_date": day.isoformat(), "as_of": now.isoformat(), "symbol": "TWSE:2330",
               "research_only": True, "phases": {}}
     if day > now.astimezone(TAIPEI).date():
         return report | {"status": "future_session"}
-    calendar = ResearchCalendarStore(private_path(root, "v3-calendar-observations.sqlite3"))
-    available = calendar.sessions_as_of(exchange="TWSE", since=day, until=day, prediction_at=now)
+    try:
+        calendar = ResearchCalendarStore(private_path(root, "v3-calendar-observations.sqlite3"))
+        available = calendar.sessions_as_of(exchange="TWSE", since=day, until=day, prediction_at=now)
+        for source in available.get("sources", []):
+            validate_calendar_supplements(source, as_of=now)
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+        return report | {"status": "calendar_unavailable"}
     if available["status"] != "available" or day not in available["sessions"]:
         return report | {"status": "closed_session" if available["status"] == "available" else "calendar_unavailable"}
     for name, clock, window, reader in (
         ("m1_snapshot", time(10, 30), WINDOW, _m1),
+        ("official_day_k_at_cutoff", time(20), timedelta(0), _day_k_at_signal),
         ("next_session_entry", time(20), timedelta(minutes=5), _entry),
         ("daily_predictions", time(20), timedelta(minutes=5), _daily),
+        ("completed_minutes_after_close", time(20, 10), timedelta(minutes=3), _completed_minutes),
     ):
         signal = datetime.combine(day, clock, TAIPEI)
         records = []
@@ -106,11 +132,13 @@ def verify(root, *, day, now):
             except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, ArithmeticError):
                 status = "validation_failed"
         report["phases"][name] = {"status": status, "signal_at": signal.isoformat(), "records": records}
+    end_of_day = datetime.combine(day, time.max, TAIPEI)
+    report["evening_cycle"] = read_cycle_status(root, as_of=min(now, end_of_day))
     return report | {"status": "checked"}
 
 
 class Command(BaseCommand):
-    help = "Verify retained 2330 M1, entry and daily prediction evidence without running a market job."
+    help = "Verify 2330 signals and their retained data witnesses without running a market job."
 
     def add_arguments(self, parser):
         parser.add_argument("--date", type=date.fromisoformat, help="Taipei market date (defaults to today)")
