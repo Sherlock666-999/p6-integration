@@ -201,7 +201,8 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
       data.evening_cycle = { status: "completed_with_blocks", can_shutdown: true, updated_at: data.as_of,
         phases: [
           { name: "official_daily", state: "blocked", reason: "current_2330_daily_bar_unconfirmed" },
-          { name: "minute_and_fixed_settlement", state: "complete", reason: "pending_maturity", verified_minutes: 266 },
+          { name: "minute_and_fixed_settlement", state: "complete", reason: "pending_maturity", verified_minutes: 266,
+            outcome_states_by_horizon: { 3: { observed_price_only_proxy: 3 }, 5: { pending_maturity: 2 } } },
           { name: "market_news", state: "blocked", reason: "approved_news_scope_missing" },
           { name: "daily_settlement_and_learning", state: "blocked", reason: "accumulating_mature_candidate_outcomes" },
         ] };
@@ -224,6 +225,8 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   for (const line of ["等待當日 2330 日 K", "266 根分鐘 K 已確認", "等待持有期到期", "新聞來源授權未設定", "成熟樣本不足"]) {
     assert.ok(phases.includes(line), line);
   }
+  assert.match(phases, /3 日研究結算 · 已結算 3 個情境/);
+  assert.match(phases, /5 日研究結算 · 待到期 2 個情境/);
   assert.ok(r.get("v3-evening-updated").textContent.includes("可關機"));
   assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");

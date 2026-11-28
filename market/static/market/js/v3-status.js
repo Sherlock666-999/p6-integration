@@ -456,13 +456,25 @@
       const summary = { running: "進行中", completed: "已完成", completed_with_blocks: "已結束，部分等資料或授權",
         failed: "有步驟失敗", interrupted_or_stale: "狀態久未更新",
         blocked_calendar: "交易日曆無法驗證，未啟動市場作業", closed_session: "今日非交易日，無須執行盤後研究" };
+      const outcomeLabels = { observed_price_only_proxy: "已結算", pending_maturity: "待到期",
+        blocked_data: "證據不足", excluded_holder_action: "股務事件排除" };
       $("v3-evening-summary").textContent = "盤後工作 · " + (summary[cycle.status] || "狀態待確認");
       $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true && !cached ? " · 此批工作已結束，可關機" : ""}`;
       list("v3-evening-phases", cycle.phases.filter((phase) => Object.hasOwn(phaseNames, phase.name))
-        .map((phase) => {
+        .flatMap((phase) => {
           const detail = Object.hasOwn(phaseDetails, phase.reason) ? phaseDetails[phase.reason] : null;
           const minutes = phase.verified_minutes === 266 ? "266 根分鐘 K 已確認" : null;
-          return [phaseNames[phase.name], detail || phaseStates[phase.state] || "待確認", minutes].filter(Boolean).join(" · ");
+          const heading = [phaseNames[phase.name], detail || phaseStates[phase.state] || "待確認", minutes].filter(Boolean).join(" · ");
+          if (phase.name !== "minute_and_fixed_settlement") return [heading];
+          const outcomes = [3, 5].flatMap((horizon) => {
+            const counts = phase.outcome_states_by_horizon?.[horizon];
+            const states = Object.entries(outcomeLabels).flatMap(([state, label]) => {
+              const count = counts?.[state];
+              return Number.isSafeInteger(count) && count > 0 ? [`${label} ${count} 個情境`] : [];
+            });
+            return states.length ? [`${horizon} 日研究結算 · ${states.join("、")}`] : [];
+          });
+          return [heading, ...outcomes];
         }));
     }
     const now = data.products.intraday, limit = data.products.next_limit;
