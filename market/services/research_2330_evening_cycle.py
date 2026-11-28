@@ -22,6 +22,7 @@ SUCCESS = {"complete", "not_due"}
 DISPLAY_REASONS = (
     "blocked_source_permission", "approved_news_scope_missing", "missed_20_05_no_backfill",
     "current_2330_daily_bar_unconfirmed", "market_control_unconfirmed", "received_incomplete_session",
+    "official_daily_after_prediction_cutoff",
     "official_daily_validation_failed", "child_report_unavailable", "timeout", "blocked_data",
     "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
     "original_minutes_already_present", "received_266_bars",
@@ -278,6 +279,9 @@ def read_cycle_status(work, *, as_of):
                 if phase_state == "running" and state != "running":
                     phase_state = "unconfirmed"
                 phase = {"name": name, "state": phase_state, "reason": reason}
+                at_cutoff = detail.get("available_at_prediction_cutoff")
+                if type(at_cutoff) is bool:
+                    phase["available_at_prediction_cutoff"] = at_cutoff
                 if counts := _outcome_counts(detail.get("outcome_states_by_horizon", {})):
                     phase["outcome_states_by_horizon"] = counts
                 if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
@@ -343,6 +347,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
         month_file = work / f"v3-2330-evening-monthly-{day:%Y-%m}.json"
         commands = _commands(project, work, day, day.isoformat() >= "2026-12-01" and not month_file.is_file())
         active = {}
+        prediction_cutoff = datetime.combine(day, time(20), TAIPEI)
         env = dict(os.environ, DJANGO_SETTINGS_MODULE="config.readonly_acceptance_settings",
                    DJANGO_DEBUG="1", PYTHONIOENCODING="utf-8", V3_2330_EVENING_DEFER_NEWS="1")
 
@@ -371,8 +376,13 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 from market.services.research_2330_entry_training import daily_rows
 
                 try:
-                    if day not in daily_rows(work, [day], clock()):
+                    observed_at = clock()
+                    at_cutoff = day in daily_rows(work, [day], min(prediction_cutoff, observed_at))
+                    result["available_at_prediction_cutoff"] = at_cutoff
+                    if not at_cutoff and day not in daily_rows(work, [day], observed_at):
                         result.update(state="blocked", reason="current_2330_daily_bar_unconfirmed")
+                    elif not at_cutoff:
+                        result["reason"] = "official_daily_after_prediction_cutoff"
                 except (OSError, SQLiteError, ValueError, TypeError, KeyError, ArithmeticError):
                     result.update(state="failed", reason="official_daily_validation_failed")
             steps[name] = result

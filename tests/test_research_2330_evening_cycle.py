@@ -159,7 +159,7 @@ def test_atomic_report_retries_a_transient_sharing_violation(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows PowerShell required")
-@pytest.mark.parametrize("official_error", [None, "archive", "report", "malformed"])
+@pytest.mark.parametrize("official_error", [None, "archive", "report", "malformed", "late"])
 def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch, official_error):
     work = tmp_path / "work"
     ops = tmp_path / "ops"
@@ -169,9 +169,13 @@ def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(t
     trade_day = now.date()
     monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
         sessions_as_of=lambda **_: {"status": "available", "sessions": [trade_day]}))
-    def daily_rows(*_):
+    late_arrival = datetime(2026, 12, 1, 20, 1, tzinfo=TAIPEI)
+
+    def daily_rows(root, days, as_of):
         if official_error == "archive":
             raise sqlite3.OperationalError("isolated daily archive fault")
+        if official_error == "late" and as_of < late_arrival:
+            return {}
         return {trade_day: object()}
 
     monkeypatch.setattr("market.services.research_2330_entry_training.daily_rows", daily_rows)
@@ -207,6 +211,8 @@ else { exit 9 }
         if filename == "v3-maintenance-scheduler.ps1" and official_error == "malformed":
             script = script.replace('"entry_research_settlement":{"status":"evaluated_research_only"}',
                                     '"entry_research_settlement":null')
+        if filename == "v3-daily-prediction.ps1" and official_error == "late":
+            script = '\'{"status":"blocked_data","missing":["daily_input_missing"]}\'\n'
         (ops / filename).write_text(script, encoding="ascii")
     for filename in ("v3-daily-prediction-twse.json", "v3-maintenance-task-evaluate-TWSE.json",
                      "v3-maintenance-task-retrain-TWSE.json"):
@@ -229,12 +235,24 @@ else:
         now += timedelta(seconds=seconds)
 
     def finish(child, log, timeout):
+        nonlocal now
         if official_error == "report" and "-official_daily-" in log.name:
             child.wait(timeout)
             raise FileNotFoundError("isolated report read fault")
+        if official_error == "late" and "-official_daily-" in log.name:
+            now = late_arrival
         return cycle._finish(child, log, timeout)
 
     report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait, finish=finish)
+    if official_error == "late":
+        assert report["status"] == "completed_with_blocks"
+        assert report["phases"]["prediction"]["state"] == "blocked"
+        official = report["phases"]["official_daily"]
+        assert official["state"] == "complete"
+        assert official["available_at_prediction_cutoff"] is False
+        assert official["reason"] == "official_daily_after_prediction_cutoff"
+        assert len(list(work.glob("v3-evening-*.log"))) == 6
+        return
     assert report["status"] == ("failed" if official_error else "completed"), report["phases"]
     assert report["can_shutdown"] is (official_error is None)
     failed_phase = "daily_settlement_and_learning" if official_error == "malformed" else "official_daily"
@@ -247,6 +265,7 @@ else:
         assert phase["reason"] == ("official_daily_validation_failed" if official_error == "archive" else "child_report_unavailable")
         return
     assert report["phases"]["official_daily"]["state"] == "complete"
+    assert report["phases"]["official_daily"]["available_at_prediction_cutoff"] is True
     assert cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)["status"] == "completed"
     assert len(list(work.glob("v3-evening-*.log"))) == 6
 

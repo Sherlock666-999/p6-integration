@@ -447,6 +447,7 @@
       const phaseDetails = {
         blocked_source_permission: "授權不足", approved_news_scope_missing: "新聞來源授權未設定",
         missed_20_05_no_backfill: "已過 20:05，當次預測未執行", current_2330_daily_bar_unconfirmed: "等待當日 2330 日 K",
+        official_daily_after_prediction_cutoff: "日 K 已入庫，20:00 後才可用",
         market_control_unconfirmed: "市場資料同步待確認", received_incomplete_session: "分鐘 K 尚未齊全",
         accumulating_mature_candidate_outcomes: "成熟樣本不足，本輪未訓練", no_forward_scores: "尚無可結算的進場紀錄",
         no_inputs: "尚無可評估的輸入", pending_maturity: "等待持有期到期",

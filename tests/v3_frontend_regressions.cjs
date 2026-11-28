@@ -397,13 +397,16 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
 }
 async function testCalendarGateDoesNotAppearAsFinished() {
   for (const [status, message] of [["blocked_calendar", "交易日曆無法驗證"], ["closed_session", "今日非交易日"],
-    ["interrupted_or_stale", "狀態久未更新"]]) {
+    ["interrupted_or_stale", "狀態久未更新"], ["completed_with_blocks", "已結束，部分等資料或授權"]]) {
     const r = runtime((url) => {
       if (!url.includes("/overview/2330/")) return null;
       const data = payload(stock());
       data.evening_cycle = { status, can_shutdown: false, updated_at: data.as_of, phases: [] };
       if (status === "interrupted_or_stale") data.evening_cycle.phases = [
         { name: "official_daily", state: "unconfirmed" }, { name: "prediction", state: "not_started" },
+      ];
+      if (status === "completed_with_blocks") data.evening_cycle.phases = [
+        { name: "official_daily", state: "complete", reason: "official_daily_after_prediction_cutoff" },
       ];
       return response(data);
     });
@@ -415,6 +418,7 @@ async function testCalendarGateDoesNotAppearAsFinished() {
       assert.match(r.get("v3-evening-phases").textContent, /官方日 K · 執行狀態待確認/);
       assert.match(r.get("v3-evening-phases").textContent, /20:00 研究預測 · 尚未開始/);
     }
+    if (status === "completed_with_blocks") assert.match(r.get("v3-evening-phases").textContent, /日 K 已入庫，20:00 後才可用/);
   }
 }
 
