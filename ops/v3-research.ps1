@@ -231,7 +231,7 @@ if ($Action -eq "run") {
                 $code = $LASTEXITCODE
             } finally { $ErrorActionPreference = $previousErrorPolicy }
             Get-Content -LiteralPath $log
-            if ($captureNews) {
+            if ($captureNews -and $env:V3_2330_EVENING_DEFER_NEWS -ne '1') {
                 $newsLog = Join-Path $WorkRoot ("v3-research-news-task-" + [guid]::NewGuid().ToString("N") + ".log")
                 $newsArguments = @('manage.py', 'capture_2330_research_news', '--scheduled', '--execute')
                 if ($capturePriorFlow) { $newsArguments += '--with-prior-finmind' }

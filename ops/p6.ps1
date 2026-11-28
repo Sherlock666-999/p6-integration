@@ -10,7 +10,8 @@ param(
     [string]$PythonPath="",
     [string]$RuntimeRoot=(Join-Path $env:USERPROFILE "Documents\Codex\work\p6-mysql84-runtime"),
     [switch]$WithDatabase,
-    [switch]$OpenBrowser
+    [switch]$OpenBrowser,
+    [switch]$ReadOnlyAcceptance
 )
 
 $ErrorActionPreference="Stop"
@@ -72,9 +73,14 @@ try {
         exit 0
     }
     $python=Get-Python
+    $siteArguments=@("-Port","$Port","-IntradayMode",$IntradayMode,"-PythonPath",$python)
+    if ($ReadOnlyAcceptance) {
+        if ($IntradayMode -notin @('fugle','inherit')) { throw 'READ_ONLY_PROVIDER_CONFLICT: read-only acceptance requires Fugle.' }
+        $siteArguments+=@("-ReadOnlyAcceptance")
+    }
     Invoke-Checked "p6-db.ps1" @("start","-RuntimeRoot",$RuntimeRoot) | Out-Null
     if($Action -eq "restart"){
-        Invoke-Checked "p6-local.ps1" @("restart","-Port","$Port","-IntradayMode",$IntradayMode,"-PythonPath",$python) | Out-Null
+        Invoke-Checked "p6-local.ps1" (@("restart")+$siteArguments) | Out-Null
     }
     else {
         $status=Invoke-Checked "p6-local.ps1" @("status","-Port","$Port")
@@ -82,6 +88,9 @@ try {
             Write-Host "P6 website is already ready; its process was retained."
             if($status -match 'READ_ONLY_ACCEPTANCE=1'){
                 Write-Host 'Read-only source acceptance retained; database-writing workers were not started.'
+            }
+            elseif($ReadOnlyAcceptance){
+                throw 'A site is already running without read-only acceptance. Inspect the owned process before restarting.'
             }
             elseif($status -notmatch 'GLOBAL_NEWS_WORKER=running'){
                 Invoke-Checked "p6-local.ps1" @("ensure-news-worker","-Port","$Port","-PythonPath",$python) | Out-Null
@@ -91,7 +100,7 @@ try {
             throw "P6 is already running but not ready. Inspect its status and logs."
         }
         else {
-            Invoke-Checked "p6-local.ps1" @("start","-Port","$Port","-IntradayMode",$IntradayMode,"-PythonPath",$python) | Out-Null
+            Invoke-Checked "p6-local.ps1" (@("start")+$siteArguments) | Out-Null
         }
     }
     $url="http://127.0.0.1:$Port/"

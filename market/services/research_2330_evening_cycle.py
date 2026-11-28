@@ -1,0 +1,313 @@
+"""Single local evening worker. Actual clock, immutable reports and an OS-held lock."""
+from contextlib import contextmanager
+from datetime import datetime, time, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from time import sleep
+from uuid import uuid4
+
+from market.services.research_calendar import ResearchCalendarStore
+from market.services.research_total_return import TAIPEI
+
+
+SCHEMA = "twse2330-evening-cycle-v1"
+PHASES = ("official_daily", "prediction", "market_news", "minute_and_fixed_settlement",
+          "daily_settlement_and_learning", "monthly_retrain")
+SUCCESS = {"complete", "not_due"}
+
+
+@contextmanager
+def process_lock(path):
+    """The operating system releases this lock if the owner exits or loses power."""
+    with path.open("a+b") as stream:
+        stream.seek(0, os.SEEK_END)
+        if not stream.tell():
+            stream.write(b"\0")
+            stream.flush()
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            def lock():
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            def unlock():
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            def lock():
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def unlock():
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        try:
+            lock()
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            unlock()
+
+
+def _atomic(path, result):
+    pending = path.with_name(".evening-" + uuid4().hex + ".tmp")
+    with pending.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(pending, path)
+
+
+def _start(project, work, args, name, *, env=None):
+    log = work / f"v3-evening-{name}-{uuid4().hex}.log"
+    startup = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    with log.open("xb") as stream:
+        child = subprocess.Popen(args, cwd=project, env=env, stdout=stream, stderr=subprocess.STDOUT, **startup)
+    return child, log
+
+
+def _finish(child, log, timeout):
+    try:
+        code = child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt" and child.poll() is None:
+            subprocess.run(["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
+                           capture_output=True, timeout=12, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
+        elif child.poll() is None:
+            from signal import SIGKILL
+            os.killpg(child.pid, SIGKILL)
+        child.wait(timeout=12)
+        return {"state": "failed", "reason": "timeout", "exit_code": child.returncode, "log": log.name}
+    reports = []
+    with log.open("rb") as stream:
+        for line in stream:
+            if len(line) <= 2_000_000 and line.lstrip().startswith(b"{"):
+                try:
+                    row = json.loads(line.decode("utf-8", errors="replace"))
+                    if isinstance(row, dict):
+                        reports.append(row)
+                except (ValueError, UnicodeError):
+                    continue
+    if code:
+        return {"state": "failed", "exit_code": code, "log": log.name, "reports": reports}
+    return {"state": "checked", "exit_code": code, "log": log.name, "reports": reports}
+
+
+def _phase_result(name, result):
+    if result["state"] != "checked":
+        return result
+    reports = result.pop("reports")
+    statuses = [row.get("business_status") or row.get("status") for row in reports]
+    completed = set()
+    if name == "official_daily":
+        completed = {"ready"}
+    elif name == "prediction":
+        statuses = [row.get("status") for row in reports]
+        completed = {"entry_scores_saved", "existing_entry_scores", "observations_saved",
+                     "predictions_saved", "completed", "already_completed"}
+        if not any(s in {"entry_scores_saved", "existing_entry_scores"} for s in statuses):
+            statuses.append("entry_scores_unconfirmed")
+        if not any(row.get("prediction_status") == "recorded_research_only" for row in reports):
+            statuses.append("daily_predictions_unconfirmed")
+    elif name == "market_news":
+        completed = {"committed", "not_due"}
+        statuses = ["committed" if row.get("status") == "already_attempted_today"
+                    and row.get("previous_status") == "committed" else row.get("status") for row in reports]
+        statuses.extend(child.get("status") for row in reports for key in ("market_control", "institutional_control", "monthly_revenue_control")
+                        if isinstance(child := row.get(key), dict))
+    elif name == "minute_and_fixed_settlement":
+        if reports and all(row.get("source_status") in {"received_266_bars", "original_minutes_already_present"}
+                           and (row.get("settlement_complete") or row.get("settlement_status") == "pending_maturity")
+                           for row in reports):
+            completed = set(statuses)
+    else:
+        completed = {"completed", "evaluated_research_only", "unchanged_inputs", "existing_research_candidate",
+                     "research_candidates_registered", "existing_research_report"}
+        if name == "daily_settlement_and_learning":
+            for row in reports:
+                for key in ("entry_research_settlement", "daily_cash_candidate_training", "daily_adaptive_candidate_training"):
+                    child = row.get(key, {})
+                    statuses.append(child.get("business_status") or child.get("status"))
+    # A command's process exit code alone is never a successful phase.
+    result["state"] = "complete" if statuses and all(status in completed for status in statuses) else "blocked"
+    result["business_statuses"] = [status or "unreported" for status in statuses]
+    return result
+
+
+def _commands(project, work, day, month_due):
+    def ps(name, *arguments):
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(project / "ops" / name), *arguments]
+
+    def py(*arguments):
+        return [sys.executable, "manage.py", *arguments]
+
+    def config(name):
+        return str(work / name)
+
+    official_config = "v3-public-daily-twse-task.json"
+    try:
+        official = json.loads((work / official_config).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        official = {}
+    news = None
+    if (official.get("source_authorized") is True and official.get("capture_2330_official_news") is True
+            and official.get("project") == str(project) and official.get("exchange") == "TWSE"):
+        news = py("capture_2330_research_news", "--scheduled", "--execute", "--post-cutoff")
+        if official.get("capture_2330_prior_finmind") is True:
+            news.append("--with-prior-finmind")
+    fixed = day.isoformat() in {"2026-11-30", "2026-12-02", "2026-12-04"}
+    capture = py("run_2330_preview_followup", "--root", str(work), "--execute", "--retry-unspent-once")
+    if not fixed:
+        capture.append("--daily")
+    return {
+        "official_daily": ps("v3-research.ps1", "-Action", "run", "-JobKind", "official_daily", "-OfficialSource",
+                             "twse_daily_quotes", "-ConfigPath", config(official_config)),
+        "prediction": ps("v3-daily-prediction.ps1", "-Action", "run", "-Exchange", "TWSE", "-ConfigPath",
+                         config("v3-daily-prediction-twse.json")),
+        "market_news": news,
+        "minute_and_fixed_settlement": capture,
+        "daily_settlement_and_learning": ps("v3-maintenance-scheduler.ps1", "-Action", "run", "-JobKind", "evaluate",
+                                           "-Exchange", "TWSE", "-ConfigPath", config("v3-maintenance-task-evaluate-TWSE.json")),
+        "monthly_retrain": ps("v3-maintenance-scheduler.ps1", "-Action", "run", "-JobKind", "retrain",
+                              "-Exchange", "TWSE", "-ConfigPath", config("v3-maintenance-task-retrain-TWSE.json")) if month_due else None,
+    }
+
+
+def read_cycle_status(work, *, as_of):
+    day = as_of.astimezone(TAIPEI).date()
+    path = Path(work) / f"v3-2330-evening-state-{day}.json"
+    try:
+        with path.open("rb") as stream:
+            result = json.loads(stream.read(75_001))
+        if result["schema"] != SCHEMA or result["market_date"] != day.isoformat():
+            raise ValueError("Wrong cycle report")
+        updated = datetime.fromisoformat(result["updated_at"])
+        if not updated <= as_of:
+            return None
+        phases = [{"name": name, "state": detail["state"], "reason": detail.get("reason")}
+                  for name in PHASES if (detail := result["phases"].get(name))]
+        state = result["status"]
+        if state == "running" and as_of - updated > timedelta(minutes=20):
+            state = "interrupted_or_stale"
+        return {"status": state, "market_date": day.isoformat(), "updated_at": result["updated_at"],
+                "can_shutdown": result["can_shutdown"] is True and state in {"completed", "completed_with_blocks"},
+                "phases": phases}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, start=_start, finish=_finish):
+    project = Path(project).resolve()
+    work = project / "work"
+    now = clock().astimezone(TAIPEI)
+    day = now.date()
+    if not time(19, 55) <= now.time() < time(23):
+        return {"status": "outside_evening_window", "can_shutdown": False}
+    with process_lock(work / "v3-2330-evening.lock") as locked:
+        if not locked:
+            return {"status": "busy", "can_shutdown": False}
+        archive = ResearchCalendarStore(work / "v3-calendar-observations.sqlite3")
+        calendar = archive.sessions_as_of(exchange="TWSE", since=day.replace(day=1), until=day, prediction_at=now)
+        if calendar["status"] != "available" or day not in calendar["sessions"]:
+            return {"status": "closed_session" if calendar["status"] == "available" else "blocked_calendar",
+                    "can_shutdown": False}
+        state_file = work / f"v3-2330-evening-state-{day}.json"
+        state = json.loads(state_file.read_bytes()) if state_file.is_file() else {
+            "schema": SCHEMA, "market_date": day.isoformat(), "phases": {}, "started_at": now.isoformat()}
+        steps = state["phases"]
+        # A resumed run records a separate attempt and retains existing phase proof.
+        state.update(status="running", can_shutdown=False)
+        month_file = work / f"v3-2330-evening-monthly-{day:%Y-%m}.json"
+        commands = _commands(project, work, day, day.isoformat() >= "2026-12-01" and not month_file.is_file())
+        active = {}
+        env = dict(os.environ, DJANGO_SETTINGS_MODULE="config.readonly_acceptance_settings",
+                   DJANGO_DEBUG="1", PYTHONIOENCODING="utf-8", V3_2330_EVENING_DEFER_NEWS="1")
+
+        def save():
+            state["updated_at"] = clock().isoformat()
+            _atomic(state_file, state)
+
+        def settle_phase(name, timeout):
+            result = _phase_result(name, finish(*active[name], timeout))
+            del active[name]
+            if name == "official_daily" and result["state"] == "complete":
+                from market.services.research_2330_entry_training import daily_rows
+                if day not in daily_rows(work, [day], clock()):
+                    result.update(state="blocked", reason="current_2330_daily_bar_unconfirmed")
+            steps[name] = result
+            save()
+
+        def launch(name):
+            steps[name] = {"state": "running"}
+            save()
+            try:
+                active[name] = start(project, work, commands[name], name, env=env)
+            except OSError:
+                steps[name] = {"state": "failed", "reason": "process_start_failed"}
+                save()
+
+        def should_run(name):
+            return steps.get(name, {}).get("state") not in SUCCESS
+
+        def wait_until(hour, minute):
+            boundary = datetime.combine(day, time(hour, minute), TAIPEI)
+            while (seconds := (boundary - clock()).total_seconds()) > 0:
+                wait(min(seconds, 30))
+
+        interrupted = False
+        try:
+            if should_run("official_daily"):
+                launch("official_daily")
+            wait_until(20, 0)
+            if should_run("prediction"):
+                if clock() < datetime.combine(day, time(20, 5), TAIPEI):
+                    launch("prediction")
+                    if "prediction" in active:
+                        settle_phase("prediction", max(0.1, (datetime.combine(day,time(20,5),TAIPEI)-clock()).total_seconds()))
+                else:
+                    steps["prediction"] = {"state": "blocked", "reason": "missed_20_05_no_backfill"}
+                    save()
+            if "official_daily" in active:
+                settle_phase("official_daily", 90)
+            if should_run("market_news"):
+                if commands["market_news"]:
+                    launch("market_news")
+                else:
+                    steps["market_news"] = {"state": "blocked", "reason": "approved_news_scope_missing"}
+                    save()
+            wait_until(20, 10)
+            for name, timeout in (("minute_and_fixed_settlement", 180), ("daily_settlement_and_learning", 900),
+                                  ("monthly_retrain", 900)):
+                if not should_run(name):
+                    continue
+                if not commands[name]:
+                    steps[name] = {"state": "not_due"}
+                    save()
+                    continue
+                launch(name)
+                if name in active:
+                    settle_phase(name, timeout)
+                if name == "monthly_retrain" and (steps[name]["state"] == "complete"
+                        or steps[name].get("business_statuses") == ["blocked_data"]):
+                    _atomic(month_file, {"date": day.isoformat(), "phase": steps[name]})
+            if "market_news" in active:
+                settle_phase("market_news", 90)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            interrupted = True
+        finally:
+            for name in tuple(active):
+                try:
+                    settle_phase(name, 1)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                    interrupted = True
+        complete = all(steps.get(name, {}).get("state") in SUCCESS for name in PHASES)
+        failed = interrupted or any(item["state"] == "failed" for item in steps.values())
+        state.update(status="completed" if complete else "failed" if failed else "completed_with_blocks",
+                     can_shutdown=not failed and not active and all(name in steps for name in PHASES),
+                     finished_at=clock().isoformat())
+        save()
+        _atomic(work / f"v3-2330-evening-run-{day}-{uuid4().hex}.json", state)
+        return state

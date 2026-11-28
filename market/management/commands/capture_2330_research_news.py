@@ -24,9 +24,14 @@ class Command(BaseCommand):
                             help="Only run within the existing 19:55–20:00 TWSE trading-day window.")
         parser.add_argument("--with-prior-finmind", action="store_true",
                             help="One anonymous prior-session FinMind report for private P4 use.")
+        parser.add_argument("--post-cutoff", action="store_true",
+                            help="Collect after the prediction cutoff for later signals only.")
 
     def handle(self, *args, **options):
         archive = Path(settings.BASE_DIR) / "work/v3-news-observations.sqlite3"
+        if options["post_cutoff"] and not (options["scheduled"] and options["execute"]):
+            raise CommandError("Post-cutoff capture requires scheduled execute mode")
+        start, stop = (time(20), time(23)) if options["post_cutoff"] else (time(19, 55), time(20))
         if options["with_prior_finmind"] and not (options["scheduled"] and options["execute"]):
             raise CommandError("FinMind opt-in applies only to the authorized evening job")
         if options["execute"] and (
@@ -38,7 +43,7 @@ class Command(BaseCommand):
                 now = datetime.now(TAIPEI)
                 calendar = ResearchCalendarStore(archive.parent / "v3-calendar-observations.sqlite3")
                 status = None
-                if not time(19, 55) <= now.time() < time(20):
+                if not start <= now.time() < stop:
                     status = "skipped_outside_evening_window"
                 elif not calendar.path.is_file():
                     status = "blocked_calendar_unavailable"
@@ -53,7 +58,7 @@ class Command(BaseCommand):
                     self.stdout.write(json.dumps(dict(status=status, requests=0, inserted=0, mysql_writes=0)))
                     return
             report = capture(ResearchNewsStore(archive), execute=options["execute"])
-            if options["scheduled"] and options["execute"] and datetime.now(TAIPEI).time() < time(20):
+            if options["scheduled"] and options["execute"] and datetime.now(TAIPEI).time() < stop:
                 index_archive = archive.parent / "v3-public-official-feeds.sqlite3"
                 if index_archive.is_symlink():
                     raise ValueError("Market control requires the canonical local archive")
@@ -62,7 +67,7 @@ class Command(BaseCommand):
                 report["market_control"] = sync_official_feed(
                     index, source_key="twse_total_return", provider=OfficialResearchProvider()
                 )
-                if options["with_prior_finmind"] and datetime.now(TAIPEI).time() < time(20):
+                if options["with_prior_finmind"] and datetime.now(TAIPEI).time() < stop:
                     flow_archive = archive.parent / "v3-fundamental-observations.sqlite3"
                     if flow_archive.is_symlink():
                         raise ValueError("Institutional control requires the canonical local archive")
@@ -75,7 +80,7 @@ class Command(BaseCommand):
                     else:
                         report["institutional_control"] = dict(status="blocked_prior_official_session", requests=0)
                 after_controls = datetime.now(TAIPEI)
-                if after_controls.time() < time(20):
+                if after_controls.time() < stop:
                     with index._connect("ro") as connection:
                         last_attempt = connection.execute("""SELECT started_at FROM research_job_run
                             WHERE job_key='official-feed:twse_2330_monthly_revenue'

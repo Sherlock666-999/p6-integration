@@ -352,6 +352,7 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
   });
   r.window.TWStockV3.select(stock()); await flush();
   assert.equal(r.get("v3-limit-status").textContent, "等待驗證");
+  assert.match(r.get("v3-limit-title").textContent, /11\/20.*週五.*開盤掛單研究/);
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
   assert.ok(r.get("v3-limit-reference-prices").textContent.includes("每訊號估計淨報酬"));
   assert.ok(r.get("v3-limit-reference-prices").textContent.includes("含未成交"));

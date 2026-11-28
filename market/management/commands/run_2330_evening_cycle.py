@@ -1,0 +1,25 @@
+import json
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+
+from market.services.research_2330_evening_cycle import PHASES, run_cycle
+
+
+class Command(BaseCommand):
+    help = "Run the reviewed local TWSE 2330 evening pipeline on the actual clock."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--execute", action="store_true")
+
+    def handle(self, *args, **options):
+        if not options["execute"]:
+            self.stdout.write(json.dumps({"status": "plan", "phases": PHASES, "requests": 0}))
+            return
+        if not getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
+            raise CommandError("Read-only acceptance settings required")
+        result = run_cycle(Path(settings.BASE_DIR))
+        self.stdout.write(json.dumps(result, ensure_ascii=False))
+        if result["status"] == "failed":
+            raise CommandError("One or more evening phases failed. See the private run report.")

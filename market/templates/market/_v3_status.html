@@ -4,6 +4,11 @@
     <button id="v3-refresh" class="text-link" type="button" disabled>檢查狀態</button>
   </header>
   <p id="v3-feedback" class="status-line" role="status" aria-live="polite" aria-atomic="true">尚未讀取研究狀態。</p>
+  <details id="v3-evening-cycle" class="v3-detail" hidden>
+    <summary id="v3-evening-summary">盤後工作</summary>
+    <p id="v3-evening-updated"></p>
+    <ul id="v3-evening-phases"></ul>
+  </details>
   <p class="v3-note">正式推薦前的研究紀錄。歷史獲利比例依各自的成交假設計算，正式買賣建議須通過獨立驗證。</p>
   <section class="v3-research-dashboard" aria-labelledby="v3-research-results-title">
     <header class="v3-research-header"><h3 id="v3-research-results-title">歷史獲利比例與進出場結果</h3></header>
@@ -21,7 +26,7 @@
       <details class="v3-detail"><summary>理由、風險與有效時間</summary><p id="v3-now-detail">尚無有效訊號。形成中的分鐘K不能作為完成K線使用。</p></details>
     </article>
     <article class="v3-card" aria-labelledby="v3-limit-title">
-      <p class="eyebrow">下一交易日 · 元／股</p><h3 id="v3-limit-title">隔日掛單</h3>
+      <h3 id="v3-limit-title">開盤掛單研究</h3>
       <p id="v3-limit-status" class="v3-state">等待選股</p>
       <dl class="v3-facts"><div><dt>開盤研究掛單價</dt><dd id="v3-limit-price">—</dd></div><div><dt>盤前研究截止</dt><dd id="v3-limit-expiry">尚無紀錄</dd></div></dl>
       <p id="v3-limit-reason">尚無通過驗證的限價模型。</p>

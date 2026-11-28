@@ -198,7 +198,8 @@ def _prediction_payload(instrument,horizon,kind,as_of,status,feature,candidate=N
 
 
 def prediction_overview(root, *, instrument, as_of):
-    status=registry_status(root,as_of=as_of,include_cash_results=(instrument.exchange,instrument.symbol)==("TWSE","2330"))
+    is_2330 = (instrument.exchange, instrument.symbol) == ("TWSE", "2330")
+    status=registry_status(root,as_of=as_of,include_cash_results=is_2330)
     feature=latest_feature(root,exchange=instrument.exchange,symbol=instrument.symbol,as_of=as_of)
     candidate = _long_price_candidate(root, instrument=instrument, as_of=as_of)
     products={key:_prediction_payload(instrument,horizon,kind,as_of,status,feature if kind=="long_term" else None,
@@ -206,8 +207,13 @@ def prediction_overview(root, *, instrument, as_of):
               for key,horizon,kind in (("intraday","3d","intraday"),("next_limit","1d","next_limit"),
                   ("3d","3d","short_term"),("5d","5d","short_term"),("6m","6m","long_term"),("12m","12m","long_term"))}
     _add_next_preview(products["next_limit"], root, instrument=instrument, as_of=as_of)
-    return {"symbol":instrument.symbol,"exchange":instrument.exchange,"name":instrument.name,
-            "as_of":_utc(as_of),"products":products,"model_status":status,"servable":False}
+    result = {"symbol":instrument.symbol,"exchange":instrument.exchange,"name":instrument.name,
+              "as_of":_utc(as_of),"products":products,"model_status":status,"servable":False}
+    if is_2330:
+        from market.services.research_2330_evening_cycle import read_cycle_status
+
+        result["evening_cycle"] = read_cycle_status(root, as_of=as_of)
+    return result
 
 
 def prediction_history(root, *, exchange, symbol, horizon, as_of):
