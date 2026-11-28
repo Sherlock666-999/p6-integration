@@ -13,6 +13,7 @@ from statistics import mean
 
 from market.services import research_2330_entry_runtime as runtime
 from market.services import research_2330_entry_policy as policy
+from market.services import research_2330_adaptive_price as adaptive
 from market.services.research_2330_entry_training import (
     CALENDAR,ACTIONS,DAILY_ARCHIVE,private_path,daily_rows,
 )
@@ -179,6 +180,32 @@ def _exploratory_record(record):
         choice,status='research_candidate',candidate_price=price)))
 
 
+def _adaptive_candidate_records(record):
+    """Recover all pre-entry prices from one immutable evening score.
+
+    The separately frozen preview and older v1 scores have no candidate
+    matrix. Never generate candidate prices retrospectively for those scores.
+    """
+    choice=record['output']['limit_scenario']
+    if (record['slot']!='next_session' or record['context']['status']!='ready'
+            or choice.get('strategy')!=adaptive.SCHEMA
+            or choice['status'] not in {'wait','research_candidate'}
+            or 'candidates' not in choice):
+        return {}
+    candidates=choice['candidates']
+    if not isinstance(candidates,list) or [c['action'] for c in candidates]!=list(adaptive.ACTIONS):
+        raise ValueError('Saved adaptive candidate identity mismatch')
+    records={}
+    for candidate in candidates:
+        action=candidate['action']
+        price=Decimal(candidate['limit_price'])
+        if price!=adaptive.candidate_price(Decimal(record['reference_price']),record['features'],action):
+            raise ValueError('Saved adaptive candidate price mismatch')
+        records[action]=dict(record,output=dict(record['output'],limit_scenario=dict(
+            choice,status='research_candidate',candidate_price=str(price))))
+    return records
+
+
 def evaluate(root,record,as_of,cache=None,*,price_session=None):
     signal=datetime.fromisoformat(record['signal_at'])
     actual=datetime.fromisoformat(record['created_at'])
@@ -261,6 +288,11 @@ def evaluate(root,record,as_of,cache=None,*,price_session=None):
     exploratory=_exploratory_record(record)
     if exploratory is not None:
         result['exploratory_limit_scenario']=_limit(exploratory,entry_bars,terminal,start,end,daily,days,sell,buy)
+    candidates=_adaptive_candidate_records(record)
+    if candidates:
+        result['adaptive_candidate_outcomes']={
+            action:_limit(candidate,entry_bars,terminal,start,end,daily,days,sell,buy)
+            for action,candidate in candidates.items()}
     return result
 
 
@@ -307,15 +339,26 @@ def _validate_result(result,score):
             start,end=_entry_window(score,date.fromisoformat(score['context']['entry_date']))
             if not start<=penetration<end or penetration<=datetime.fromisoformat(score['created_at']):
                 raise ValueError('Invalid assumed fill timing')
-    # Older immutable outcomes need no migration. Newly recorded exploratory
-    # results must bind to their original saved candidate and holding window.
+    # Older immutable outcomes need no migration. Every new research
+    # comparison binds to its own frozen candidate and holding window.
+    extra=('exploratory_limit_scenario','adaptive_candidate_outcomes')
+    def validate_scenario(value, candidate):
+        scenario={k:v for k,v in result.items() if k not in extra}
+        scenario['limit_scenario']=value
+        _validate_result(scenario,candidate)
     if 'exploratory_limit_scenario' in result:
         exploratory=_exploratory_record(score)
         if exploratory is None or result['status']!='observed_price_only_proxy':
             raise ValueError('Unexpected exploratory outcome')
-        scenario=dict(result,limit_scenario=result['exploratory_limit_scenario'])
-        scenario.pop('exploratory_limit_scenario')
-        _validate_result(scenario,exploratory)
+        validate_scenario(result['exploratory_limit_scenario'],exploratory)
+    if 'adaptive_candidate_outcomes' in result:
+        matrix=result['adaptive_candidate_outcomes']
+        candidates=_adaptive_candidate_records(score)
+        if (result['status']!='observed_price_only_proxy' or not candidates
+                or not isinstance(matrix,dict) or set(matrix)!=set(candidates)):
+            raise ValueError('Unexpected adaptive candidate outcome matrix')
+        for action,candidate in candidates.items():
+            validate_scenario(matrix[action],candidate)
     return result
 
 
@@ -387,7 +430,8 @@ def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc))
     effective=Counter(
         'blocked_data' if result['status']=='observed_price_only_proxy'
             and (result['limit_scenario']['status']=='unknown'
-                 or result.get('exploratory_limit_scenario',{}).get('status')=='unknown') else result['status']
+                 or result.get('exploratory_limit_scenario',{}).get('status')=='unknown'
+                 or any(value['status']=='unknown' for value in result.get('adaptive_candidate_outcomes',{}).values())) else result['status']
         for _,_,result in calculated)
     report['settlement_complete']=set(effective)<={'observed_price_only_proxy','excluded_holder_action'} and not report['omitted_older_scores']
     report['business_status']=next(iter(effective)) if len(effective)==1 else 'partial'
@@ -451,6 +495,17 @@ def comparison(records,runs):
         exploratory=[o['exploratory_limit_scenario'] for _,o in mature
                      if 'exploratory_limit_scenario' in o and o['exploratory_limit_scenario']['status']!='unknown']
         exploratory_fills=[o for o in exploratory if o['status']=='assumed_fill']
+        matrices=[o['adaptive_candidate_outcomes'] for _,o in mature
+                  if 'adaptive_candidate_outcomes' in o]
+        complete=[m for m in matrices if set(m)==set(adaptive.ACTIONS)
+                  and all(v['status'] in {'assumed_fill','assumed_not_filled'} for v in m.values())]
+        learning=dict(candidate_outcome_dates=len(complete),matrix_dates=len(matrices),
+            minimum_training_dates=adaptive.MIN_DATES,minimum_candidate_fills=adaptive.MIN_FILLS,
+            candidate_assumed_fills={a:sum(m[a]['status']=='assumed_fill' for m in complete)
+                                     for a in adaptive.ACTIONS},
+            status='minimum_count_met_split_validation_required' if len(complete)>=adaptive.MIN_DATES
+                   else 'accumulating_mature_candidate_outcomes',
+            fit_calls=0,automatic_selection=False)
         reports.append(dict(horizon=h,version=version,slot=slot,signals=len(items),observed_dates=dates,
             outcome_states=dict(Counter(o['result']['status'] if o else 'not_evaluated' for _,o in items)),
             matched_families=metrics,descriptive_probability_ranking=rank,
@@ -465,6 +520,7 @@ def comparison(records,runs):
                 mean_net_per_candidate=mean(float(o['net_per_signal']) for o in exploratory) if exploratory else None,
                 positive_if_assumed_filled=mean(float(o['net_per_signal'])>0 for o in exploratory_fills) if exploratory_fills else None,
                 probability_calibrated=False),
+            adaptive_learning_inputs=learning,
             automatic_selection=False,predictive_edge_verified=False,broker_fills_verified=False,
             research_only=True,servable=False))
     return reports

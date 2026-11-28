@@ -1,6 +1,7 @@
 """Bounded follow-up of the pre-open 11/30 research comparison."""
 from collections import Counter
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from time import sleep
 from uuid import uuid4
 import json
 from pathlib import Path
@@ -91,12 +92,46 @@ def capture_completed_session(root, day, grant, permission, *, now):
         result["source_status"] = "received_266_bars" if len(complete) == 266 and len(verified) == 266 else "received_incomplete_session"
     except IntradayProviderError as error:
         result.update(source_status=error.code, retry_after_seconds=error.retry_after_seconds,
+                      retry_after_at=error.retry_after_at.isoformat() if error.retry_after_at else None,
                       requests=int(bool(getattr(error, "fugle_request_attempted", False))))
         result["retry_unspent_attempt"] = release_unspent_attempt(
             root, attempt, error, checked_at=datetime.now(timezone.utc))
     except (OSError, ValueError, KeyError, TypeError):
         result["source_status"] = "invalid_or_unavailable_original_receipt"
     return result
+
+
+def capture_with_bounded_retry(root, day, grant, permission, *, now, retry_unspent_once=False):
+    """Retry a rejected local reservation once, never a sent or ambiguous HTTP."""
+    result = capture_completed_session(root, day, grant, permission, now=now)
+    if not (retry_unspent_once and result.get("retry_unspent_attempt") is True
+            and result["requests"] == 0):
+        return result
+    seconds = result.get("retry_after_seconds")
+    if type(seconds) is not int or not 1 <= seconds <= 60:
+        return result
+    retry_at = now + timedelta(seconds=seconds)
+    if result.get("retry_after_at"):
+        retry_at = max(retry_at, datetime.fromisoformat(result["retry_after_at"]))
+    current = datetime.now(timezone.utc)
+    delay = max(1, (retry_at-current).total_seconds()+1)
+    if delay > 61 or (current+timedelta(seconds=delay)).astimezone(TAIPEI).date() != day:
+        return result
+    sleep(delay)
+    later = datetime.now(timezone.utc)
+    if (later < retry_at or later.astimezone(TAIPEI).date() != day
+            or later.astimezone(TAIPEI).time() < time(19, 55)):
+        return result
+    # Do not use an expired grant or bypass a shared cooldown on retry.
+    try:
+        renewed = reviewed_minute_permission(settings.FUGLE_API_KEY, grant, now=later)
+        if renewed["sha256"] != permission["sha256"]:
+            return dict(result, retry_status="blocked_permission_changed")
+    except (OSError, ValueError, TypeError, KeyError):
+        return dict(result, retry_status="blocked_source_permission")
+    retried = capture_completed_session(root, day, grant, renewed, now=later)
+    return dict(retried, retry_count=1, initial_source_status=result["source_status"],
+                initial_requests=0)
 
 
 def daily_capture_calendar(root, now):
@@ -122,6 +157,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--root", type=Path, required=True)
         parser.add_argument("--execute", action="store_true")
+        parser.add_argument("--retry-unspent-once", action="store_true",
+                            help="At most one bounded retry after an unspent local reservation rejection.")
         parser.add_argument("--daily", action="store_true",
                             help="Separately authorized ongoing 2330 after-close capture and saved-score settlement.")
         parser.add_argument("--settle-retained-only", action="store_true",
@@ -168,7 +205,8 @@ class Command(BaseCommand):
             else:
                 calendar = daily_capture_calendar(root, now)
                 if calendar == "trading_session":
-                    result.update(capture_completed_session(root, local.date(), grant, permission, now=now))
+                    result.update(capture_with_bounded_retry(root, local.date(), grant, permission, now=now,
+                        retry_unspent_once=options["retry_unspent_once"]))
                 else:
                     result["source_status"] = calendar
             result["entry_research_settlement"] = run_settlement(root, execute=True)
@@ -192,7 +230,8 @@ class Command(BaseCommand):
         if retained_only:
             result["source_status"] = "retained_only_no_http"
         else:
-            result.update(capture_completed_session(root, local.date(), grant, permission, now=now))
+            result.update(capture_with_bounded_retry(root, local.date(), grant, permission, now=now,
+                        retry_unspent_once=options["retry_unspent_once"]))
         cutoff = datetime.now(timezone.utc)
         signal = datetime.fromisoformat(preview["created_at"])
         anchor = date.fromisoformat(preview["price_session"])
@@ -224,7 +263,7 @@ class Command(BaseCommand):
         else:
             result["business_status"] = result["settlement_status"]
         result.update(status="followup_checked", checked_at=cutoff.isoformat(), preview_sha256=sha(preview))
-        path = root / f"v3-2330-preview-followup-{cutoff.strftime('%Y%m%dT%H%M%S%f')}.json"
+        path = root / f"v3-2330-preview-followup-{cutoff.strftime('%Y%m%dT%H%M%S%f')}-{uuid4().hex}.json"
         with path.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         self.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False))
