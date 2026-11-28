@@ -36,7 +36,7 @@ if ($Action -eq 'status') {
     if ($PriceSource) {$arguments+=@('--price-source',$PriceSource)}
     if ($JobKind -eq 'evaluate' -and $Exchange -eq 'TWSE' -and
         $Symbols.Count -eq 1 -and $Symbols[0] -eq '2330') {
-        $arguments+='--settle-entry-research'
+        $arguments+=@('--settle-entry-research','--retrain-ready')
     }
     if ($Action -eq 'run') {
         if (!$PSCmdlet.ShouldProcess("$JobKind $Exchange",'Run local research maintenance; no publication')) {

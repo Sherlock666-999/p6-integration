@@ -14,7 +14,8 @@ from market.providers.minute_candles import FugleMinuteCandleProvider
 from market.services.fugle_minute_permission import reviewed_minute_permission
 from market.services.fugle_readonly_control import configured_control
 from market.services.research_2330_entry_runtime import context_for_horizon
-from market.services.research_2330_entry_settlement import _day_minutes, evaluate, empty
+from market.services.research_2330_entry_settlement import _day_minutes, evaluate, empty, run_settlement
+from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_2330_next_preview import read_preview, read_reference_prices
 from market.services.research_minute_source import ResearchMinuteSourceStore, validate_packet
 from market.services.research_shadow_models import sha
@@ -23,6 +24,7 @@ from market.services.research_total_return import TAIPEI
 ENTRY = date(2026, 11, 30)
 ENDPOINTS = (ENTRY, date(2026, 12, 2), date(2026, 12, 4))
 GRANT = "v3-2330-preview-followup-permission.reviewed.json"
+DAILY_GRANT = "v3-2330-daily-followup-permission.reviewed.json"
 # Only these pre-reservation guard rejections can safely release this worker's
 # one-attempt marker. An actual HTTP attempt or ambiguous crash consumes it.
 LOCAL_RETRYABLE = {"SHARED_PROVIDER_COOLDOWN", "ACTIVE_SYMBOL_LIMIT", "UPSTREAM_RATE_LIMITED"}
@@ -61,12 +63,67 @@ def outcome_summary(outcomes):
                     "observed_price_only_proxy", "excluded_holder_action"})
 
 
+def capture_completed_session(root, day, grant, permission, *, now):
+    """One shared after-close attempt per market session, including frozen-plan jobs."""
+    result = dict(requests=0, source_status="original_minutes_already_present")
+    try:
+        _, bars, _ = _day_minutes(root, day, now)
+    except (OSError, ValueError, KeyError, TypeError):
+        bars = []
+    if bars and len(bars) == 266:
+        return result
+    attempt = root / f"v3-2330-preview-minute-attempt-{day}.json"
+    try:
+        with attempt.open("x", encoding="utf-8") as stream:
+            json.dump({"attempted_at": now.isoformat(), "market_date": day.isoformat()}, stream)
+    except FileExistsError:
+        return dict(result, source_status="already_attempted_today")
+    try:
+        with override_settings(FUGLE_M1_MINUTE_PERMISSION_FILE=grant):
+            receipt = FugleMinuteCandleProvider(settings.FUGLE_API_KEY).fetch_intraday_receipt()
+        result["requests"] = 1
+        market_day, _, complete = validate_packet(receipt, now=datetime.now(timezone.utc))
+        if market_day != day:
+            raise ValueError("Fugle market date differs from target date")
+        result["source"] = ResearchMinuteSourceStore(root / "v3-cached-minute-observations.sqlite3").ingest(
+            receipt, permission_sha256=permission["sha256"])
+        _, verified, _ = _day_minutes(root, day, datetime.now(timezone.utc))
+        result["source_status"] = "received_266_bars" if len(complete) == 266 and len(verified) == 266 else "received_incomplete_session"
+    except IntradayProviderError as error:
+        result.update(source_status=error.code, retry_after_seconds=error.retry_after_seconds,
+                      requests=int(bool(getattr(error, "fugle_request_attempted", False))))
+        result["retry_unspent_attempt"] = release_unspent_attempt(
+            root, attempt, error, checked_at=datetime.now(timezone.utc))
+    except (OSError, ValueError, KeyError, TypeError):
+        result["source_status"] = "invalid_or_unavailable_original_receipt"
+    return result
+
+
+def daily_capture_calendar(root, now):
+    day = now.astimezone(TAIPEI).date()
+    cal = root / "v3-calendar-observations.sqlite3"
+    if not cal.is_file() or cal.is_symlink():
+        return "blocked_calendar"
+    try:
+        result = ResearchCalendarStore(cal).sessions_as_of(
+            exchange="TWSE", since=day, until=day, prediction_at=now)
+        if result["status"] != "available":
+            return "blocked_calendar"
+        for source in result["sources"]:
+            validate_calendar_supplements(source, as_of=now)
+        return "trading_session" if day in result["sessions"] else "closed_session"
+    except (OSError, ValueError, TypeError, KeyError):
+        return "blocked_calendar"
+
+
 class Command(BaseCommand):
     help = "Check or run the three authorized after-close 2330 research follow-up dates."
 
     def add_arguments(self, parser):
         parser.add_argument("--root", type=Path, required=True)
         parser.add_argument("--execute", action="store_true")
+        parser.add_argument("--daily", action="store_true",
+                            help="Separately authorized ongoing 2330 after-close capture and saved-score settlement.")
         parser.add_argument("--settle-retained-only", action="store_true",
                             help="Re-evaluate the frozen plan on a later date; no HTTP or historical-source substitution.")
 
@@ -76,14 +133,15 @@ class Command(BaseCommand):
         local = now.astimezone(TAIPEI)
         if not getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
             raise CommandError("Read-only acceptance settings required")
-        grant = root / GRANT
+        daily = options["daily"]
+        grant = root / (DAILY_GRANT if daily else GRANT)
         retained_only = options["settle_retained_only"]
         if retained_only and not options["execute"]:
             raise CommandError("--settle-retained-only requires --execute")
         result = dict(research_only=True, servable=False, date=local.date().isoformat(),
                       requests=0, outcomes=[], settlement_complete=False,
                       mode="retained_only" if retained_only else "bounded_capture")
-        if options["execute"] and (
+        if options["execute"] and not daily and (
                 (retained_only and local.date() < ENTRY)
                 or (not retained_only and (local.date() not in ENDPOINTS or local.time() < time(19, 55)))):
             self.stdout.write(json.dumps(dict(result, status="outside_authorized_window")))
@@ -97,6 +155,31 @@ class Command(BaseCommand):
         except (OSError, ValueError, TypeError, KeyError):
             self.stdout.write(json.dumps(dict(result, status="blocked_source_permission")))
             return
+        if daily:
+            if not options["execute"]:
+                self.stdout.write(json.dumps(dict(result, status="ready_to_schedule", daily=True,
+                                                  capture_scope="one_current_completed_TWSE2330_session")))
+                return
+            # Never retrieve yesterday's minutes from today's intraday URL.
+            # Off-hours or closed-session invocation can still settle retained
+            # evidence, including previously matured scheduled scores.
+            if retained_only or local.time() < time(19, 55):
+                result["source_status"] = "retained_only_no_http"
+            else:
+                calendar = daily_capture_calendar(root, now)
+                if calendar == "trading_session":
+                    result.update(capture_completed_session(root, local.date(), grant, permission, now=now))
+                else:
+                    result["source_status"] = calendar
+            result["entry_research_settlement"] = run_settlement(root, execute=True)
+            result["settlement_complete"] = result["entry_research_settlement"]["settlement_complete"]
+            result["business_status"] = result["entry_research_settlement"]["business_status"]
+            if result["source_status"] not in {"retained_only_no_http", "closed_session",
+                                                "original_minutes_already_present", "received_266_bars"}:
+                result["business_status"] = "blocked_capture"
+            result.update(status="daily_followup_checked", checked_at=datetime.now(timezone.utc).isoformat())
+            self.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            return
         # Read the frozen pre-open artifacts as of their original research window.
         reference_cutoff = datetime.combine(ENTRY, time(8, 59), TAIPEI)
         preview = read_preview(root, as_of=reference_cutoff)
@@ -106,40 +189,10 @@ class Command(BaseCommand):
         if not options["execute"]:
             self.stdout.write(json.dumps(dict(result, status="ready_to_schedule", endpoints=list(map(str, ENDPOINTS)))))
             return
-        day = local.date()
-        bars = []
-        result["source_status"] = "retained_only_no_http" if retained_only else "original_minutes_already_present"
-        if not retained_only:
-            try:
-                _, bars, _ = _day_minutes(root, day, now)
-            except (OSError, ValueError, KeyError, TypeError):
-                bars = []
-        if not retained_only and not bars:
-            attempt = root / f"v3-2330-preview-minute-attempt-{day}.json"
-            try:
-                with attempt.open("x", encoding="utf-8") as stream:
-                    json.dump({"attempted_at": now.isoformat(), "market_date": day.isoformat()}, stream)
-            except FileExistsError:
-                result["source_status"] = "already_attempted_today"
-            else:
-                try:
-                    with override_settings(FUGLE_M1_MINUTE_PERMISSION_FILE=grant):
-                        receipt = FugleMinuteCandleProvider(settings.FUGLE_API_KEY).fetch_intraday_receipt()
-                    result["requests"] = 1
-                    market_day, _, complete = validate_packet(receipt, now=datetime.now(timezone.utc))
-                    if market_day != day:
-                        raise ValueError("Fugle market date differs from target date")
-                    result["source"] = ResearchMinuteSourceStore(root / "v3-cached-minute-observations.sqlite3").ingest(
-                        receipt, permission_sha256=permission["sha256"])
-                    _, verified, _ = _day_minutes(root, day, datetime.now(timezone.utc))
-                    result["source_status"] = "received_266_bars" if len(complete) == 266 and verified else "received_incomplete_session"
-                except IntradayProviderError as error:
-                    result.update(source_status=error.code, retry_after_seconds=error.retry_after_seconds,
-                                  requests=int(bool(getattr(error, "fugle_request_attempted", False))))
-                    result["retry_unspent_attempt"] = release_unspent_attempt(
-                        root, attempt, error, checked_at=datetime.now(timezone.utc))
-                except (OSError, ValueError, KeyError, TypeError):
-                    result["source_status"] = "invalid_or_unavailable_original_receipt"
+        if retained_only:
+            result["source_status"] = "retained_only_no_http"
+        else:
+            result.update(capture_completed_session(root, local.date(), grant, permission, now=now))
         cutoff = datetime.now(timezone.utc)
         signal = datetime.fromisoformat(preview["created_at"])
         anchor = date.fromisoformat(preview["price_session"])

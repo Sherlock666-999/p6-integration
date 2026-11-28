@@ -99,3 +99,60 @@ def test_source_update_during_fit_discards_candidate(archives,tmp_path,monkeypat
     result=run_maintenance(*sources,job_kind='retrain',exchange='TWSE',symbols=['2330'],execute=True)
     assert result['models_trained']==0 and result['horizons']['3']['status']=='blocked_data'
     assert not sources[8].path.exists()
+
+
+def test_approved_evaluation_runs_distinct_entry_settlement_and_cash_training(tmp_path,monkeypatch):
+    from django.test import override_settings
+    from market.management.commands import run_research_maintenance as cmd
+    from market.services import research_2330_entry_settlement as settlement
+    calls=[]
+    def maintenance(*stores,**kwargs):
+        calls.append(kwargs['job_kind'])
+        return dict(status='evaluated_research_only' if kwargs['job_kind']=='evaluate' else 'blocked_data',
+                    models_trained=0,servable=False)
+    def entry(*args,**kwargs):
+        calls.append('entry_settlement')
+        return dict(status='no_forward_scores',settlement_complete=False)
+    monkeypatch.setattr(cmd,'run_maintenance',maintenance)
+    monkeypatch.setattr(settlement,'run_settlement',entry)
+    stream=StringIO()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TWSE',
+            symbols=['2330'],settle_entry_research=True,retrain_ready=True,execute=True,stdout=stream)
+    data=json.loads(stream.getvalue())
+    assert calls==['evaluate','entry_settlement','retrain']
+    assert data['daily_cash_candidate_training']['models_trained']==0
+    assert data['entry_research_settlement']['status']=='no_forward_scores'
+
+
+def test_cash_evaluation_failure_does_not_prevent_entry_settlement(tmp_path,monkeypatch):
+    from django.test import override_settings
+    from django.core.management.base import CommandError
+    from market.management.commands import run_research_maintenance as cmd
+    from market.services import research_2330_entry_settlement as settlement
+    calls=[]
+    def fail(*args,**kwargs):
+        calls.append(kwargs['job_kind'])
+        raise ValueError('isolated invalid cash inputs')
+    def entry(*args,**kwargs):
+        calls.append('entry_settlement')
+        return dict(status='no_forward_scores',settlement_complete=False)
+    monkeypatch.setattr(cmd,'run_maintenance',fail)
+    monkeypatch.setattr(settlement,'run_settlement',entry)
+    stream=StringIO()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True),pytest.raises(CommandError):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TWSE',
+            symbols=['2330'],settle_entry_research=True,retrain_ready=True,execute=True,stdout=stream)
+    data=json.loads(stream.getvalue())
+    assert calls==['evaluate','entry_settlement']
+    assert data['status']=='failed'
+    assert data['daily_cash_candidate_training']['status']=='deferred_evaluation_not_complete'
+
+
+def test_daily_retrain_flag_cannot_expand_scope(tmp_path):
+    from django.core.management.base import CommandError
+    from django.test import override_settings
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True),pytest.raises(CommandError):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TPEX',
+            symbols=['6488'],retrain_ready=True,execute=True,stdout=StringIO())
+    assert not list(tmp_path.iterdir())

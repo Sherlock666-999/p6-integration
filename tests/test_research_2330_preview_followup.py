@@ -89,7 +89,7 @@ def test_cross_day_recovery_is_retained_only_and_keeps_permission_gate(prepared,
 
 def test_business_status_is_not_a_successful_process_exit(prepared, monkeypatch):
     _, run = prepared
-    monkeypatch.setattr(job, "_day_minutes", lambda *a: ([], [object()], None))
+    monkeypatch.setattr(job, "_day_minutes", lambda *a: ([], [object()]*266, None))
     def failed(*a, **k):
         return job.empty("blocked_data", "holding_action_coverage_missing", a[1]["context"]["exit_date"])
     monkeypatch.setattr(job, "evaluate", failed)
@@ -98,3 +98,35 @@ def test_business_status_is_not_a_successful_process_exit(prepared, monkeypatch)
     assert report["business_status"] == "blocked_data"
     assert report["settlement_complete"] is False
     assert report["outcome_states"]["blocked_data"] == 5
+
+
+def test_daily_mode_requires_independent_grant_and_current_trading_session(prepared, tmp_path, monkeypatch):
+    clock, run = prepared
+    clock[0] += timedelta(days=1)
+    grants = []
+    def reviewed(key, path, **options):
+        grants.append(path.name)
+        if path.name != job.DAILY_GRANT:
+            raise ValueError("wrong scope")
+        return {"sha256":"c"*64}
+    monkeypatch.setattr(job, "reviewed_minute_permission", reviewed)
+    monkeypatch.setattr(job, "daily_capture_calendar", lambda *a: "trading_session")
+    calls = []
+    def capture(root, day, grant, permission, **kwargs):
+        calls.append((day.isoformat(), grant.name))
+        return dict(requests=1, source_status="received_266_bars")
+    monkeypatch.setattr(job, "capture_completed_session", capture)
+    monkeypatch.setattr(job, "run_settlement", lambda *a, **k: dict(
+        settlement_complete=False,business_status="pending_maturity"))
+    report = run(daily=True)
+    assert report["status"] == "daily_followup_checked"
+    assert grants == [job.DAILY_GRANT] and calls == [("2026-12-01",job.DAILY_GRANT)]
+    assert report["business_status"] == "pending_maturity"
+    monkeypatch.setattr(job, "daily_capture_calendar", lambda *a: "closed_session")
+    assert run(daily=True)["requests"] == 0
+    assert run(daily=True,settle_retained_only=True)["source_status"] == "retained_only_no_http"
+    assert len(calls) == 1
+    def denied(*a, **k):
+        raise ValueError("no daily grant")
+    monkeypatch.setattr(job, "reviewed_minute_permission", denied)
+    assert run(daily=True)["status"] == "blocked_source_permission"
