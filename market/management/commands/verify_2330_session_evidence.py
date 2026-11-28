@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from market.services import research_2330_entry_runtime as entry
+from market.services.fugle_minute_permission import AFTER_CLOSE_CAPTURE_START
 from market.services.research_2330_entry_settlement import _day_minutes
 from market.services.research_2330_entry_training import daily_rows, private_path
 from market.services.research_2330_evening_cycle import read_cycle_status
@@ -118,7 +119,7 @@ def verify(root, *, day, now):
         ("official_day_k_at_cutoff", time(20), timedelta(0), _day_k_at_signal),
         ("next_session_entry", time(20), timedelta(minutes=5), _entry),
         ("daily_predictions", time(20), timedelta(minutes=5), _daily),
-        ("completed_minutes_after_close", time(20, 10), timedelta(minutes=3), _completed_minutes),
+        ("completed_minutes_after_close", AFTER_CLOSE_CAPTURE_START, timedelta(minutes=3), _completed_minutes),
     ):
         signal = datetime.combine(day, clock, TAIPEI)
         records = []

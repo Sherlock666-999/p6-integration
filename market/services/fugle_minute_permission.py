@@ -1,10 +1,11 @@
 """Explicit private evidence gate; public pricing is not account authorization."""
-from datetime import date,datetime,timedelta,timezone
+from datetime import date,datetime,time,timedelta,timezone
 from pathlib import Path
 import hashlib,json,re
 
 MINUTE_URL='https://api.fugle.tw/marketdata/v1.0/stock/intraday/candles/2330?timeframe=1&sort=asc'
 SOURCE='FugleMinuteCandleProvider'
+AFTER_CLOSE_CAPTURE_START = time(20, 10)
 HISTORICAL_MINUTE_URL='https://api.fugle.tw/marketdata/v1.0/stock/historical/candles/2330'
 HISTORICAL_SCHEMA='fugle-2330-historical-minute-permission-v1'
 

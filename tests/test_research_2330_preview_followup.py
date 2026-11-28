@@ -280,3 +280,27 @@ def test_frozen_inspection_reuses_settlement_without_capture_or_report(prepared,
     assert [(row["horizon"], row["outcome"]["exit_date"]) for row in report["outcomes"]] == (
         [(3, "2026-12-02")] * 3 + [(5, "2026-12-04")] * 2)
     assert set(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("daily", [False, True])
+def test_early_followup_does_not_attempt_minute_capture(prepared, tmp_path, monkeypatch, daily):
+    clock, run = prepared
+    clock[0] -= timedelta(seconds=1)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Minute capture is closed until 20:10 Taipei")
+
+    monkeypatch.setattr(job, "capture_with_bounded_retry", forbidden)
+    monkeypatch.setattr(job, "_day_minutes", forbidden)
+    monkeypatch.setattr(job, "run_settlement", lambda *args, **kwargs: {
+        "business_status": "pending_maturity", "settlement_complete": False,
+    })
+    result = run(daily=daily)
+    assert result["requests"] == 0
+    if daily:
+        assert result["source_status"] == "retained_only_no_http"
+    else:
+        assert result["status"] == "outside_authorized_window"
+    capture = job.capture_completed_session(tmp_path, clock[0].date(), None, None, now=clock[0])
+    assert capture == {"requests": 0, "source_status": "outside_authorized_window"}
+    assert not list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))

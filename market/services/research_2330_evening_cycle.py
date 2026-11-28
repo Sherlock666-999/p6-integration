@@ -10,6 +10,7 @@ import sys
 from time import sleep
 from uuid import uuid4
 
+from market.services.fugle_minute_permission import AFTER_CLOSE_CAPTURE_START
 from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_total_return import TAIPEI
 
@@ -387,7 +388,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 else:
                     steps["market_news"] = {"state": "blocked", "reason": "approved_news_scope_missing"}
                     save()
-            wait_until(20, 10)
+            wait_until(AFTER_CLOSE_CAPTURE_START.hour, AFTER_CLOSE_CAPTURE_START.minute)
             for name, timeout in (("minute_and_fixed_settlement", 180), ("daily_settlement_and_learning", 900),
                                   ("monthly_retrain", 900)):
                 if not should_run(name):

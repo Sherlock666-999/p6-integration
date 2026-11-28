@@ -14,7 +14,7 @@ from django.test.utils import override_settings
 
 from market.providers.intraday import IntradayProviderError
 from market.providers.minute_candles import FugleMinuteCandleProvider
-from market.services.fugle_minute_permission import reviewed_minute_permission
+from market.services.fugle_minute_permission import AFTER_CLOSE_CAPTURE_START, reviewed_minute_permission
 from market.services.fugle_readonly_control import configured_control
 from market.services.research_2330_entry_runtime import context_for_horizon
 from market.services.research_2330_entry_settlement import _day_minutes, evaluate, empty, run_settlement
@@ -68,6 +68,9 @@ def outcome_summary(outcomes):
 
 def capture_completed_session(root, day, grant, permission, *, now):
     """One shared after-close attempt per market session, including frozen-plan jobs."""
+    local = now.astimezone(TAIPEI)
+    if local.date() != day or local.time() < AFTER_CLOSE_CAPTURE_START:
+        return dict(requests=0, source_status="outside_authorized_window")
     result = dict(requests=0, source_status="original_minutes_already_present")
     try:
         _, bars, _ = _day_minutes(root, day, now)
@@ -128,7 +131,7 @@ def capture_with_bounded_retry(root, day, grant, permission, *, now, retry_unspe
     sleep(delay)
     later = datetime.now(timezone.utc)
     if (later < retry_at or later.astimezone(TAIPEI).date() != day
-            or later.astimezone(TAIPEI).time() < time(19, 55)):
+            or later.astimezone(TAIPEI).time() < AFTER_CLOSE_CAPTURE_START):
         return result
     # Do not use an expired grant or bypass a shared cooldown on retry.
     try:
@@ -240,7 +243,7 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(result,ensure_ascii=False,allow_nan=False))
         if options["execute"] and not daily and (
                 (retained_only and local.date() < ENTRY)
-                or (not retained_only and (local.date() not in ENDPOINTS or local.time() < time(19, 55)))):
+                or (not retained_only and (local.date() not in ENDPOINTS or local.time() < AFTER_CLOSE_CAPTURE_START))):
             emit(status="outside_authorized_window")
             return
         try:
@@ -259,7 +262,7 @@ class Command(BaseCommand):
             # Never retrieve yesterday's minutes from today's intraday URL.
             # Off-hours or closed-session invocation can still settle retained
             # evidence, including previously matured scheduled scores.
-            if retained_only or local.time() < time(19, 55):
+            if retained_only or local.time() < AFTER_CLOSE_CAPTURE_START:
                 result["source_status"] = "retained_only_no_http"
             else:
                 calendar = daily_capture_calendar(root, now)
