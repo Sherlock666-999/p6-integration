@@ -4,6 +4,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from uuid import uuid4
 import json
+import os
+import sqlite3
 from pathlib import Path
 
 from django.conf import settings
@@ -69,6 +71,10 @@ def capture_completed_session(root, day, grant, permission, *, now):
     result = dict(requests=0, source_status="original_minutes_already_present")
     try:
         _, bars, _ = _day_minutes(root, day, now)
+    except sqlite3.Error:
+        # A damaged/busy original archive is not proof of absent data.
+        # Do not spend a request that may not be safely persisted.
+        return dict(result,source_status="blocked_minute_archive")
     except (OSError, ValueError, KeyError, TypeError):
         bars = []
     if bars and len(bars) == 266:
@@ -96,6 +102,8 @@ def capture_completed_session(root, day, grant, permission, *, now):
                       requests=int(bool(getattr(error, "fugle_request_attempted", False))))
         result["retry_unspent_attempt"] = release_unspent_attempt(
             root, attempt, error, checked_at=datetime.now(timezone.utc))
+    except sqlite3.Error:
+        result["source_status"] = "blocked_minute_archive"
     except (OSError, ValueError, KeyError, TypeError):
         result["source_status"] = "invalid_or_unavailable_original_receipt"
     return result
@@ -147,8 +155,22 @@ def daily_capture_calendar(root, now):
         for source in result["sources"]:
             validate_calendar_supplements(source, as_of=now)
         return "trading_session" if day in result["sessions"] else "closed_session"
-    except (OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         return "blocked_calendar"
+
+
+def persist_report(root, result):
+    """Keep each actual execution outcome, not just successful settlements."""
+    checked = datetime.fromisoformat(result["checked_at"])
+    prefix = "v3-2330-daily-followup" if result["daily"] else "v3-2330-preview-followup"
+    path = root / f"{prefix}-{checked.strftime('%Y%m%dT%H%M%S%f')}-{uuid4().hex}.json"
+    # A report is private local audit evidence, never a published prediction.
+    # Exclusive creation prevents repeated invocations from replacing evidence.
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return path
 
 
 class Command(BaseCommand):
@@ -176,12 +198,19 @@ class Command(BaseCommand):
         if retained_only and not options["execute"]:
             raise CommandError("--settle-retained-only requires --execute")
         result = dict(research_only=True, servable=False, date=local.date().isoformat(),
-                      requests=0, outcomes=[], settlement_complete=False,
+                      daily=daily, requests=0, outcomes=[], settlement_complete=False,
                       mode="retained_only" if retained_only else "bounded_capture")
+        def emit(**fields):
+            result.update(fields)
+            if options["execute"]:
+                result.setdefault("checked_at",datetime.now(timezone.utc).isoformat())
+                result.setdefault("business_status",result["status"])
+                persist_report(root,result)
+            self.stdout.write(json.dumps(result,ensure_ascii=False,allow_nan=False))
         if options["execute"] and not daily and (
                 (retained_only and local.date() < ENTRY)
                 or (not retained_only and (local.date() not in ENDPOINTS or local.time() < time(19, 55)))):
-            self.stdout.write(json.dumps(dict(result, status="outside_authorized_window")))
+            emit(status="outside_authorized_window")
             return
         try:
             permission = reviewed_minute_permission(settings.FUGLE_API_KEY, grant, now=now)
@@ -189,13 +218,12 @@ class Command(BaseCommand):
                 control = configured_control(settings.FUGLE_API_KEY)
                 if control is None or not control.path.is_file():
                     raise ValueError("Shared account ledger missing")
-        except (OSError, ValueError, TypeError, KeyError):
-            self.stdout.write(json.dumps(dict(result, status="blocked_source_permission")))
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+            emit(status="blocked_source_permission")
             return
         if daily:
             if not options["execute"]:
-                self.stdout.write(json.dumps(dict(result, status="ready_to_schedule", daily=True,
-                                                  capture_scope="one_current_completed_TWSE2330_session")))
+                emit(status="ready_to_schedule",capture_scope="one_current_completed_TWSE2330_session")
                 return
             # Never retrieve yesterday's minutes from today's intraday URL.
             # Off-hours or closed-session invocation can still settle retained
@@ -209,38 +237,55 @@ class Command(BaseCommand):
                         retry_unspent_once=options["retry_unspent_once"]))
                 else:
                     result["source_status"] = calendar
-            result["entry_research_settlement"] = run_settlement(root, execute=True)
-            result["settlement_complete"] = result["entry_research_settlement"]["settlement_complete"]
-            result["business_status"] = result["entry_research_settlement"]["business_status"]
+            try:
+                result["entry_research_settlement"] = run_settlement(root, execute=True)
+                result["settlement_complete"] = result["entry_research_settlement"]["settlement_complete"]
+                result["business_status"] = result["entry_research_settlement"]["business_status"]
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
+                result["entry_research_settlement"] = dict(status="blocked_data",
+                    business_status="blocked_settlement",settlement_complete=False,
+                    missing=["invalid_or_unavailable_entry_outcome_evidence"])
+                result["business_status"] = "blocked_settlement"
             if result["source_status"] not in {"retained_only_no_http", "closed_session",
                                                 "original_minutes_already_present", "received_266_bars"}:
                 result["business_status"] = "blocked_capture"
-            result.update(status="daily_followup_checked", checked_at=datetime.now(timezone.utc).isoformat())
-            self.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            emit(status="daily_followup_checked")
             return
         # Read the frozen pre-open artifacts as of their original research window.
         reference_cutoff = datetime.combine(ENTRY, time(8, 59), TAIPEI)
         preview = read_preview(root, as_of=reference_cutoff)
         references = read_reference_prices(root, preview, as_of=reference_cutoff) if preview else None
         if not preview or not references or preview["target_date"] != ENTRY.isoformat():
+            if options["execute"]:
+                emit(status="blocked_frozen_preview")
             raise CommandError("Frozen pre-open evidence missing or changed")
         if not options["execute"]:
-            self.stdout.write(json.dumps(dict(result, status="ready_to_schedule", endpoints=list(map(str, ENDPOINTS)))))
+            emit(status="ready_to_schedule",endpoints=list(map(str,ENDPOINTS)))
             return
+        # Fixed dates were reviewed, but an actual official session can still
+        # be cancelled. Never capture a closed/unverified current session.
         if retained_only:
             result["source_status"] = "retained_only_no_http"
         else:
-            result.update(capture_with_bounded_retry(root, local.date(), grant, permission, now=now,
-                        retry_unspent_once=options["retry_unspent_once"]))
+            calendar = daily_capture_calendar(root,now)
+            if calendar == "trading_session":
+                result.update(capture_with_bounded_retry(root, local.date(), grant, permission, now=now,
+                            retry_unspent_once=options["retry_unspent_once"]))
+            else:
+                result["source_status"] = calendar
         cutoff = datetime.now(timezone.utc)
         signal = datetime.fromisoformat(preview["created_at"])
         anchor = date.fromisoformat(preview["price_session"])
         cache = {}
         for row in references["rows"]:
             h = row["horizon"]
-            context = context_for_horizon(root, "next_session", signal, h, price_session=anchor)
-            if context["entry_date"] != ENTRY.isoformat() or context["exit_date"] != row["exit_date"]:
-                raise CommandError("Frozen holding period changed")
+            try:
+                context = context_for_horizon(root, "next_session", signal, h, price_session=anchor)
+                if context["entry_date"] != ENTRY.isoformat() or context["exit_date"] != row["exit_date"]:
+                    raise ValueError("Frozen holding period changed")
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
+                emit(status="blocked_frozen_context",preview_sha256=sha(preview))
+                raise CommandError("Frozen holding period unavailable or changed") from None
             for scenario, price in (("frozen_wait", None), ("exploratory", row["exploratory_price"]),
                                     ("fixed_discount", row["fixed_discount_price"])):
                 if scenario != "frozen_wait" and price is None:
@@ -251,7 +296,7 @@ class Command(BaseCommand):
                                        candidate_price=price, strategy="2330-adaptive-price-policy-v2")})
                 try:
                     outcome = evaluate(root, record, cutoff, cache, price_session=anchor)
-                except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+                except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
                     outcome = empty("blocked_data", "invalid_or_unavailable_entry_outcome_evidence", row["exit_date"])
                 result["outcomes"].append(dict(horizon=h, scenario=scenario, price=price, outcome=outcome))
         result.update(outcome_summary(result["outcomes"]))
@@ -262,8 +307,4 @@ class Command(BaseCommand):
             result["business_status"] = "settlement_complete"
         else:
             result["business_status"] = result["settlement_status"]
-        result.update(status="followup_checked", checked_at=cutoff.isoformat(), preview_sha256=sha(preview))
-        path = root / f"v3-2330-preview-followup-{cutoff.strftime('%Y%m%dT%H%M%S%f')}-{uuid4().hex}.json"
-        with path.open("x", encoding="utf-8") as stream:
-            json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
-        self.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        emit(status="followup_checked", checked_at=cutoff.isoformat(), preview_sha256=sha(preview))

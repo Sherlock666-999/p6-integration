@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 import json
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -33,6 +34,7 @@ def prepared(tmp_path, monkeypatch):
     monkeypatch.setattr(job, "read_preview", lambda *a, **k: preview)
     monkeypatch.setattr(job, "read_reference_prices", lambda *a, **k: {"rows": rows})
     monkeypatch.setattr(job, "_day_minutes", lambda *a: ([], [], None))
+    monkeypatch.setattr(job, "daily_capture_calendar", lambda *a: "trading_session")
     monkeypatch.setattr(job, "context_for_horizon", lambda root, slot, signal, h, **k:
                         dict(entry_date=preview["target_date"], exit_date=rows[0 if h==3 else 1]["exit_date"]))
     monkeypatch.setattr(job, "evaluate", lambda *a, **k: job.empty(
@@ -177,3 +179,74 @@ def test_scheduled_retry_cannot_use_changed_grant(prepared, monkeypatch):
     assert report["requests"] == 0
     assert report["retry_status"] == "blocked_permission_changed"
     assert len(calls) == 1
+
+
+def test_daily_capture_report_survives_settlement_failure(prepared,tmp_path,monkeypatch):
+    _, run = prepared
+    calls=[]
+    def capture(*a,**k):
+        calls.append(1)
+        return dict(requests=1,source_status="received_266_bars")
+    def broken(*a,**k):
+        raise sqlite3.OperationalError("isolated locked archive")
+    monkeypatch.setattr(job,"capture_completed_session",capture)
+    monkeypatch.setattr(job,"run_settlement",broken)
+    first=run(daily=True)
+    second=run(daily=True)
+    assert first["business_status"]==second["business_status"]=="blocked_settlement"
+    assert not first["settlement_complete"] and first["requests"]==1
+    reports=list(tmp_path.glob("v3-2330-daily-followup-*.json"))
+    assert len(reports)==2
+    assert all(json.loads(p.read_text(encoding="utf-8"))==first for p in reports)
+
+
+def test_daily_permission_block_has_durable_zero_request_report(prepared,tmp_path,monkeypatch):
+    _,run=prepared
+    def denied(*a,**k):
+        raise ValueError("expired")
+    def forbidden(*a,**k):
+        raise AssertionError("A denied grant cannot acquire data or evaluate")
+    monkeypatch.setattr(job,"reviewed_minute_permission",denied)
+    monkeypatch.setattr(job,"capture_completed_session",forbidden)
+    monkeypatch.setattr(job,"run_settlement",forbidden)
+    report=run(daily=True)
+    assert report["status"]==report["business_status"]=="blocked_source_permission"
+    assert report["requests"]==0 and not report["settlement_complete"]
+    path,=tmp_path.glob("v3-2330-daily-followup-*.json")
+    assert json.loads(path.read_text(encoding="utf-8"))==report
+
+
+@pytest.mark.parametrize("calendar",["closed_session","blocked_calendar"])
+def test_fixed_endpoint_checks_current_calendar_before_http(prepared,tmp_path,monkeypatch,calendar):
+    _,run=prepared
+    monkeypatch.setattr(job,"daily_capture_calendar",lambda *a:calendar)
+    def forbidden(*a,**k):
+        raise AssertionError("Closed or unknown session cannot fetch")
+    monkeypatch.setattr(job,"capture_completed_session",forbidden)
+    report=run()
+    assert report["source_status"]==calendar and report["requests"]==0
+    assert report["business_status"]=="blocked_capture"
+    assert not list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))
+
+
+def test_corrupt_minute_archive_does_not_spend_request(prepared,tmp_path,monkeypatch):
+    _,run=prepared
+    def broken(*a,**k):
+        raise sqlite3.DatabaseError("isolated invalid archive")
+    def forbidden(*a,**k):
+        raise AssertionError("Corrupt archive cannot spend a provider request")
+    monkeypatch.setattr(job,"_day_minutes",broken)
+    monkeypatch.setattr(job,"FugleMinuteCandleProvider",forbidden)
+    report=run()
+    assert report["source_status"]=="blocked_minute_archive" and report["requests"]==0
+    assert report["business_status"]=="blocked_capture"
+    assert not list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))
+
+
+def test_followup_preflight_creates_no_execution_report(prepared,tmp_path):
+    stream=StringIO()
+    before=set(tmp_path.iterdir())
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True,FUGLE_API_KEY="isolated-test-key"):
+        call_command("run_2330_preview_followup",root=tmp_path,daily=True,stdout=stream)
+    assert json.loads(stream.getvalue())["status"]=="ready_to_schedule"
+    assert set(tmp_path.iterdir())==before

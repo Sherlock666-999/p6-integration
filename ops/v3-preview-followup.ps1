@@ -63,7 +63,7 @@ if ($Action -eq 'register') {
 $env:DJANGO_SETTINGS_MODULE = 'config.readonly_acceptance_settings'
 $env:DJANGO_DEBUG = '1'
 $env:PYTHONIOENCODING = 'utf-8'
-$log = Join-Path $work ('v3-2330-followup-scheduled-' + (Get-Date -Format yyyyMMdd-HHmmss-fff) + '.log')
+$log = Join-Path $work ('v3-2330-followup-scheduled-' + (Get-Date -Format yyyyMMdd-HHmmss-fff) + '-' + [guid]::NewGuid().ToString('N') + '.log')
 Push-Location -LiteralPath $project
 try {
     $arguments = @('manage.py', 'run_2330_preview_followup', '--root', $work, '--execute')
