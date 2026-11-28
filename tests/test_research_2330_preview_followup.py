@@ -250,3 +250,33 @@ def test_followup_preflight_creates_no_execution_report(prepared,tmp_path):
         call_command("run_2330_preview_followup",root=tmp_path,daily=True,stdout=stream)
     assert json.loads(stream.getvalue())["status"]=="ready_to_schedule"
     assert set(tmp_path.iterdir())==before
+
+
+def test_frozen_inspection_reuses_settlement_without_capture_or_report(prepared, tmp_path, monkeypatch):
+    clock, _ = prepared
+    clock[0] = datetime(2026, 11, 29, 4, tzinfo=timezone.utc)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Inspection must not capture, reserve, or persist")
+
+    for name in ("configured_control", "capture_with_bounded_retry", "persist_report"):
+        monkeypatch.setattr(job, name, forbidden)
+    observed = []
+
+    def retained_preview(root, *, as_of):
+        observed.append(as_of)
+        return dict(target_date="2026-11-30", created_at="2026-11-28T05:00:00+00:00",
+                    price_session="2026-11-27", input_sha256="b" * 64)
+
+    monkeypatch.setattr(job, "read_preview", retained_preview)
+    stream = StringIO()
+    before = set(tmp_path.iterdir())
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True, FUGLE_API_KEY="isolated-test-key"):
+        call_command("run_2330_preview_followup", root=tmp_path, inspect_retained=True, stdout=stream)
+    report = json.loads(stream.getvalue())
+    assert observed == clock
+    assert report["requests"] == 0 and report["settlement_complete"] is False
+    assert report["outcome_states"] == {"pending_maturity": 5}
+    assert [(row["horizon"], row["outcome"]["exit_date"]) for row in report["outcomes"]] == (
+        [(3, "2026-12-02")] * 3 + [(5, "2026-12-04")] * 2)
+    assert set(tmp_path.iterdir()) == before

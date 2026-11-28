@@ -173,6 +173,32 @@ def persist_report(root, result):
     return path
 
 
+def frozen_outcomes(root, preview, references, *, as_of):
+    signal = datetime.fromisoformat(preview["created_at"])
+    anchor = date.fromisoformat(preview["price_session"])
+    cache = {}
+    outcomes = []
+    for row in references["rows"]:
+        horizon = row["horizon"]
+        context = context_for_horizon(root, "next_session", signal, horizon, price_session=anchor)
+        if context["entry_date"] != ENTRY.isoformat() or context["exit_date"] != row["exit_date"]:
+            raise ValueError("Frozen holding period changed")
+        for scenario, price in (("frozen_wait", None), ("exploratory", row["exploratory_price"]),
+                                ("fixed_discount", row["fixed_discount_price"])):
+            if scenario != "frozen_wait" and price is None:
+                continue
+            record = dict(signal_at=preview["created_at"], created_at=preview["created_at"], horizon=horizon,
+                          slot="next_session", input_sha256=preview["input_sha256"], context=context,
+                          output={"limit_scenario": dict(status="research_candidate" if price else "wait",
+                                       candidate_price=price, strategy="2330-adaptive-price-policy-v2")})
+            try:
+                outcome = evaluate(root, record, as_of, cache, price_session=anchor)
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
+                outcome = empty("blocked_data", "invalid_or_unavailable_entry_outcome_evidence", row["exit_date"])
+            outcomes.append(dict(horizon=horizon, scenario=scenario, price=price, outcome=outcome))
+    return outcomes
+
+
 class Command(BaseCommand):
     help = "Check or run the three authorized after-close 2330 research follow-up dates."
 
@@ -185,6 +211,8 @@ class Command(BaseCommand):
                             help="Separately authorized ongoing 2330 after-close capture and saved-score settlement.")
         parser.add_argument("--settle-retained-only", action="store_true",
                             help="Re-evaluate the frozen plan on a later date; no HTTP or historical-source substitution.")
+        parser.add_argument("--inspect-retained", action="store_true",
+                            help="Check frozen scenarios at the current time without HTTP or archive writes.")
 
     def handle(self, *args, **options):
         root = options["root"].resolve()
@@ -195,11 +223,14 @@ class Command(BaseCommand):
         daily = options["daily"]
         grant = root / (DAILY_GRANT if daily else GRANT)
         retained_only = options["settle_retained_only"]
+        inspect = options["inspect_retained"]
+        if inspect and (daily or options["execute"] or retained_only or options["retry_unspent_once"]):
+            raise CommandError("--inspect-retained is a standalone read-only check")
         if retained_only and not options["execute"]:
             raise CommandError("--settle-retained-only requires --execute")
         result = dict(research_only=True, servable=False, date=local.date().isoformat(),
                       daily=daily, requests=0, outcomes=[], settlement_complete=False,
-                      mode="retained_only" if retained_only else "bounded_capture")
+                      mode="inspect_retained" if inspect else "retained_only" if retained_only else "bounded_capture")
         def emit(**fields):
             result.update(fields)
             if options["execute"]:
@@ -214,7 +245,7 @@ class Command(BaseCommand):
             return
         try:
             permission = reviewed_minute_permission(settings.FUGLE_API_KEY, grant, now=now)
-            if not retained_only:
+            if not (retained_only or inspect):
                 control = configured_control(settings.FUGLE_API_KEY)
                 if control is None or not control.path.is_file():
                     raise ValueError("Shared account ledger missing")
@@ -253,18 +284,20 @@ class Command(BaseCommand):
             return
         # Read the frozen pre-open artifacts as of their original research window.
         reference_cutoff = datetime.combine(ENTRY, time(8, 59), TAIPEI)
+        if inspect:
+            reference_cutoff = min(now, reference_cutoff)
         preview = read_preview(root, as_of=reference_cutoff)
         references = read_reference_prices(root, preview, as_of=reference_cutoff) if preview else None
         if not preview or not references or preview["target_date"] != ENTRY.isoformat():
             if options["execute"]:
                 emit(status="blocked_frozen_preview")
             raise CommandError("Frozen pre-open evidence missing or changed")
-        if not options["execute"]:
+        if not (options["execute"] or inspect):
             emit(status="ready_to_schedule",endpoints=list(map(str,ENDPOINTS)))
             return
         # Fixed dates were reviewed, but an actual official session can still
         # be cancelled. Never capture a closed/unverified current session.
-        if retained_only:
+        if retained_only or inspect:
             result["source_status"] = "retained_only_no_http"
         else:
             calendar = daily_capture_calendar(root,now)
@@ -274,34 +307,15 @@ class Command(BaseCommand):
             else:
                 result["source_status"] = calendar
         cutoff = datetime.now(timezone.utc)
-        signal = datetime.fromisoformat(preview["created_at"])
-        anchor = date.fromisoformat(preview["price_session"])
-        cache = {}
-        for row in references["rows"]:
-            h = row["horizon"]
-            try:
-                context = context_for_horizon(root, "next_session", signal, h, price_session=anchor)
-                if context["entry_date"] != ENTRY.isoformat() or context["exit_date"] != row["exit_date"]:
-                    raise ValueError("Frozen holding period changed")
-            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
+        try:
+            result["outcomes"] = frozen_outcomes(root, preview, references, as_of=cutoff)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
+            if not inspect:
                 emit(status="blocked_frozen_context",preview_sha256=sha(preview))
-                raise CommandError("Frozen holding period unavailable or changed") from None
-            for scenario, price in (("frozen_wait", None), ("exploratory", row["exploratory_price"]),
-                                    ("fixed_discount", row["fixed_discount_price"])):
-                if scenario != "frozen_wait" and price is None:
-                    continue
-                record = dict(signal_at=preview["created_at"], created_at=preview["created_at"], horizon=h,
-                              slot="next_session", input_sha256=preview["input_sha256"], context=context,
-                              output={"limit_scenario": dict(status="research_candidate" if price else "wait",
-                                       candidate_price=price, strategy="2330-adaptive-price-policy-v2")})
-                try:
-                    outcome = evaluate(root, record, cutoff, cache, price_session=anchor)
-                except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error):
-                    outcome = empty("blocked_data", "invalid_or_unavailable_entry_outcome_evidence", row["exit_date"])
-                result["outcomes"].append(dict(horizon=h, scenario=scenario, price=price, outcome=outcome))
+            raise CommandError("Frozen holding period unavailable or changed") from None
         result.update(outcome_summary(result["outcomes"]))
         # A valid invocation or exit code is not evidence of a completed capture.
-        if not retained_only and result["source_status"] not in {"original_minutes_already_present", "received_266_bars"}:
+        if not (retained_only or inspect) and result["source_status"] not in {"original_minutes_already_present", "received_266_bars"}:
             result["business_status"] = "blocked_capture"
         elif result["settlement_complete"]:
             result["business_status"] = "settlement_complete"
