@@ -28,6 +28,8 @@ DISPLAY_REASONS = (
     "original_minutes_already_present", "received_266_bars",
 )
 OUTCOME_STATES = {"pending_maturity", "blocked_data", "excluded_holder_action", "observed_price_only_proxy"}
+NO_MONTHLY_SAMPLES = {"missing_features_archive", "missing_labels_archive", "no_observed_target",
+                      "insufficient_chronological_training_calibration", "insufficient_purged_training_calibration"}
 
 
 def _outcome_counts(value):
@@ -198,6 +200,14 @@ def _phase_result(name, result):
                 if isinstance(row.get("horizons"), dict):
                     statuses.extend(horizon.get("status") for horizon in row["horizons"].values())
             completed.update({"research_candidate_registered", "existing_research_candidate"})
+            if len(reports) == 1:
+                horizons = reports[0].get("horizons", {})
+                if (reports[0].get("status") in completed | {"blocked_data"}
+                        and isinstance(horizons, dict) and set(horizons) == {"3", "5"}
+                        and all(item.get("status") in completed or (item.get("status") == "blocked_data"
+                                and item.get("missing") and set(item["missing"]) <= NO_MONTHLY_SAMPLES)
+                                for item in horizons.values())):
+                    result["monthly_eligibility_checked"] = True
     # A command's process exit code alone is never a successful phase.
     result["state"] = "complete" if statuses and all(status in completed for status in statuses) else "blocked"
     result["business_statuses"] = [status or "unreported" for status in statuses]
@@ -398,6 +408,9 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 save()
 
         def should_run(name):
+            if (name == "monthly_retrain" and steps.get(name, {}).get("monthly_eligibility_checked") is True
+                    and month_file.is_file()):
+                return False
             return steps.get(name, {}).get("state") not in SUCCESS
 
         def wait_until(hour, minute):
@@ -440,7 +453,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 if name in active:
                     settle_phase(name, timeout)
                 if name == "monthly_retrain" and (steps[name]["state"] == "complete"
-                        or steps[name].get("business_statuses") == ["blocked_data"]):
+                        or steps[name].get("monthly_eligibility_checked") is True):
                     _atomic(month_file, {"date": day.isoformat(), "phase": steps[name]})
             if "market_news" in active:
                 settle_phase("market_news", 90)

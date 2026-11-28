@@ -159,7 +159,7 @@ def test_atomic_report_retries_a_transient_sharing_violation(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows PowerShell required")
-@pytest.mark.parametrize("official_error", [None, "archive", "report", "malformed", "late"])
+@pytest.mark.parametrize("official_error", [None, "archive", "report", "malformed", "late", "sample_shortage"])
 def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch, official_error):
     work = tmp_path / "work"
     ops = tmp_path / "ops"
@@ -185,6 +185,11 @@ def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(t
     }))
     # Real PowerShell is launched by the coordinator, with local stubs that
     # emit the workers' public report contracts without DB or HTTP.
+    monthly = {"status": "existing_research_candidates"}
+    if official_error == "sample_shortage":
+        monthly = {"status": "blocked_data", "horizons": {
+            str(horizon): {"status": "blocked_data", "missing": ["missing_labels_archive"]}
+            for horizon in (3, 5)}}
     scripts = {
         "v3-research.ps1": """
 param($Action,$JobKind,$OfficialSource,$ConfigPath)
@@ -203,9 +208,9 @@ param($Action,$JobKind,$Exchange,$ConfigPath)
 if ($Exchange -ne 'TWSE' -or !(Test-Path -LiteralPath $ConfigPath)) { exit 9 }
 if ($JobKind -eq 'evaluate') {
     '{"status":"evaluated_research_only","entry_research_settlement":{"status":"evaluated_research_only"},"daily_cash_candidate_training":{"status":"existing_research_candidates"},"daily_adaptive_candidate_training":{"status":"research_candidates_registered"}}'
-} elseif ($JobKind -eq 'retrain') { '{"status":"existing_research_candidates"}' }
+} elseif ($JobKind -eq 'retrain') { 'MONTHLY_REPORT' }
 else { exit 9 }
-""",
+""".replace("MONTHLY_REPORT", json.dumps(monthly)),
     }
     for filename, script in scripts.items():
         if filename == "v3-maintenance-scheduler.ps1" and official_error == "malformed":
@@ -244,6 +249,14 @@ else:
         return cycle._finish(child, log, timeout)
 
     report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait, finish=finish)
+    if official_error == "sample_shortage":
+        assert report["status"] == "completed_with_blocks" and report["can_shutdown"] is True
+        assert report["phases"]["monthly_retrain"]["monthly_eligibility_checked"] is True
+        assert (work / "v3-2330-evening-monthly-2026-12.json").is_file()
+        repeated = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)
+        assert repeated["phases"]["monthly_retrain"] == report["phases"]["monthly_retrain"]
+        assert len(list(work.glob("v3-evening-*.log"))) == 6
+        return
     if official_error == "late":
         assert report["status"] == "completed_with_blocks"
         assert report["phases"]["prediction"]["state"] == "blocked"

@@ -68,6 +68,22 @@ def test_failure_records_generic_error_releases_lease_and_retries(tmp_path,monke
     assert run_maintenance(*sources,job_kind='evaluate',exchange='TWSE',execute=True)['status']=='no_inputs'
 
 
+def test_unreadable_training_evidence_is_not_checkpointed_as_unchanged(tmp_path, monkeypatch):
+    from market.services import research_maintenance as module
+    sources = stores(tmp_path)
+
+    def unreadable(*args, **kwargs):
+        raise OSError('isolated training archive fault')
+
+    monkeypatch.setattr(module, 'build_initial_cash_dataset', unreadable)
+    for _ in range(2):
+        report = run_maintenance(*sources, job_kind='retrain', exchange='TWSE', symbols=['2330'], execute=True)
+        assert report['status'] == 'blocked_data' and report['models_trained'] == 0
+        assert report['horizons']['3']['missing'] == ['invalid_retained_training_evidence']
+    assert sources[-1].checkpoint('maintenance:retrain:TWSE') is None
+    assert len(sources[-1].runs()) == 2 and not sources[8].path.exists()
+
+
 def test_qualified_fixture_fits_candidate_only_and_existing_input_never_refits(archives,tmp_path):
     sources=stores(tmp_path/'job');sources[-1].path.parent.mkdir()
     shutil.copy2(archives[0].path,sources[4].path);shutil.copy2(archives[2].path,sources[6].path)

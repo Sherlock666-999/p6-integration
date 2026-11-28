@@ -139,8 +139,11 @@ def run_maintenance(prices,calendars,actions,evidence,features,predictions,label
                 'ready_to_retrain' if 'ready_to_retrain' in states else 'blocked_data')
         report['finished_at']=_utc(clock())
         if execute:
-            after=_fingerprint(stores[:-1],context)
-            jobs.append([],job_key=key,expected_checkpoint=previous,checkpoint=after,lease_token=token,now=clock())
+            invalid_training_evidence = job_kind == 'retrain' and any(
+                'invalid_retained_training_evidence' in row.get('missing', []) for row in report['horizons'].values())
+            if not invalid_training_evidence:
+                after=_fingerprint(stores[:-1],context)
+                jobs.append([],job_key=key,expected_checkpoint=previous,checkpoint=after,lease_token=token,now=clock())
             jobs.finish_run(run,now=clock(),result=report)
         return report
     except Exception:
