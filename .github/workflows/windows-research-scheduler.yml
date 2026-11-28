@@ -22,10 +22,20 @@ concurrency:
 
 jobs:
   windows-scheduler-qa:
-    name: Windows PowerShell 5.1 / isolated scheduler checks
+    name: Windows PowerShell 5.1 / ${{ matrix.suite.name }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - { name: source previews, file: tests/test_research_scheduler.py, minimum: 10 }
+          - { name: prediction, file: tests/test_research_prediction_scheduler.py, minimum: 12 }
+          - { name: follow-up, file: tests/test_research_followup_scheduler.py, minimum: 6 }
     env:
+      WINDOWS_SCHEDULER_HOSTED_QA: "1"
+      SCHEDULER_TEST_FILE: ${{ matrix.suite.file }}
+      SCHEDULER_TEST_MINIMUM: ${{ matrix.suite.minimum }}
       FUGLE_API_KEY: ""
       MARKET_DATA_AUTO_REFRESH: "0"
       INTRADAY_QUOTE_MODE: disabled
@@ -49,10 +59,20 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5.1 required' }
           Set-TimeZone -Id 'Taipei Standard Time'
           if ((Get-TimeZone).Id -ne 'Taipei Standard Time') { throw 'Disposable runner timezone mismatch' }
+      - name: Measure read-only ScheduledTasks initialization
+        shell: powershell
+        timeout-minutes: 3
+        run: |
+          $elapsed = Measure-Command {
+            Import-Module ScheduledTasks -ErrorAction Stop
+            $trigger = New-ScheduledTaskTrigger -Once -At '20:00'
+            if (!$trigger.StartBoundary) { throw 'Read-only trigger construction failed' }
+          }
+          Write-Host ("ScheduledTasks initialization seconds: " + $elapsed.TotalSeconds)
       - name: Run scheduler tests without Django, database or real registration
         shell: powershell
         run: |
-          python -m pytest --noconftest -q tests/test_research_scheduler.py tests/test_research_prediction_scheduler.py tests/test_research_followup_scheduler.py "--junitxml=$env:RUNNER_TEMP\windows-scheduler.xml"
+          python -m pytest --noconftest -q --durations=0 --durations-min=0 "$env:SCHEDULER_TEST_FILE" "--junitxml=$env:RUNNER_TEMP\windows-scheduler.xml"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           [xml]$report = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'windows-scheduler.xml') -Raw
           $suites = @($report.testsuites.testsuite)
@@ -63,4 +83,5 @@ jobs:
               throw 'Windows scheduler verification contains skipped or failed tests'
             }
           }
-          if ($count -lt 28) { throw "Expected all targeted Windows scheduler checks; executed $count" }
+          if ($count -lt [int]$env:SCHEDULER_TEST_MINIMUM) { throw "Expected all targeted Windows scheduler checks; executed $count" }
+          Write-Host "Executed $count checks with no skips in $env:SCHEDULER_TEST_FILE"
