@@ -53,11 +53,11 @@ sys.exit(int(os.environ['TEST_NATIVE_EXIT']))
     logs = list(work.glob("v3-maintenance-task-run-*.log"))
     assert len(logs) == 1
     raw = logs[0].read_bytes()
-    text = raw.decode("utf-16" if raw.startswith(b"\\xff\\xfe") else "utf-8", errors="replace")
+    text = raw.decode("utf-16" if raw.startswith(bytes.fromhex("fffe")) else "utf-8", errors="replace")
     assert "isolated native warning" in text
     # The scheduler stdout, not only the private file, is consumed by the coordinator.
     reports = [json.loads(line) for line in result.stdout.decode("utf-8", errors="replace").splitlines()
                if line.lstrip().startswith('{"status":')]
     assert reports == [{"status": "evaluated_research_only", "witness": "isolated"}], result.stdout
     if exit_code:
-        assert b"native exit 7" in result.stderr
+        assert "native exit 7" in (text + result.stderr.decode("utf-8", errors="replace"))

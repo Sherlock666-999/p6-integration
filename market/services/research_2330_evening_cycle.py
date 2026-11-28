@@ -21,9 +21,9 @@ SUCCESS = {"complete", "not_due"}
 DISPLAY_REASONS = (
     "blocked_source_permission", "approved_news_scope_missing", "missed_20_05_no_backfill",
     "current_2330_daily_bar_unconfirmed", "market_control_unconfirmed", "received_incomplete_session",
+    "official_daily_validation_failed", "child_report_unavailable", "timeout", "blocked_data",
     "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
-    "original_minutes_already_present", "received_266_bars", "blocked_data", "timeout",
-    "official_daily_validation_failed", "child_report_unavailable",
+    "original_minutes_already_present", "received_266_bars",
 )
 
 

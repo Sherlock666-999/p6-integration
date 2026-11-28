@@ -341,3 +341,18 @@ def test_daily_capture_nested_maturity_is_preserved(maturity, expected):
     assert phase["state"] == expected
     assert phase["maturity_status"] == maturity
     assert phase["capture_status"] == "received_266_bars"
+
+
+def test_verified_capture_does_not_mask_settlement_block_in_display(tmp_path):
+    now = datetime(2026, 12, 1, 20, 22, tzinfo=TAIPEI)
+    day = now.date()
+    report = {"schema": cycle.SCHEMA, "market_date": day.isoformat(),
+              "updated_at": now.isoformat(), "status": "completed_with_blocks",
+              "can_shutdown": True, "phases": {
+                  "minute_and_fixed_settlement": {
+                      "state": "blocked", "capture_status": "received_266_bars",
+                      "maturity_status": "blocked_data", "business_statuses": ["blocked_data"]}}}
+    cycle._atomic(tmp_path / f"v3-2330-evening-state-{day}.json", report)
+    phase = cycle.read_cycle_status(tmp_path, as_of=now)["phases"][0]
+    assert phase["reason"] == "blocked_data"
+    assert phase["verified_minutes"] == 266
