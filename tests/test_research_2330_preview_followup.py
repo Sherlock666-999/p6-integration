@@ -1,0 +1,100 @@
+"""Bounded follow-up recovery: isolated clocks, no provider network or real data."""
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+import json
+from types import SimpleNamespace
+
+import pytest
+from django.core.management import call_command
+from django.test import override_settings
+
+from market.management.commands import run_2330_preview_followup as job
+from market.providers.intraday import IntradayProviderError
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    clock = [datetime(2026, 11, 30, 12, 10, tzinfo=timezone.utc)]
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0].astimezone(tz) if tz else clock[0].replace(tzinfo=None)
+
+    monkeypatch.setattr(job, "datetime", Frozen)
+    monkeypatch.setattr(job, "reviewed_minute_permission", lambda *a, **k: {"sha256": "a"*64})
+    ledger = tmp_path / "ledger"
+    ledger.touch()
+    monkeypatch.setattr(job, "configured_control", lambda *a: SimpleNamespace(path=ledger))
+    preview = dict(target_date="2026-11-30", created_at="2026-11-28T05:00:00+00:00",
+                   price_session="2026-11-27", input_sha256="b"*64)
+    rows = [dict(horizon=h, exit_date=day, exploratory_price="2110" if h==3 else None,
+                 fixed_discount_price="2165") for h,day in ((3,"2026-12-02"),(5,"2026-12-04"))]
+    monkeypatch.setattr(job, "read_preview", lambda *a, **k: preview)
+    monkeypatch.setattr(job, "read_reference_prices", lambda *a, **k: {"rows": rows})
+    monkeypatch.setattr(job, "_day_minutes", lambda *a: ([], [], None))
+    monkeypatch.setattr(job, "context_for_horizon", lambda root, slot, signal, h, **k:
+                        dict(entry_date=preview["target_date"], exit_date=rows[0 if h==3 else 1]["exit_date"]))
+    monkeypatch.setattr(job, "evaluate", lambda *a, **k: job.empty(
+        "pending_maturity", "holding_period_not_mature", a[1]["context"]["exit_date"]))
+    def run(**options):
+        out = StringIO()
+        with override_settings(INTRADAY_READ_ONLY_CACHE=True, FUGLE_API_KEY="isolated-test-key"):
+            call_command("run_2330_preview_followup", root=tmp_path, execute=True, stdout=out, **options)
+        return json.loads(out.getvalue())
+    return clock, run
+
+
+def test_pre_reservation_rejection_does_not_consume_single_attempt(prepared, tmp_path, monkeypatch):
+    _, run = prepared
+    errors = [IntradayProviderError("SHARED_PROVIDER_COOLDOWN", 30),
+              IntradayProviderError("UPSTREAM_TIMEOUT", 30)]
+    errors[1].fugle_request_attempted = True
+    calls = []
+    class Provider:
+        def __init__(self, key):
+            pass
+        def fetch_intraday_receipt(self):
+            calls.append(1)
+            raise errors.pop(0)
+    monkeypatch.setattr(job, "FugleMinuteCandleProvider", Provider)
+    first = run()
+    assert first["retry_unspent_attempt"] is True and first["requests"] == 0
+    assert not list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))
+    assert len(list(tmp_path.glob("v3-2330-preview-deferred-*"))) == 1
+    second = run()
+    assert second["requests"] == 1 and second["retry_unspent_attempt"] is False
+    third = run()
+    assert third["source_status"] == "already_attempted_today" and third["requests"] == 0
+    assert len(calls) == 2 and len(list(tmp_path.glob("v3-2330-preview-minute-attempt-*"))) == 1
+
+
+def test_cross_day_recovery_is_retained_only_and_keeps_permission_gate(prepared, monkeypatch):
+    clock, run = prepared
+    clock[0] += timedelta(days=3)  # 12/03 is not an authorized capture endpoint.
+    def unexpected(*a, **k):
+        raise AssertionError("Recovery must not open a provider or shared request ledger")
+    monkeypatch.setattr(job, "FugleMinuteCandleProvider", unexpected)
+    monkeypatch.setattr(job, "configured_control", unexpected)
+    assert run()["status"] == "outside_authorized_window"
+    recovered = run(settle_retained_only=True)
+    assert recovered["requests"] == 0 and recovered["source_status"] == "retained_only_no_http"
+    assert recovered["settlement_status"] == "pending_maturity"
+    assert recovered["settlement_complete"] is False
+    def denied(*a, **k):
+        raise ValueError("expired")
+    monkeypatch.setattr(job, "reviewed_minute_permission", denied)
+    assert run(settle_retained_only=True)["status"] == "blocked_source_permission"
+
+
+def test_business_status_is_not_a_successful_process_exit(prepared, monkeypatch):
+    _, run = prepared
+    monkeypatch.setattr(job, "_day_minutes", lambda *a: ([], [object()], None))
+    def failed(*a, **k):
+        return job.empty("blocked_data", "holding_action_coverage_missing", a[1]["context"]["exit_date"])
+    monkeypatch.setattr(job, "evaluate", failed)
+    report = run()
+    assert report["status"] == "followup_checked"
+    assert report["business_status"] == "blocked_data"
+    assert report["settlement_complete"] is False
+    assert report["outcome_states"]["blocked_data"] == 5

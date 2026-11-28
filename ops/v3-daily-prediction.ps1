@@ -111,12 +111,24 @@ if ($Action -eq 'run') {
         try {
             $env:DJANGO_SETTINGS_MODULE='config.readonly_acceptance_settings'
             $log=Join-Path $WorkRoot ('v3-prediction-task-'+[guid]::NewGuid().ToString('N')+'.log')
-            & $PythonPath @arguments *> $log
-            $code=$LASTEXITCODE;Get-Content -LiteralPath $log
+            # Windows PowerShell treats redirected native stderr as an error.
+            # Capture the real exit code, but still attempt the independent
+            # evening entry job within its own strict live-clock contract.
+            $previousErrorPolicy=$ErrorActionPreference
+            try {
+                $ErrorActionPreference='Continue'
+                & $PythonPath @arguments *> $log
+                $code=$LASTEXITCODE
+            } finally {$ErrorActionPreference=$previousErrorPolicy}
+            Get-Content -LiteralPath $log
             if ($entryArguments.Count) {
                 $entryLog=Join-Path $WorkRoot ('v3-entry-research-task-'+[guid]::NewGuid().ToString('N')+'.log')
-                & $PythonPath @entryArguments *> $entryLog
-                $entryCode=$LASTEXITCODE;Get-Content -LiteralPath $entryLog
+                try {
+                    $ErrorActionPreference='Continue'
+                    & $PythonPath @entryArguments *> $entryLog
+                    $entryCode=$LASTEXITCODE
+                } finally {$ErrorActionPreference=$previousErrorPolicy}
+                Get-Content -LiteralPath $entryLog
                 if ($entryCode -ne 0) {throw "Next-session entry research failed ($entryCode); see local log."}
             }
             if ($code -ne 0) {throw "Prediction job failed ($code); see local log."}

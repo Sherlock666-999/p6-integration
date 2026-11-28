@@ -1,5 +1,7 @@
 """Bounded follow-up of the pre-open 11/30 research comparison."""
+from collections import Counter
 from datetime import date, datetime, time, timezone
+from uuid import uuid4
 import json
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from market.providers.minute_candles import FugleMinuteCandleProvider
 from market.services.fugle_minute_permission import reviewed_minute_permission
 from market.services.fugle_readonly_control import configured_control
 from market.services.research_2330_entry_runtime import context_for_horizon
-from market.services.research_2330_entry_settlement import _day_minutes, evaluate
+from market.services.research_2330_entry_settlement import _day_minutes, evaluate, empty
 from market.services.research_2330_next_preview import read_preview, read_reference_prices
 from market.services.research_minute_source import ResearchMinuteSourceStore, validate_packet
 from market.services.research_shadow_models import sha
@@ -21,6 +23,42 @@ from market.services.research_total_return import TAIPEI
 ENTRY = date(2026, 11, 30)
 ENDPOINTS = (ENTRY, date(2026, 12, 2), date(2026, 12, 4))
 GRANT = "v3-2330-preview-followup-permission.reviewed.json"
+# Only these pre-reservation guard rejections can safely release this worker's
+# one-attempt marker. An actual HTTP attempt or ambiguous crash consumes it.
+LOCAL_RETRYABLE = {"SHARED_PROVIDER_COOLDOWN", "ACTIVE_SYMBOL_LIMIT", "UPSTREAM_RATE_LIMITED"}
+
+
+def release_unspent_attempt(root, attempt, error, *, checked_at):
+    if error.code not in LOCAL_RETRYABLE or getattr(error, "fugle_request_attempted", False):
+        return False
+    # Keep a separate durable audit record before reopening the attempt.
+    # The shared account ledger remains authoritative for the next request.
+    path = root / f"v3-2330-preview-deferred-{uuid4().hex}.json"
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(dict(attempt=attempt.name, checked_at=checked_at.isoformat(),
+                       code=error.code, requests=0, retry_after_seconds=error.retry_after_seconds,
+                       retry_after_at=error.retry_after_at.isoformat() if error.retry_after_at else None), stream)
+    attempt.unlink()
+    return True
+
+
+def outcome_summary(outcomes):
+    states = Counter()
+    for item in outcomes:
+        outcome = item["outcome"]
+        state = outcome["status"]
+        if state == "observed_price_only_proxy" and outcome["limit_scenario"]["status"] == "unknown":
+            state = "blocked_data"
+        states[state] += 1
+    if not states:
+        status = "no_outcomes"
+    elif len(states) == 1:
+        status = next(iter(states))
+    else:
+        status = "partial"
+    return dict(settlement_status=status, outcome_states=dict(states),
+                settlement_complete=bool(states) and set(states) <= {
+                    "observed_price_only_proxy", "excluded_holder_action"})
 
 
 class Command(BaseCommand):
@@ -29,6 +67,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--root", type=Path, required=True)
         parser.add_argument("--execute", action="store_true")
+        parser.add_argument("--settle-retained-only", action="store_true",
+                            help="Re-evaluate the frozen plan on a later date; no HTTP or historical-source substitution.")
 
     def handle(self, *args, **options):
         root = options["root"].resolve()
@@ -37,15 +77,23 @@ class Command(BaseCommand):
         if not getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
             raise CommandError("Read-only acceptance settings required")
         grant = root / GRANT
-        result = dict(research_only=True, servable=False, date=local.date().isoformat(), requests=0, outcomes=[])
-        if options["execute"] and (local.date() not in ENDPOINTS or local.time() < time(19, 55)):
+        retained_only = options["settle_retained_only"]
+        if retained_only and not options["execute"]:
+            raise CommandError("--settle-retained-only requires --execute")
+        result = dict(research_only=True, servable=False, date=local.date().isoformat(),
+                      requests=0, outcomes=[], settlement_complete=False,
+                      mode="retained_only" if retained_only else "bounded_capture")
+        if options["execute"] and (
+                (retained_only and local.date() < ENTRY)
+                or (not retained_only and (local.date() not in ENDPOINTS or local.time() < time(19, 55)))):
             self.stdout.write(json.dumps(dict(result, status="outside_authorized_window")))
             return
         try:
             permission = reviewed_minute_permission(settings.FUGLE_API_KEY, grant, now=now)
-            control = configured_control(settings.FUGLE_API_KEY)
-            if control is None or not control.path.is_file():
-                raise ValueError("Shared account ledger missing")
+            if not retained_only:
+                control = configured_control(settings.FUGLE_API_KEY)
+                if control is None or not control.path.is_file():
+                    raise ValueError("Shared account ledger missing")
         except (OSError, ValueError, TypeError, KeyError):
             self.stdout.write(json.dumps(dict(result, status="blocked_source_permission")))
             return
@@ -59,12 +107,14 @@ class Command(BaseCommand):
             self.stdout.write(json.dumps(dict(result, status="ready_to_schedule", endpoints=list(map(str, ENDPOINTS)))))
             return
         day = local.date()
-        try:
-            _, bars, _ = _day_minutes(root, day, now)
-        except (OSError, ValueError, KeyError, TypeError):
-            bars = []
-        result["source_status"] = "original_minutes_already_present"
-        if not bars:
+        bars = []
+        result["source_status"] = "retained_only_no_http" if retained_only else "original_minutes_already_present"
+        if not retained_only:
+            try:
+                _, bars, _ = _day_minutes(root, day, now)
+            except (OSError, ValueError, KeyError, TypeError):
+                bars = []
+        if not retained_only and not bars:
             attempt = root / f"v3-2330-preview-minute-attempt-{day}.json"
             try:
                 with attempt.open("x", encoding="utf-8") as stream:
@@ -81,10 +131,13 @@ class Command(BaseCommand):
                         raise ValueError("Fugle market date differs from target date")
                     result["source"] = ResearchMinuteSourceStore(root / "v3-cached-minute-observations.sqlite3").ingest(
                         receipt, permission_sha256=permission["sha256"])
-                    result["source_status"] = "received_266_bars" if len(complete) == 266 else "received_incomplete_session"
+                    _, verified, _ = _day_minutes(root, day, datetime.now(timezone.utc))
+                    result["source_status"] = "received_266_bars" if len(complete) == 266 and verified else "received_incomplete_session"
                 except IntradayProviderError as error:
                     result.update(source_status=error.code, retry_after_seconds=error.retry_after_seconds,
                                   requests=int(bool(getattr(error, "fugle_request_attempted", False))))
+                    result["retry_unspent_attempt"] = release_unspent_attempt(
+                        root, attempt, error, checked_at=datetime.now(timezone.utc))
                 except (OSError, ValueError, KeyError, TypeError):
                     result["source_status"] = "invalid_or_unavailable_original_receipt"
         cutoff = datetime.now(timezone.utc)
@@ -104,8 +157,19 @@ class Command(BaseCommand):
                               slot="next_session", input_sha256=preview["input_sha256"], context=context,
                               output={"limit_scenario": dict(status="research_candidate" if price else "wait",
                                        candidate_price=price, strategy="2330-adaptive-price-policy-v2")})
-                outcome = evaluate(root, record, cutoff, cache, price_session=anchor)
+                try:
+                    outcome = evaluate(root, record, cutoff, cache, price_session=anchor)
+                except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+                    outcome = empty("blocked_data", "invalid_or_unavailable_entry_outcome_evidence", row["exit_date"])
                 result["outcomes"].append(dict(horizon=h, scenario=scenario, price=price, outcome=outcome))
+        result.update(outcome_summary(result["outcomes"]))
+        # A valid invocation or exit code is not evidence of a completed capture.
+        if not retained_only and result["source_status"] not in {"original_minutes_already_present", "received_266_bars"}:
+            result["business_status"] = "blocked_capture"
+        elif result["settlement_complete"]:
+            result["business_status"] = "settlement_complete"
+        else:
+            result["business_status"] = result["settlement_status"]
         result.update(status="followup_checked", checked_at=cutoff.isoformat(), preview_sha256=sha(preview))
         path = root / f"v3-2330-preview-followup-{cutoff.strftime('%Y%m%dT%H%M%S%f')}.json"
         with path.open("x", encoding="utf-8") as stream:

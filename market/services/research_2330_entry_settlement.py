@@ -334,6 +334,7 @@ def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc))
     if type(execute) is not bool or now>datetime.now(timezone.utc):raise ValueError('Actual settlement clock required')
     report=dict(schema=SCHEMA,scope='TWSE2330',mode='execute' if execute else 'dry_run',
         status='no_forward_scores',inspected=0,inserted=0,states={},limit_states={},
+        business_status='no_forward_scores',settlement_complete=False,
         omitted_older_scores=0,limit_per_slot=LIMIT_PER_SLOT,requests=0,mysql_writes=0,fit_calls=0,
         research_only=True,servable=False,automatic_selection=False)
     path=private_path(root,runtime.ARCHIVE)
@@ -354,6 +355,15 @@ def run_settlement(root,*,execute=False,clock=lambda:datetime.now(timezone.utc))
     report.update(status='evaluated_research_only',inspected=len(items),
         states=dict(Counter(result['status'] for _,_,result in calculated)),
         limit_states=dict(Counter(result['limit_scenario']['status'] for _,_,result in calculated)))
+    # A completed evaluation can contain pending or blocked outcomes. Do not
+    # conflate the worker's exit status with a fully settled research batch.
+    effective=Counter(
+        'blocked_data' if result['status']=='observed_price_only_proxy'
+            and result['limit_scenario']['status']=='unknown' else result['status']
+        for _,_,result in calculated)
+    report['settlement_complete']=set(effective)<={'observed_price_only_proxy','excluded_holder_action'} and not report['omitted_older_scores']
+    report['business_status']=next(iter(effective)) if len(effective)==1 else 'partial'
+    if report['omitted_older_scores']:report['business_status']='partial_bounded_coverage'
     if not execute:return report
     with closing(sqlite3.connect(path,timeout=2)) as con,con:
         tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
