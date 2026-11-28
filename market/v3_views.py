@@ -113,7 +113,12 @@ def stock_status(request,symbol,kind="short_term"):
         if instrument is None:
             return error_response("INSTRUMENT_NOT_FOUND","找不到可用的普通股標的。",404)
         if kind=="overview":
-            return _json(prediction_overview(settings.V3_RESEARCH_ROOT,instrument=instrument,as_of=as_of))
+            report = prediction_overview(settings.V3_RESEARCH_ROOT, instrument=instrument, as_of=as_of)
+            if (market, symbol) == ("TWSE", "2330") and getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
+                from market.services.research_2330_schedule_status import read_fixed_schedule
+
+                report["evening_schedule"] = read_fixed_schedule(settings.BASE_DIR, as_of=as_of)
+            return _json(report)
         if kind == "history":
             records = prediction_history(settings.V3_RESEARCH_ROOT,exchange=instrument.exchange,symbol=symbol,
                                          horizon=int(horizon[0]),as_of=as_of)

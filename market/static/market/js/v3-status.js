@@ -361,6 +361,7 @@
   }
   function resetStock() {
     $("v3-evening-cycle").hidden = true;
+    $("v3-evening-schedule").hidden = true;
     list("v3-cash-results", ["選股後讀取已保存的歷史結果。"]);
     list("v3-entry-results", ["選股後讀取已保存的策略結果。"]);
     const showResearch = isResearchStock();
@@ -413,6 +414,14 @@
         && data.products[key].exchange === stock.exchange && data.products[key].horizon === horizon && Array.isArray(data.products[key].missing));
   }
   function render(data, { cached = false, stale = false } = {}) {
+    const schedule = $("v3-evening-schedule");
+    const scheduled = data.evening_schedule;
+    schedule.hidden = stale || !isResearchStock() || !scheduled;
+    if (!schedule.hidden) {
+      schedule.textContent = scheduled.status === "scheduled" && Number.isFinite(Date.parse(scheduled.next_fixed_at))
+        ? `盤後下次固定觸發 ${timeText(scheduled.next_fixed_at)} · 休市時略過行情作業`
+        : scheduled.status === "disabled" ? "盤後排程目前停用" : "盤後排程時間未能查證";
+    }
     const cycle = data.evening_cycle;
     const evening = $("v3-evening-cycle");
     evening.hidden = stale || !isResearchStock() || !Array.isArray(cycle?.phases);

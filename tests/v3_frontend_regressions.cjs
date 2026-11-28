@@ -192,6 +192,7 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   const r = runtime((url) => {
     if (url.includes("/overview/2330/")) {
       const data = payload(stock());
+      data.evening_schedule = { status: "scheduled", next_fixed_at: "2026-11-30T19:55:00+08:00" };
       data.evening_cycle = { status: "completed_with_blocks", can_shutdown: true, updated_at: data.as_of,
         phases: [
           { name: "official_daily", state: "blocked", reason: "current_2330_daily_bar_unconfirmed" },
@@ -211,6 +212,7 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   });
   r.window.TWStockV3.select(stock()); await flush();
   const phases = r.get("v3-evening-phases").textContent;
+  assert.match(r.get("v3-evening-schedule").textContent, /19:55:00.*休市時略過行情作業/);
   for (const line of ["等待當日 2330 日 K", "266 根分鐘 K 已確認", "等待持有期到期", "新聞來源授權未設定", "成熟樣本不足"]) {
     assert.ok(phases.includes(line), line);
   }
@@ -224,6 +226,7 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   assert.equal(r.get("v3-limit-price").textContent, "—");
   r.window.TWStockV3.clear();
   assert.equal(r.get("v3-evening-cycle").hidden, true);
+  assert.equal(r.get("v3-evening-schedule").hidden, true);
   assert.equal(r.get("v3-research-progress").hidden, true);
 }
 
