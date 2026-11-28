@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -114,6 +116,78 @@ def test_terminal_report_saved_before_shutdown_signal(tmp_path, monkeypatch):
     status = cycle.read_cycle_status(work, as_of=now)
     assert status["status"] == "running"
     assert status["can_shutdown"] is False
+
+
+@pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows PowerShell required")
+def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    ops = tmp_path / "ops"
+    work.mkdir()
+    ops.mkdir()
+    now = datetime(2026, 12, 1, 19, 55, tzinfo=TAIPEI)
+    trade_day = now.date()
+    monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
+        sessions_as_of=lambda **_: {"status": "available", "sessions": [trade_day]}))
+    monkeypatch.setattr("market.services.research_2330_entry_training.daily_rows",
+                        lambda *_: {trade_day: object()})
+    (work / "v3-public-daily-twse-task.json").write_text(json.dumps({
+        "source_authorized": True, "capture_2330_official_news": True,
+        "project": str(tmp_path), "exchange": "TWSE",
+    }))
+    # Real PowerShell is launched by the coordinator, with local stubs that
+    # emit the workers' public report contracts without DB or HTTP.
+    scripts = {
+        "v3-research.ps1": """
+param($Action,$JobKind,$OfficialSource,$ConfigPath)
+if ($Action -ne 'run' -or $JobKind -ne 'official_daily' -or $OfficialSource -ne 'twse_daily_quotes' -or
+    $env:V3_2330_EVENING_DEFER_NEWS -ne '1' -or !(Test-Path -LiteralPath $ConfigPath)) { exit 9 }
+'{"status":"ready"}'
+""",
+        "v3-daily-prediction.ps1": """
+param($Action,$Exchange,$ConfigPath)
+if ($Exchange -ne 'TWSE' -or !(Test-Path -LiteralPath $ConfigPath)) { exit 9 }
+'{"status":"entry_scores_saved"}'
+'{"status":"completed","prediction_status":"recorded_research_only"}'
+""",
+        "v3-maintenance-scheduler.ps1": """
+param($Action,$JobKind,$Exchange,$ConfigPath)
+if ($Exchange -ne 'TWSE' -or !(Test-Path -LiteralPath $ConfigPath)) { exit 9 }
+if ($JobKind -eq 'evaluate') {
+    '{"status":"evaluated_research_only","entry_research_settlement":{"status":"evaluated_research_only"},"daily_cash_candidate_training":{"status":"existing_research_candidates"},"daily_adaptive_candidate_training":{"status":"research_candidates_registered"}}'
+} elseif ($JobKind -eq 'retrain') { '{"status":"existing_research_candidates"}' }
+else { exit 9 }
+""",
+    }
+    for filename, script in scripts.items():
+        (ops / filename).write_text(script, encoding="ascii")
+    for filename in ("v3-daily-prediction-twse.json", "v3-maintenance-task-evaluate-TWSE.json",
+                     "v3-maintenance-task-retrain-TWSE.json"):
+        (work / filename).write_text("{}", encoding="ascii")
+    (tmp_path / "manage.py").write_text("""
+import json, os, sys
+assert os.environ["DJANGO_SETTINGS_MODULE"] == "config.readonly_acceptance_settings"
+if sys.argv[1] == "capture_2330_research_news":
+    assert sys.argv[2:] == ["--scheduled", "--execute", "--post-cutoff"]
+    print(json.dumps({"status": "committed", "market_control": {"status": "committed"}}))
+else:
+    assert sys.argv[1] == "run_2330_preview_followup"
+    assert sys.argv[-3:] == ["--execute", "--retry-unspent-once", "--daily"]
+    print(json.dumps({"status": "daily_followup_checked", "source_status": "received_266_bars",
+                      "settlement_complete": True}))
+""", encoding="ascii")
+
+    def wait(seconds):
+        nonlocal now
+        now += timedelta(seconds=seconds)
+
+    report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)
+    assert report["status"] == "completed", report["phases"]
+    assert report["can_shutdown"] is True
+    assert all(report["phases"][phase]["state"] == "complete" for phase in cycle.PHASES)
+    assert len(list(work.glob("v3-evening-*.log"))) == 6
+    assert (work / "v3-2330-evening-monthly-2026-12.json").is_file()
+    assert cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)["status"] == "completed"
+    assert len(list(work.glob("v3-evening-*.log"))) == 6
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows worker containment")

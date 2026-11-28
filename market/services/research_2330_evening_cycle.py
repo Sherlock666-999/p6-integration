@@ -153,7 +153,8 @@ def _phase_result(name, result):
 
 def _commands(project, work, day, month_due):
     def ps(name, *arguments):
-        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(project / "ops" / name), *arguments]
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(project / "ops" / name), *arguments]
 
     def py(*arguments):
         return [sys.executable, "manage.py", *arguments]
