@@ -93,6 +93,7 @@ def test_finmind_prior_report_validated_and_archived_once(tmp_path):
     assert store.runs()[0]["status"] == "committed"
     repeat = capture_prior_flow(store, session=session, fetch=fetch, clock=lambda: received)
     assert repeat["inserted"] == repeat["requests"] == 0
+    assert repeat["previous_status"] == "committed"
     fetch.assert_called_once()
     rows[0]["stock_id"] = "2603"
     with pytest.raises(ValueError, match="identity"):

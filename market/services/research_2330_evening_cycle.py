@@ -192,10 +192,10 @@ def _phase_result(name, result):
             statuses.append("daily_predictions_unconfirmed")
     elif name == "market_news":
         completed = {"committed", "not_due"}
+        controls = [child for row in reports for key in ("market_control", "institutional_control", "monthly_revenue_control")
+                    if isinstance(child := row.get(key), dict)]
         statuses = ["committed" if row.get("status") == "already_attempted_today"
-                    and row.get("previous_status") == "committed" else row.get("status") for row in reports]
-        statuses.extend(child.get("status") for row in reports for key in ("market_control", "institutional_control", "monthly_revenue_control")
-                        if isinstance(child := row.get(key), dict))
+                    and row.get("previous_status") == "committed" else row.get("status") for row in [*reports, *controls]]
         if any(not isinstance(row.get("market_control"), dict) for row in reports):
             statuses.append("market_control_unconfirmed")
     elif name == "minute_and_fixed_settlement":

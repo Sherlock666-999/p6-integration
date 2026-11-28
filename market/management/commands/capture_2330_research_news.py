@@ -8,11 +8,55 @@ from django.core.management.base import BaseCommand, CommandError
 from market.providers.research_official import OfficialResearchProvider
 from market.services.research_news import ResearchNewsStore
 from market.services.research_news_capture import capture
-from market.services.research_calendar import ResearchCalendarStore
+from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.research_fundamentals import ResearchFundamentalStore
 from market.services.research_p4_institutional import capture_prior_flow
 from market.services.research_public_feeds import ResearchPublicFeedStore, sync_official_feed
 from market.services.research_total_return import TAIPEI
+
+
+def _control(action):
+    try:
+        return action()
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, ArithmeticError):
+        # A failure after HTTP may have consumed the source budget. Its own
+        # journal remains authoritative and other sources are independent.
+        return dict(status="blocked_local_evidence", requests=None)
+
+
+def _index_store(path):
+    if path.is_symlink():
+        raise ValueError("Market control requires the canonical local archive")
+    store = ResearchPublicFeedStore(path)
+    store.initialize()
+    return store
+
+
+def _market(path):
+    return sync_official_feed(_index_store(path), source_key="twse_total_return", provider=OfficialResearchProvider())
+
+
+def _institutional(path, calendar, now):
+    if path.is_symlink():
+        raise ValueError("Institutional control requires the canonical local archive")
+    recent = calendar.sessions_as_of(exchange="TWSE", since=now.date()-timedelta(days=14),
+                                     until=now.date(), prediction_at=now)
+    if recent["status"] != "available" or len(recent["sessions"]) < 2:
+        return dict(status="blocked_prior_official_session", requests=0)
+    for source in recent.get("sources", []):
+        validate_calendar_supplements(source, as_of=now)
+    return capture_prior_flow(ResearchFundamentalStore(path), session=recent["sessions"][-2])
+
+
+def _monthly_revenue(path, now):
+    index = _index_store(path)
+    with index._connect("ro") as connection:
+        last_attempt = connection.execute("""SELECT started_at FROM research_job_run
+            WHERE job_key='official-feed:twse_2330_monthly_revenue'
+            ORDER BY rowid DESC LIMIT 1""").fetchone()
+    if last_attempt and datetime.fromisoformat(last_attempt[0]).astimezone(TAIPEI).date().isocalendar()[:2] == now.date().isocalendar()[:2]:
+        return dict(status="not_due", requests=0)
+    return sync_official_feed(index, source_key="twse_2330_monthly_revenue", provider=OfficialResearchProvider())
 
 
 class Command(BaseCommand):
@@ -52,45 +96,27 @@ class Command(BaseCommand):
                                                    until=now.date(), prediction_at=now)
                     if days["status"] != "available":
                         status = "blocked_calendar_unavailable"
-                    elif now.date() not in days["sessions"]:
-                        status = "skipped_non_trading_day"
+                    else:
+                        for source in days.get("sources", []):
+                            validate_calendar_supplements(source, as_of=now)
+                        if now.date() not in days["sessions"]:
+                            status = "skipped_non_trading_day"
                 if status:
                     self.stdout.write(json.dumps(dict(status=status, requests=0, inserted=0, mysql_writes=0)))
                     return
-            report = capture(ResearchNewsStore(archive), execute=options["execute"])
-            if options["scheduled"] and options["execute"] and datetime.now(TAIPEI).time() < stop:
+            if options["scheduled"] and options["execute"]:
+                report = _control(lambda: capture(ResearchNewsStore(archive), execute=True))
                 index_archive = archive.parent / "v3-public-official-feeds.sqlite3"
-                if index_archive.is_symlink():
-                    raise ValueError("Market control requires the canonical local archive")
-                index = ResearchPublicFeedStore(index_archive)
-                index.initialize()
-                report["market_control"] = sync_official_feed(
-                    index, source_key="twse_total_return", provider=OfficialResearchProvider()
-                )
+                if datetime.now(TAIPEI).time() < stop:
+                    report["market_control"] = _control(lambda: _market(index_archive))
                 if options["with_prior_finmind"] and datetime.now(TAIPEI).time() < stop:
                     flow_archive = archive.parent / "v3-fundamental-observations.sqlite3"
-                    if flow_archive.is_symlink():
-                        raise ValueError("Institutional control requires the canonical local archive")
-                    recent = calendar.sessions_as_of(exchange="TWSE", since=now.date()-timedelta(days=14),
-                                                     until=now.date(), prediction_at=now)
-                    if recent["status"] == "available" and len(recent["sessions"]) >= 2:
-                        report["institutional_control"] = capture_prior_flow(
-                            ResearchFundamentalStore(flow_archive), session=recent["sessions"][-2]
-                        )
-                    else:
-                        report["institutional_control"] = dict(status="blocked_prior_official_session", requests=0)
+                    report["institutional_control"] = _control(lambda: _institutional(flow_archive, calendar, now))
                 after_controls = datetime.now(TAIPEI)
                 if after_controls.time() < stop:
-                    with index._connect("ro") as connection:
-                        last_attempt = connection.execute("""SELECT started_at FROM research_job_run
-                            WHERE job_key='official-feed:twse_2330_monthly_revenue'
-                            ORDER BY rowid DESC LIMIT 1""").fetchone()
-                    if (last_attempt is None or
-                            datetime.fromisoformat(last_attempt[0]).astimezone(TAIPEI).date().isocalendar()[:2]
-                            != after_controls.date().isocalendar()[:2]):
-                        report["monthly_revenue_control"] = sync_official_feed(
-                            index, source_key="twse_2330_monthly_revenue", provider=OfficialResearchProvider()
-                        )
+                    report["monthly_revenue_control"] = _control(lambda: _monthly_revenue(index_archive, after_controls))
+            else:
+                report = capture(ResearchNewsStore(archive), execute=options["execute"])
         except (OSError, ValueError, sqlite3.Error) as error:
             raise CommandError("Official 2330 news research archive unavailable") from error
         self.stdout.write(json.dumps(report, ensure_ascii=False))

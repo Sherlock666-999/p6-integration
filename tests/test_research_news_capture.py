@@ -1,9 +1,15 @@
 """P4 live-capture contracts using isolated synthetic wire responses."""
 import csv
 import io
+import json
+import sqlite3
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 from urllib.error import HTTPError
+
+import pytest
+from django.core.management import call_command
+from django.test import override_settings
 
 from market.services.research_news import ResearchNewsStore
 from market.services.research_news_ablation import audit, capture_history, feature_evidence
@@ -12,6 +18,49 @@ from market.services.research_total_return import TAIPEI
 
 
 NOW = datetime(2026, 11, 26, 19, 55, tzinfo=TAIPEI)
+
+
+@pytest.mark.parametrize("failed", ["news", "market_control"])
+def test_scheduled_source_archive_failure_does_not_discard_other_controls(failed, tmp_path, monkeypatch):
+    from market.management.commands import capture_2330_research_news as job
+    from market.services.research_2330_evening_cycle import _phase_result
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (NOW + timedelta(minutes=15)).astimezone(tz)
+
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "v3-calendar-observations.sqlite3").touch()
+    monkeypatch.setattr(job, "datetime", Clock)
+    monkeypatch.setattr(job.ResearchCalendarStore, "sessions_as_of", lambda *_args, **_kwargs: {
+        "status": "available", "sessions": [NOW.date()]})
+    calls = []
+
+    def child(name):
+        def run(*args, **kwargs):
+            calls.append(name)
+            if name == failed:
+                raise sqlite3.DatabaseError("isolated source archive failure")
+            return {"status": "committed", "requests": 1}
+        return run
+
+    for attr, name in (("capture", "news"), ("_market", "market_control"),
+                       ("_institutional", "institutional_control"), ("_monthly_revenue", "monthly_revenue_control")):
+        monkeypatch.setattr(job, attr, child(name))
+    stream = io.StringIO()
+    with override_settings(BASE_DIR=tmp_path, INTRADAY_READ_ONLY_CACHE=True):
+        call_command("capture_2330_research_news", scheduled=True, execute=True, post_cutoff=True,
+                     with_prior_finmind=True, stdout=stream)
+    report = json.loads(stream.getvalue())
+    broken = report if failed == "news" else report[failed]
+    assert broken["status"] == "blocked_local_evidence" and broken["requests"] is None
+    assert calls == ["news", "market_control", "institutional_control", "monthly_revenue_control"]
+    assert report["institutional_control"]["status"] == report["monthly_revenue_control"]["status"] == "committed"
+    phase = _phase_result("market_news", {"state": "checked", "reports": [report]})
+    assert phase["state"] == "blocked"
+    assert "blocked_local_evidence" in phase["business_statuses"]
 
 
 def bulletin(*, symbol="2330", report="1151126", published="154900"):

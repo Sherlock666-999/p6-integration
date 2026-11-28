@@ -81,7 +81,8 @@ def capture_prior_flow(store, *, session, fetch=fetch_body, clock=lambda: dateti
             if retry and datetime.fromisoformat(retry) > now:
                 return dict(base, status="cooldown", retry_not_before=retry)
             if datetime.fromisoformat(previous[0]).astimezone(TAIPEI).date() == day:
-                return dict(base, status="already_attempted_today")
+                return dict(base, status="already_attempted_today",
+                            previous_status=prior.get("status") if prior.get("session") == session.isoformat() else None)
         params = urlencode(dict(dataset=DATASET, data_id="2330", start_date=session, end_date=session))
         url = URL+"?"+params
         run = store.start_run(JOB, dict(base, url=url, request_budget=1), now=now, lease_token=token)
