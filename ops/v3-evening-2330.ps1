@@ -23,10 +23,19 @@ if ($Action -eq 'plan') {
 if ($Action -eq 'status') {
     $task = Get-OwnedEveningTask
     if (!$task) { @{task=$name;status='not_registered'} | ConvertTo-Json; return }
+    $info = Get-ScheduledTaskInfo -TaskName $name -TaskPath $task.TaskPath
+    $history = Get-WinEvent -ListLog 'Microsoft-Windows-TaskScheduler/Operational' -ErrorAction SilentlyContinue
+    $hasRun = $info.LastRunTime.Year -ge 2000 -and $info.LastTaskResult -ne 0x41303
     @{task=$name;state=[string]$task.State; wake=$task.Settings.WakeToRun;
       starts_on_battery=(-not $task.Settings.DisallowStartIfOnBatteries); trigger=$task.Triggers[0].StartBoundary;
       resume_on_logon=([bool]($task.Triggers | Where-Object {$_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'}));
-      restart_count=$task.Settings.RestartCount} | ConvertTo-Json
+      restart_count=$task.Settings.RestartCount;
+      scheduled_start_when_available=$task.Settings.StartWhenAvailable;
+      last_run=if ($hasRun) {$info.LastRunTime.ToString('o')} else {$null};
+      last_result=if ($hasRun) {$info.LastTaskResult} else {$null};
+      next_run=if ($info.NextRunTime.Year -ge 2000) {$info.NextRunTime.ToString('o')} else {$null};
+      missed_runs=$info.NumberOfMissedRuns;
+      event_history_enabled=if ($null -ne $history) {$history.IsEnabled} else {$null}} | ConvertTo-Json
     return
 }
 if ($Action -in @('register-disabled','refresh-disabled')) {
