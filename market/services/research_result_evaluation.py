@@ -53,10 +53,17 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
         prediction_records=len(prediction_keys),labels_inserted=0,outcomes_inserted=0,
         states={},missing={},detail_sample=[],detail_sample_limit=20,
         price_source=selected_source,requests=0,mysql_writes=0,training_performed=False,production_predictions_enabled=False)
-    states=Counter();missing=Counter()
+    states=Counter();missing=Counter();price_sources_used=set()
     common=dict(exchange=exchange,action_source=action_source,constraint_source=constraint_source,
         benchmark_exchange=benchmark_exchange,benchmark_symbol=benchmark_symbol,benchmark_source=benchmark_source,
-        price_source=selected_source,as_of=now)
+        price_source=price_source,as_of=now)
+
+    def build(symbol, signal, horizon, settings, **cost):
+        result=build_realized_inputs(prices,calendars,actions,evidence,**settings,symbol=symbol,
+            signal_at=signal,horizon=horizon,**cost)
+        if (result['label_options'] or {}).get('stock_bars'):
+            price_sources_used.add(result['provenance']['price_source'])
+        return result
 
     def sample(kind,symbol,signal,horizon,status,gaps):
         states[kind+':'+status]+=1;missing.update(gaps)
@@ -79,8 +86,7 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
             if profile is None:
                 sample('observed',symbol,signal,horizon,'blocked_data',['observed_cost_profile_not_configured']);continue
             try:
-                built=build_realized_inputs(prices,calendars,actions,evidence,**common,symbol=symbol,
-                    signal_at=signal,horizon=horizon,profile=profile)
+                built=build(symbol,signal,horizon,common,profile=profile)
                 if built['label_options'] is None:
                     withdraw_observed(symbol,signal,horizon,built['missing'][0])
                     sample('observed',symbol,signal,horizon,built['status'],built['missing']);continue
@@ -106,8 +112,7 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
             if target['schema']=='exact-absolute-cash-target-v1':
                 prediction_common.update(return_target='absolute_net_return',benchmark_exchange=exchange,
                     benchmark_symbol='not_used',benchmark_source='not_used')
-            built=build_realized_inputs(prices,calendars,actions,evidence,**prediction_common,symbol=symbol,
-                signal_at=signal,horizon=horizon,profile=decode_profile(target['cost_profile']),
+            built=build(symbol,signal,horizon,prediction_common,profile=decode_profile(target['cost_profile']),
                 initial_shares=target['initial_shares'])
             if built['label_options'] is None:
                 withdraw_prediction(digest,built['missing'][0])
@@ -122,6 +127,7 @@ def evaluate_results(prices, calendars, actions, evidence, features, predictions
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
             withdraw_prediction(digest,'invalid_prediction_target_or_settlement_input')
             sample('prediction',symbol,signal,horizon,'blocked_data',['invalid_prediction_target_or_settlement_input'])
-    report.update(states=dict(states),missing=dict(missing),status='evaluated_research_only' if states else 'no_inputs',
+    report.update(states=dict(states),missing=dict(missing),price_sources_used=sorted(price_sources_used),
+                  status='evaluated_research_only' if states else 'no_inputs',
                   finished_at=_utc(clock()))
     return report

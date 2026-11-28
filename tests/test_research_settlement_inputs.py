@@ -191,6 +191,34 @@ def test_explicit_fugle_price_path_does_not_splice_official_fallback(archive_set
     assert {bar.source for bar in built['label_options']['stock_bars']}=={'FugleHistoricalProvider'}
 
 
+@pytest.mark.parametrize('conflict', [False, True])
+def test_default_2330_uses_only_a_complete_consistent_official_alternate(archive_set, conflict):
+    stores, args = archive_set
+    prices = stores[0]
+    alternate = 'TWSE_MI_INDEX_ALLBUT0999'
+    original = prices.as_of(exchange='TWSE', symbol='2330', timeframe='D', source=SOURCE,
+        start_at=datetime(2026, 11, 3, tzinfo=TAIPEI), prediction_at=ASOF)
+    prices.append([replace(row, source=alternate, close=Decimal('102') if conflict else row.close)
+                   for row in original])
+    with prices._connect('rw') as connection:
+        connection.execute('DELETE FROM research_price_bar WHERE source=? AND bar_start_at=?',
+                           (SOURCE, _utc(original[1].bar_start_at)))
+
+    built = build_realized_inputs(*stores, **args)
+    if conflict:
+        assert built['status'] == 'blocked_data'
+        assert 'official_settlement_price_sources_disagree' in built['missing']
+        assert {bar.source for bar in built['label_options']['stock_bars']} == {SOURCE}
+    else:
+        assert built['status'] == 'ready_inputs'
+        assert built['provenance']['price_source'] == alternate
+        assert {bar.source for bar in built['label_options']['stock_bars']} == {alternate}
+        assert len(built['label_options']['stock_bars']) == 3
+    pinned = build_realized_inputs(*stores, **args, price_source=SOURCE)
+    assert pinned['status'] == 'blocked_data'
+    assert pinned['missing'] == ['missing_price_dates:2026-11-04']
+
+
 @pytest.mark.parametrize('source',['FixtureHistoricalProvider','TPEXOfficialDailyOpenData','adjusted:FugleHistoricalProvider'])
 def test_unreviewed_or_wrong_market_settlement_source_is_rejected(archive_set,source):
     stores,args=archive_set
