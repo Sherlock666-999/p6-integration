@@ -43,7 +43,6 @@ if ($Action -eq 'register') {
         throw 'Offline preflight did not qualify'
     }
     $argsForTask = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -Action run'
-    $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argsForTask -WorkingDirectory $project
     if ($Daily) {
         $argsForTask += ' -Daily'
         $triggers = @(New-ScheduledTaskTrigger -Daily -At '20:10')
@@ -56,6 +55,7 @@ if ($Action -eq 'register') {
         }
         $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
     }
+    $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argsForTask -WorkingDirectory $project
     Register-ScheduledTask -TaskName $name -Description $description -Action $taskAction -Trigger $triggers -Settings $settings | Out-Null
     exit 0
 }
