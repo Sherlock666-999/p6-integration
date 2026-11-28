@@ -123,6 +123,8 @@ def test_approved_evaluation_runs_distinct_entry_settlement_and_cash_training(tm
     assert calls==['evaluate','entry_settlement','retrain']
     assert data['daily_cash_candidate_training']['models_trained']==0
     assert data['entry_research_settlement']['status']=='no_forward_scores'
+    assert data['daily_adaptive_candidate_training']['status']=='accumulating_mature_candidate_outcomes'
+    assert data['daily_adaptive_candidate_training']['fit_calls']==0
 
 
 def test_cash_evaluation_failure_does_not_prevent_entry_settlement(tmp_path,monkeypatch):

@@ -272,7 +272,7 @@ def test_forward_adaptive_matrix_is_complete_frozen_and_separate(workspace,monke
     monkeypatch.setattr(runtime,'score',score)
     saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
     record=saved['records'][0]
-    add_minutes(root,DAY+timedelta(days=1),1010)
+    receipt=add_minutes(root,DAY+timedelta(days=1),1010)
     add_minutes(root,DAY+timedelta(days=3),1030)
     result=settlement.evaluate(root,record,NOW)
     assert result['status']=='observed_price_only_proxy'
@@ -294,3 +294,21 @@ def test_forward_adaptive_matrix_is_complete_frozen_and_separate(workspace,monke
     assert readiness['candidate_assumed_fills']['fixed_0']==1
     assert readiness['status']=='accumulating_mature_candidate_outcomes'
     assert readiness['fit_calls']==0
+
+    # Actual isolated original receipts -> saved outcomes -> learner.
+    from market.services import research_2330_forward_adaptive_learning as learning
+    rows,counts,contracts,stale=learning._collect(root,3,NOW,verify=True)
+    assert len(rows)==counts['complete_candidate_dates']==1
+    assert not stale and len(contracts)==1
+    assert rows[0]['adaptive_limits']['fixed_0']['assumed_fill'] is True
+    assert rows[0]['original_selected'] is None
+    report=learning.run_forward_learning(root,execute=True,clock=lambda:NOW)
+    assert report['registered_models']==report['fit_calls']==0
+    assert not (root/learning.REGISTRY).exists()
+
+    # A withdrawn receipt must invalidate the previous label before fitting.
+    later=NOW+timedelta(minutes=2)
+    ResearchMinuteSourceStore(root/settlement.MINUTE_ARCHIVE).set_receipt_status(
+        receipt,'withdrawn',observed_at=later,reason='synthetic learning withdrawal')
+    rows,counts,contracts,stale=learning._collect(root,3,later,verify=True)
+    assert stale==['2026-11-24'] and rows[0]['adaptive_limits'] is None
