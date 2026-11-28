@@ -127,9 +127,20 @@ def _phase_result(name, result):
         statuses = [row.get("status") for row in reports]
         completed = {"entry_scores_saved", "existing_entry_scores", "observations_saved",
                      "predictions_saved", "completed", "already_completed"}
-        if not any(s in {"entry_scores_saved", "existing_entry_scores"} for s in statuses):
+        if not any(row.get("status") in {"entry_scores_saved", "existing_entry_scores"}
+                   and row.get("scope") == "TWSE2330"
+                   and row.get("slot") == "next_session"
+                   and [record.get("horizon") for record in row.get("records", [])] == [3, 5]
+                   for row in reports):
             statuses.append("entry_scores_unconfirmed")
-        if not any(row.get("prediction_status") == "recorded_research_only" for row in reports):
+        if not any(row.get("prediction_status") == "recorded_research_only"
+                   and row.get("exchange") == "TWSE" and row.get("symbols") == ["2330"]
+                   and row.get("missing") == []
+                   and len(row.get("results", [])) == 1
+                   and row["results"][0].get("symbol") == "2330"
+                   and row["results"][0].get("status") == "ready"
+                   and row["results"][0].get("missing") == []
+                   for row in reports):
             statuses.append("daily_predictions_unconfirmed")
     elif name == "market_news":
         completed = {"committed", "not_due"}

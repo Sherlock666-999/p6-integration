@@ -38,7 +38,10 @@ def test_clock_priority_resume_and_business_status(tmp_path, monkeypatch):
             return {"state": "failed", "exit_code": 1}
         if child == "prediction":
             return {"state": "checked", "reports": [
-                {"status": "entry_scores_saved"}, {"status": "completed", "prediction_status": "recorded_research_only"}]}
+                {"status": "entry_scores_saved", "scope": "TWSE2330", "slot": "next_session",
+                 "records": [{"horizon": 3}, {"horizon": 5}]},
+                {"status": "completed", "prediction_status": "recorded_research_only", "exchange": "TWSE",
+                 "symbols": ["2330"], "missing": [], "results": [{"symbol": "2330", "status": "ready", "missing": []}]}]}
         if child == "market_news":
             return {"state": "checked", "reports": [{"status": "committed", "market_control": {"status": "not_due"}}]}
         if child == "minute_and_fixed_settlement":
@@ -91,6 +94,18 @@ def test_exclusive_lock_and_exit_zero_without_evidence(tmp_path):
         assert again is True
     result = cycle._phase_result("prediction", {"state": "checked", "reports": [{"status": "completed"}]})
     assert result["state"] == "blocked"
+
+
+def test_partial_prediction_reports_do_not_complete_the_prediction_phase():
+    reports = [
+        {"status": "entry_scores_saved", "scope": "TWSE2330", "slot": "next_session", "records": [{"horizon": 3}]},
+        {"status": "completed", "prediction_status": "recorded_research_only", "exchange": "TWSE",
+         "symbols": ["2330"], "missing": [], "results": [{"symbol": "2330", "status": "ready",
+                                                       "missing": ["shadow_activation_or_inference_blocked"]}]},
+    ]
+    result = cycle._phase_result("prediction", {"state": "checked", "reports": reports})
+    assert result["state"] == "blocked"
+    assert result["business_statuses"][-2:] == ["entry_scores_unconfirmed", "daily_predictions_unconfirmed"]
 
 
 def test_terminal_report_saved_before_shutdown_signal(tmp_path, monkeypatch):
@@ -175,8 +190,8 @@ if ($Action -ne 'run' -or $JobKind -ne 'official_daily' -or $OfficialSource -ne 
         "v3-daily-prediction.ps1": """
 param($Action,$Exchange,$ConfigPath)
 if ($Exchange -ne 'TWSE' -or !(Test-Path -LiteralPath $ConfigPath)) { exit 9 }
-'{"status":"entry_scores_saved"}'
-'{"status":"completed","prediction_status":"recorded_research_only"}'
+'{"status":"entry_scores_saved","scope":"TWSE2330","slot":"next_session","records":[{"horizon":3},{"horizon":5}]}'
+'{"status":"completed","prediction_status":"recorded_research_only","exchange":"TWSE","symbols":["2330"],"missing":[],"results":[{"symbol":"2330","status":"ready","missing":[]}]}'
 """,
         "v3-maintenance-scheduler.ps1": """
 param($Action,$JobKind,$Exchange,$ConfigPath)
