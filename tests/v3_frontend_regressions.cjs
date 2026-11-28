@@ -360,6 +360,73 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
   assert.equal(r.get("v3-limit-status").textContent, "盤前紀錄已到期 · 等待驗證");
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
 }
+function entryFixture(horizon,withScore=false) {
+  const version="d".repeat(64), metrics=accuracy=>({rows:90,dates:30,brier:.21,baseline_brier:.23,
+    logloss:.61,baseline_logloss:.63,rmse:.03,baseline_rmse:.04,accuracy});
+  const policy={complete_signals:30,unknown_signals:0,selected:0,assumed_fills:0,mean_net_per_complete_signal:0};
+  const data=observations(horizon);
+  data.entry_research={schema:"2330-entry-forward-research-v1",scope:"TWSE2330",horizon,
+    status:"research_only",research_only:true,servable:false,probability_calibrated:false,broker_fills_verified:false,
+    automatic_selection:false,models:[{version,trained_at:"2026-11-20T05:00:00Z",holdout:{
+      next_session:{...metrics(.6),rows:30},matched_intraday:{daily:metrics(.64),minute:metrics(.71),fused:metrics(.72)},
+      price_policy:Object.fromEntries(["next_session","10:30","11:30","12:30"].map(s=>[s,policy]))}}],
+    scores:[],forward_comparison:[]};
+  if (withScore) {
+    const scores=Object.fromEntries(["daily","minute","fused"].map(key=>[key,{
+      raw_probability:horizon===3?.635:.425,net_return_score:.012,probability_calibrated:false}]));
+    data.entry_research.scores=[{schema:data.entry_research.schema,scope:"TWSE2330",horizon,slot:"10:30",
+      version,input_sha256:"e".repeat(64),artifact_sha256:"f".repeat(64),signal_at:"2026-11-20T02:30:00Z",
+      created_at:"2026-11-20T02:30:15Z",research_only:true,servable:false,context:{status:"ready"},
+      output:{immediate_entry_scores:scores,limit_scenario:{status:"research_candidate",candidate_price:"995",
+        research_only:true,servable:false,broker_fills_verified:false,tradability_verified:false,broker_fill_probability:null}},outcome:null}];
+  }
+  return data;
+}
+function entryResponse(url,withScore=false,mutate=x=>x) {
+  if (!url.includes("research-observations")) return null;
+  const h=Number(new URL(url,"http://test").searchParams.get("horizon").slice(0,-1));
+  return response(mutate(entryFixture(h,withScore)));
+}
+async function testEntryHistoryWithoutAnyForwardScore() {
+  const r=runtime(url=>entryResponse(url));r.window.TWStockV3.select(stock());await flush();
+  const panel=r.get("v3-entry-chart-3d");
+  assert.equal(r.get("v3-entry-dashboard").hidden,false);
+  assert.ok(panel.textContent.includes("72.00%") && panel.textContent.includes("0.2100"));
+  assert.ok(panel.textContent.includes("尚未保存任何真實整合模型事前分數"));
+  assert.ok(panel.textContent.includes("選價0／完整30"));
+  assert.ok(!panel.textContent.includes("當時保存研究候選價"));
+  assert.equal(r.get("v3-limit-price").textContent,"—");
+  assert.equal(r.calls.filter(url=>url.includes("research-observations")).length,2);
+  r.window.TWStockV3.select(stock("2881"));await flush();
+  assert.equal(r.get("v3-entry-dashboard").hidden,true);
+  assert.ok(!panel.textContent.includes("72.00%"));
+}
+async function testEntryForwardScoresStaySeparateFromLiveRecommendation() {
+  let fail=false;
+  const r=runtime(url=>url.includes("research-observations")&&fail?response({},503):entryResponse(url,true));
+  r.window.TWStockV3.select(stock());await flush();
+  const three=r.get("v3-entry-chart-3d"),five=r.get("v3-entry-chart-5d");
+  assert.ok(three.textContent.includes("63.50%") && three.textContent.includes("995 元／股"));
+  assert.ok(five.textContent.includes("42.50%") && !five.textContent.includes("63.50%"));
+  assert.ok(three.textContent.includes("非目前有效掛單") && three.textContent.includes("尚未成熟或未結算"));
+  assert.equal(r.get("v3-now-return").textContent,"—");
+  assert.equal(r.get("v3-limit-price").textContent,"—");
+  fail=true;await r.advance(61000);
+  assert.ok(r.get("v3-entry-chart-status").textContent.includes("沿用較舊"));
+}
+async function testEntryInvalidScopeAndMalformedScoresFailClosed() {
+  const r=runtime(url=>entryResponse(url,true,data=>{
+    if (data.horizon===3) data.entry_research.scores[0].output.immediate_entry_scores.minute.raw_probability=9;
+    else data.entry_research.scope="TPEX2330";
+    return data;
+  }));
+  r.window.TWStockV3.select(stock());await flush();
+  assert.ok(r.get("v3-entry-chart-3d").textContent.includes("暫不顯示預測分數"));
+  assert.ok(!r.get("v3-entry-chart-3d").textContent.includes("995 元／股"));
+  assert.ok(r.get("v3-entry-chart-5d").textContent.includes("無法驗證"));
+  assert.ok(!r.get("v3-entry-chart-5d").textContent.includes("72.00%"));
+  assert.equal(r.get("v3-now-return").textContent,"—");
+}
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
@@ -370,6 +437,7 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
     testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
     testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch,
     testHistoricalCashResultsAreScopedAndNotCurrentRecommendations,
-    testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay]) await test();
-  console.log("V3 frontend status checks passed (19 suites)");
+    testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay,
+    testEntryHistoryWithoutAnyForwardScore, testEntryForwardScoresStaySeparateFromLiveRecommendation, testEntryInvalidScopeAndMalformedScoresFailClosed]) await test();
+  console.log("V3 frontend status checks passed (22 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

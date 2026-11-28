@@ -1,0 +1,17 @@
+<section id="ci-status-panel" class="v3-research-dashboard" aria-labelledby="ci-status-title"
+         data-status-url="{% url 'local_ci_status' %}">
+  <header class="v3-research-header">
+    <div>
+      <p class="eyebrow">開發驗收 · GitHub 與本機</p>
+      <h3 id="ci-status-title">測試紀錄</h3>
+      <p class="v3-note">各顯示最近 8 次紀錄，自動更新。工程測試不等於模型績效。</p>
+    </div>
+    <a class="text-link" href="https://github.com/Sherlock666-999/p6-integration/actions">開啟 GitHub Actions</a>
+  </header>
+  <h4>GitHub Actions</h4>
+  <p id="ci-status-message" class="v3-note" role="status">尚未讀取。若停用 JavaScript，請從 GitHub Actions 查看。</p>
+  <ul id="ci-status-runs" class="v3-detail v3-card" aria-label="最近的工作流程" hidden></ul>
+  <h4>本機隔離測試</h4>
+  <p id="ci-local-message" class="v3-note" role="status">尚未讀取。</p>
+  <ul id="ci-local-runs" class="v3-detail v3-card" aria-label="最近的本機隔離測試" hidden></ul>
+</section>

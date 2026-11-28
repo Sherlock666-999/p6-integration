@@ -81,6 +81,14 @@ class Command(BaseCommand):
                 except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
                     result['entry_research_settlement']=dict(status='blocked_data',
                         missing=['entry_outcome_evidence_invalid'],requests=0,mysql_writes=0,fit_calls=0)
+                # Review after the independent settlement step. Missing config,
+                # model data or mature evidence never changes task pins.
+                from market.services.research_2330_entry_governance import run as review_entry
+                try:
+                    result['entry_research_governance']=review_entry(root,execute=options['execute'])
+                except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                    result['entry_research_governance']=dict(status='blocked_evidence',
+                        reasons=['entry_governance_input_unavailable'],requests=0,mysql_writes=0,fit_calls=0)
             if options['retrain_ready']:
                 if result['status'] in {'evaluated_research_only','unchanged_inputs','no_inputs'}:
                     try:
