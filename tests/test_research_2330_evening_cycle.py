@@ -1,5 +1,12 @@
 from datetime import date, datetime, timedelta
+import os
+from pathlib import Path
+import subprocess
+import sys
+from time import monotonic, sleep
 from types import SimpleNamespace
+
+import pytest
 
 from market.services import research_2330_evening_cycle as cycle
 from market.services.research_total_return import TAIPEI
@@ -78,3 +85,84 @@ def test_exclusive_lock_and_exit_zero_without_evidence(tmp_path):
         assert again is True
     result = cycle._phase_result("prediction", {"state": "checked", "reports": [{"status": "completed"}]})
     assert result["state"] == "blocked"
+
+
+def test_terminal_report_saved_before_shutdown_signal(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    now = datetime(2026, 11, 30, 20, 12, tzinfo=TAIPEI)
+    monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
+        sessions_as_of=lambda **_: {"status": "available", "sessions": [now.date()]}))
+    monkeypatch.setattr(cycle, "_commands", lambda *_: dict.fromkeys(cycle.PHASES, None))
+    atomic = cycle._atomic
+
+    def archive_unavailable(path, report):
+        if path.name.startswith("v3-2330-evening-run-"):
+            raise OSError("disk unavailable")
+        atomic(path, report)
+
+    def start(_, work, args, name, **options):
+        return name, work / name
+
+    monkeypatch.setattr(cycle, "_atomic", archive_unavailable)
+    with pytest.raises(OSError, match="disk unavailable"):
+        cycle.run_cycle(tmp_path, clock=lambda: now, start=start,
+                        finish=lambda *_: {"state": "checked", "reports": []})
+    status = cycle.read_cycle_status(work, as_of=now)
+    assert status["status"] == "running"
+    assert status["can_shutdown"] is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows worker containment")
+def test_killed_worker_releases_lock_and_terminates_descendants(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    lock = tmp_path / "night.lock"
+    ready = tmp_path / "worker-ready"
+    grandchild_ready = tmp_path / "grandchild-ready"
+    probe = """
+from pathlib import Path
+import os, subprocess, sys, time
+from market.services.research_2330_evening_cycle import process_lock
+from market.services.windows_process_containment import contain_worker_process
+contain_worker_process()
+with process_lock(Path(sys.argv[1])) as locked:
+    assert locked
+    subprocess.Popen([sys.executable, '-c',
+        'from pathlib import Path; import os, sys, time; '
+        'Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(45)', sys.argv[3]])
+    Path(sys.argv[2]).write_text(str(os.getpid()))
+    time.sleep(45)
+"""
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    api.OpenProcess.restype = wintypes.HANDLE
+    api.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    with subprocess.Popen([sys.executable, "-c", probe, str(lock), str(ready), str(grandchild_ready)],
+                          cwd=Path(cycle.__file__).resolve().parents[2]) as child:
+        deadline = monotonic() + 15
+        try:
+            while not all(path.exists() and path.stat().st_size for path in (ready, grandchild_ready)):
+                assert monotonic() < deadline and child.poll() is None
+                sleep(0.05)
+            parent_handle = api.OpenProcess(0x0001, False, int(ready.read_text()))
+            descendant_handle = api.OpenProcess(0x100000, False, int(grandchild_ready.read_text()))
+            try:
+                assert parent_handle and descendant_handle
+                with cycle.process_lock(lock) as locked:
+                    assert not locked
+                assert api.TerminateProcess(parent_handle, 99)
+                assert api.WaitForSingleObject(descendant_handle, 5000) == 0
+                assert child.wait(timeout=5) != 0
+                with cycle.process_lock(lock) as locked:
+                    assert locked
+            finally:
+                for handle in (parent_handle, descendant_handle):
+                    if handle:
+                        api.CloseHandle(handle)
+        finally:
+            if child.poll() is None:
+                child.kill()

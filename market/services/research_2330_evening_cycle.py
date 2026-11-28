@@ -97,9 +97,12 @@ def _finish(child, log, timeout):
 
 
 def _phase_result(name, result):
+    reports = result.pop("reports", [])
     if result["state"] != "checked":
+        if reports:
+            result["business_statuses"] = [row.get("business_status") or row.get("status") or "unreported"
+                                           for row in reports]
         return result
-    reports = result.pop("reports")
     statuses = [row.get("business_status") or row.get("status") for row in reports]
     completed = set()
     if name == "official_daily":
@@ -303,11 +306,13 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                     settle_phase(name, 1)
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                     interrupted = True
-        complete = all(steps.get(name, {}).get("state") in SUCCESS for name in PHASES)
         failed = interrupted or any(item["state"] == "failed" for item in steps.values())
-        state.update(status="completed" if complete else "failed" if failed else "completed_with_blocks",
+        complete = all(steps.get(name, {}).get("state") in SUCCESS for name in PHASES)
+        finished_at = clock().isoformat()
+        state.update(status="failed" if failed else "completed" if complete else "completed_with_blocks",
                      can_shutdown=not failed and not active and all(name in steps for name in PHASES),
-                     finished_at=clock().isoformat())
-        save()
+                     finished_at=finished_at, updated_at=finished_at)
+        # The website can show a safe end only after the run report is durable.
         _atomic(work / f"v3-2330-evening-run-{day}-{uuid4().hex}.json", state)
+        _atomic(state_file, state)
         return state

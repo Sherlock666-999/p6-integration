@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from market.services.research_2330_evening_cycle import PHASES, run_cycle
+from market.services.windows_process_containment import contain_worker_process
 
 
 class Command(BaseCommand):
@@ -19,6 +20,10 @@ class Command(BaseCommand):
             return
         if not getattr(settings, "INTRADAY_READ_ONLY_CACHE", False):
             raise CommandError("Read-only acceptance settings required")
+        try:
+            contain_worker_process()
+        except OSError as error:
+            raise CommandError("Windows could not contain the evening worker. No phase was launched.") from error
         result = run_cycle(Path(settings.BASE_DIR))
         self.stdout.write(json.dumps(result, ensure_ascii=False))
         if result["status"] == "failed":
