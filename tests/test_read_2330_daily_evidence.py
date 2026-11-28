@@ -5,11 +5,12 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from market.services.research_daily_prediction import run_daily_prediction
 from market.services.research_price_store import ResearchPriceStore
 from market.services.research_shadow import ResearchShadowStore
 from ops.read_2330_daily_evidence import JOB_ARCHIVE, PREDICTION_ARCHIVE
@@ -217,3 +218,48 @@ def test_link_to_archive_outside_worktree_is_not_inspected(local, tmp_path):
     except OSError:
         pytest.skip("creating a symbolic link is not available")
     assert audit(local)["job_journal"]["status"] == "unreadable_archive"
+
+
+def test_real_expired_lease_is_interrupted_without_inventing_worker_counts(local):
+    path, _ = archives(local)
+    store = ResearchPriceStore(path)
+    now = datetime.fromisoformat(JOURNAL)
+    plan = dict(exchange="TWSE", source=SOURCE, symbols=["2330"])
+    raw_plan = json.dumps(plan, sort_keys=True, separators=(",", ":"))
+    key = "daily-prediction:" + SIGNAL + ":" + hashlib.sha256(raw_plan.encode()).hexdigest()
+    token = store.claim_job(key, now=now, seconds=1)
+    interrupted = store.start_run(key, plan, now=now, lease_token=token)
+    reclaimed = store.claim_job(key, now=now + timedelta(seconds=2), seconds=5)
+    assert reclaimed and reclaimed != token
+    evidence = audit(local)["job_journal"]
+    assert evidence["status"] == "records_found"
+    job, = evidence["records"]
+    assert job["journal_run_id"] == interrupted
+    assert job["journal_status"] == "interrupted"
+    assert job["journal_finished_at"] == "2026-01-05T12:00:07.200000+00:00"
+    assert job["worker_started_at"] is None
+    assert job["job_reported_total_predictions"] is None
+    assert job["known_reasons"] == ["LEASE_RECLAIMED"]
+
+
+def test_actual_daily_worker_blocked_input_output_is_readable_by_the_audit_cli(local):
+    work = local / "work"
+    stores = [ResearchPriceStore(work / (name + ".sqlite3")) for name in
+              ("prices", "calendars", "companies", "features", "registry", "governance")]
+    stores += [ResearchShadowStore(work / PREDICTION_ARCHIVE), ResearchPriceStore(work / JOB_ARCHIVE)]
+    now = datetime.fromisoformat(START)
+    # The actual controller stops at the missing-calendar gate. It writes only
+    # its independent job journal; no synthetic prediction or market data.
+    work.mkdir()
+    report = run_daily_prediction(*stores, exchange="TWSE", symbols=["2330"],
+                                  execute=True, clock=lambda: now)
+    assert report["status"] == "blocked_data"
+    evidence = audit(local)
+    assert evidence["prediction_archive"]["status"] == "missing_archive"
+    assert evidence["job_journal"]["status"] == "records_found"
+    job, = evidence["job_journal"]["records"]
+    assert job["journal_status"] == report["status"]
+    assert job["worker_started_at"] == job["worker_finished_at"] == START
+    assert job["worker_start_in_signal_window"] is True
+    assert job["job_reported_total_predictions"] == report["predictions_inserted"] == 0
+    assert job["known_reasons"] == ["missing_calendar_archive"]

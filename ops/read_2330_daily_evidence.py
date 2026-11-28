@@ -17,7 +17,7 @@ PREDICTION_ARCHIVE = "v3-prospective-predictions.sqlite3"
 MAX_ROWS = 32
 RUN_ID = re.compile(r"[a-f0-9]{32}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
-JOB_STATES = {"running", "closed", "missed", "blocked_data", "completed", "failed"}
+JOB_STATES = {"running", "closed", "missed", "blocked_data", "completed", "failed", "interrupted"}
 PREDICTION_STATES = {
     "not_evaluated", "no_selected_model", "recorded_research_only", "blocked_or_dry_run",
 }
@@ -32,7 +32,7 @@ REASONS = {
     "observed_available_daily_price_window_incomplete",
     "shadow_activation_or_inference_blocked", "invalid_or_unavailable_retained_input",
     "holding_calendar_missing_year", "signal_not_scheduled",
-    "holding_calendar_search_limit", "DAILY_JOB_FAILED",
+    "holding_calendar_search_limit", "DAILY_JOB_FAILED", "LEASE_RECLAIMED",
 }
 MODEL_VERSIONS = {
     "2330-raw-logistic-runtime-v1": re.compile(r"v1-[a-f0-9]{20}-raw-v1-forward-cost-v1"),
@@ -150,7 +150,7 @@ def job_row(signal, run_id, key, started, finished, state, plan_raw, raw):
     result = json.loads(raw)
     if not isinstance(result, dict) or result.get("status") != state:
         raise ValueError
-    if state == "failed":
+    if state in {"failed", "interrupted"}:
         summary["known_reasons"], summary["other_reason_omitted"] = reasons([result.get("error_code")])
         return summary
     if (result.get("signal_at") != utc(signal) or result.get("exchange") != "TWSE"
