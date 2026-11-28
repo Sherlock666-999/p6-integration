@@ -18,6 +18,7 @@ from market.services.research_calendar import ResearchCalendarStore,validate_cal
 from market.services.research_historical_minute_proxy_inputs import build_proxy_input
 from market.services.research_2330_capital import Composite2330Actions,COMPOSITE_SOURCE
 from market.services.research_forward_costs import validate_review
+from market.services.research_2330_entry_cost_renewal import select_renewal
 from market.services.research_observed_labels import holding_schedule
 from market.services.research_price_store import _utc
 from market.services.research_registry import ResearchRegistry
@@ -141,16 +142,22 @@ def context_for_horizon(root,slot,signal,horizon,*,price_session=None):
     context=dict(status='ready',entry_date=first.isoformat(),exit_date=last.isoformat(),
         calendar_sha256=sha([schedule['sources'],[d.isoformat() for d in days]]),
         holding_action_coverage='unknown',broker_fills_verified=False,tradability_verified=False)
-    if not date(2026,11,23)<=first<=last<=date(2026,12,31):
-        return dict(context,status='blocked_cost_window',reason='forward_cost_window_expired_or_unavailable')
-    review=private_path(root,'v3-forward-cost-review-20261123.json')
-    if not review.is_file() or review.stat().st_size>32000:
-        return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_missing')
-    try:
-        item=validate_review(json.loads(review.read_text(encoding='utf-8-sig')))
-        if datetime.fromisoformat(item['reviewed_at'])>signal:raise ValueError('Review acquired after signal')
-    except (OSError,ValueError,KeyError,TypeError):
-        return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_invalid')
+    if date(2026,11,23)<=first<=last<=date(2026,12,31):
+        review=private_path(root,'v3-forward-cost-review-20261123.json')
+        if not review.is_file() or review.stat().st_size>32000:
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_missing')
+        try:
+            item=validate_review(json.loads(review.read_text(encoding='utf-8-sig')))
+            if datetime.fromisoformat(item['reviewed_at'])>signal:raise ValueError('Review acquired after signal')
+        except (OSError,ValueError,KeyError,TypeError):
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_invalid')
+    else:
+        try:
+            item=select_renewal(root,signal=signal,first=first,last=last)
+        except (OSError,ValueError,KeyError,TypeError):
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_renewal_invalid')
+        if item is None:
+            return dict(context,status='blocked_cost_window',reason='forward_cost_window_expired_or_unavailable')
     context['cost_review_sha256']=sha(item)
     path=private_path(root,ACTIONS)
     if not path.is_file():

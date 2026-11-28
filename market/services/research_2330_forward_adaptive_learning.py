@@ -18,6 +18,7 @@ from market.services import research_2330_entry_policy as policy
 from market.services import research_2330_entry_runtime as runtime
 from market.services import research_2330_entry_settlement as settlement
 from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
+from market.services.research_2330_entry_cost_renewal import economic_pair
 from market.services.research_historical_minute_shadow import root_path, checked_path
 from market.services.research_price_store import _utc
 from market.services.research_registry import ResearchRegistry
@@ -40,6 +41,7 @@ def _code_hash():
         'research_2330_entry_policy.py',
         'research_2330_entry_runtime.py',
         'research_2330_entry_settlement.py',
+        'research_2330_entry_cost_renewal.py',
         'trading_costs.py',
     )])
 
@@ -127,7 +129,7 @@ def _collect(root, horizon, as_of, *, verify=False):
             else:
                 counts['complete_candidate_dates'] += 1
                 evidence = result['evidence']
-                contracts.add((evidence['cost_profile'], evidence['limit_buy_profile']))
+                contracts.add(economic_pair((evidence['cost_profile'], evidence['limit_buy_profile'])))
             choice = record['output']['limit_scenario']
             selected = choice.get('action')
             best = choice.get('exploratory_best')

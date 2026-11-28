@@ -24,6 +24,7 @@ from market.services.research_historical_minute_shadow import root_path
 from market.services.research_historical_minute_backfill import complete_day
 from market.services.research_intraday_lineage import original_minute_receipt_proofs
 from market.services.research_forward_costs import validate_review
+from market.services.research_2330_entry_cost_renewal import select_renewal,renewal_profiles
 from market.services.fugle_minute_permission import SOURCE
 from market.services.research_price_store import ResearchPriceStore,_utc
 from market.services.research_shadow_models import sha
@@ -66,6 +67,13 @@ def _schedule(calendars,record,as_of,*,price_session=None):
 
 
 def _profiles(root,record,days):
+    if not date(2026,11,23)<=days[0]<=days[-1]<=date(2026,12,31):
+        renewal=select_renewal(root,signal=datetime.fromisoformat(record['signal_at']),
+            first=days[0],last=days[-1],expected_sha=record['context']['cost_review_sha256'])
+        if renewal is None:raise ValueError('Frozen renewal missing')
+        sell,buy=renewal_profiles(renewal,policy.PROFILE)
+        for day in days:validate_cost_date(day,sell);validate_cost_date(day,buy)
+        return sell,buy,sha(renewal)
     path=private_path(root,COST_REVIEW)
     if not path.is_file() or path.stat().st_size>32000:raise ValueError('Cost review missing')
     review=validate_review(json.loads(path.read_text(encoding='utf-8-sig')))
