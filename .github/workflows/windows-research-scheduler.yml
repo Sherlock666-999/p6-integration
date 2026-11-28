@@ -1,0 +1,66 @@
+name: Windows research scheduler QA
+
+# Isolated hosted Windows runner only. No live market access, database
+# credentials, real task registration, deployment or private archive access.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'ops/v3-*.ps1'
+      - 'tests/test_research_scheduler.py'
+      - 'tests/test_research_prediction_scheduler.py'
+      - 'tests/test_research_followup_scheduler.py'
+      - '.github/workflows/windows-research-scheduler.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-research-scheduler-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-scheduler-qa:
+    name: Windows PowerShell 5.1 / isolated scheduler checks
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      FUGLE_API_KEY: ""
+      MARKET_DATA_AUTO_REFRESH: "0"
+      INTRADAY_QUOTE_MODE: disabled
+      RUN_MYSQL_INTEGRATION: "NO"
+      MYSQL_TEST_ALLOW_DROP: "NO"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Install only isolated test runner
+        run: python -m pip install pytest==9.1.1
+      - name: Verify Windows PowerShell and Taipei timezone on disposable runner
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5.1 required' }
+          Set-TimeZone -Id 'Taipei Standard Time'
+          if ((Get-TimeZone).Id -ne 'Taipei Standard Time') { throw 'Disposable runner timezone mismatch' }
+      - name: Run scheduler tests without Django, database or real registration
+        shell: powershell
+        run: |
+          python -m pytest --noconftest -q tests/test_research_scheduler.py tests/test_research_prediction_scheduler.py tests/test_research_followup_scheduler.py "--junitxml=$env:RUNNER_TEMP\windows-scheduler.xml"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$report = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'windows-scheduler.xml') -Raw
+          $suites = @($report.testsuites.testsuite)
+          $count = 0
+          foreach ($suite in $suites) {
+            $count += [int]$suite.tests
+            if ([int]$suite.skipped -ne 0 -or [int]$suite.failures -ne 0 -or [int]$suite.errors -ne 0) {
+              throw 'Windows scheduler verification contains skipped or failed tests'
+            }
+          }
+          if ($count -lt 28) { throw "Expected all targeted Windows scheduler checks; executed $count" }
