@@ -153,12 +153,24 @@ def prediction_status(root, *, instrument, horizon, kind, as_of):
 
 def _add_next_preview(product, root, *, instrument, as_of):
     if (instrument.exchange, instrument.symbol) == ("TWSE", "2330"):
-        from market.services.research_2330_next_preview import read_preview, read_reference_prices
+        from market.services.research_2330_next_preview import (
+            read_preview, read_reference_prices, read_scheduled_plan,
+        )
 
         preview = read_preview(Path(root), as_of=as_of, show_on_target_date=True)
+        prices = read_reference_prices(Path(root), preview, as_of=as_of) if preview is not None else None
+        scheduled, scheduled_prices = read_scheduled_plan(Path(root), as_of=as_of)
+
+        def display_key(plan):
+            return (as_of >= datetime.fromisoformat(plan["expires_at"]), plan["target_date"])
+
+        # Prefer a still-valid next-session plan to today's expired preview.
+        # Preserve the independently frozen preview if both refer to the same
+        # session; it may already be bound to a reviewed follow-up study.
+        if scheduled is not None and (preview is None or display_key(scheduled) < display_key(preview)):
+            preview, prices = scheduled, scheduled_prices
         if preview is not None:
             product["research_preview"] = preview
-            prices = read_reference_prices(Path(root), preview, as_of=as_of)
             if prices is not None:
                 product["research_reference_prices"] = prices
 

@@ -62,7 +62,8 @@ def test_unowned_run_config_cannot_execute(tmp_path):
 
 
 @pytest.mark.parametrize('include_entry_research',[False,True])
-def test_run_passes_eight_separate_path_arguments_to_real_python(tmp_path,include_entry_research):
+@pytest.mark.parametrize('daily_failure',[False,True])
+def test_run_passes_eight_separate_path_arguments_to_real_python(tmp_path,include_entry_research,daily_failure):
     project = tmp_path / 'isolated project with spaces'
     (project / 'ops').mkdir(parents=True); (project / 'work').mkdir()
     shutil.copy2(ROOT / 'ops/v3-daily-prediction.ps1', project / 'ops/v3-daily-prediction.ps1')
@@ -101,8 +102,8 @@ a=p.parse_args()
 assert len({getattr(a,n) for n in ('prices','calendars','companies','features','registry','governance','predictions','jobs')})==8
 assert a.execute and a.exchange=='TWSE'
 print(json.dumps({'status':'isolated_argument_check','archives':8}))
-''', encoding='utf-8')
+''' + ("\nprint('isolated native stderr', file=sys.stderr)\nsys.exit(7)\n" if daily_failure else ""), encoding='utf-8')
     result = invoke(project, '-Action', 'run', '-ConfigPath', str(path))
-    assert result.returncode == 0, result.stderr
+    assert (result.returncode != 0) is daily_failure, result.stderr
     assert b'isolated_argument_check' in result.stdout
     assert (b'isolated_evening_entry_check' in result.stdout) is include_entry_research
