@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('plan', 'register', 'run', 'recover', 'status')][string]$Action = 'plan')
+param([ValidateSet('plan', 'register', 'run', 'recover', 'status')][string]$Action = 'plan', [switch]$Daily)
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -8,9 +8,15 @@ $python = Join-Path $work 'v3-qa312-env\Scripts\python.exe'
 $name = 'TWStock-V3-2330-PreviewFollowup-20261130'
 $schedule = @('2026-11-30T20:10:00', '2026-12-02T20:10:00', '2026-12-04T20:10:00')
 $description = "2330 limited post-close research follow-up $project"
+if ($Daily) {
+    $name = 'TWStock-V3-2330-DailyFollowup'
+    $description = "2330 separately authorized daily post-close research follow-up $project"
+}
 
 if ($Action -eq 'plan') {
-    @{ task = $name; taipei_times = $schedule; wake = $false; on_battery = $false } | ConvertTo-Json
+    $times = if ($Daily) { @('Daily 20:10 Taipei (calendar checked)') } else { $schedule }
+    @{ task = $name; taipei_times = @($times); wake = $false; on_battery = $false;
+       requires_separate_daily_grant = [bool]$Daily; registered = $false } | ConvertTo-Json
     exit 0
 }
 if ($Action -eq 'status') {
@@ -29,17 +35,27 @@ if ($Action -eq 'register') {
     $env:DJANGO_DEBUG = '1'
     $env:PYTHONIOENCODING = 'utf-8'
     Push-Location -LiteralPath $project
-    try { $preflight = & $python manage.py run_2330_preview_followup --root $work }
+    $preflightArguments = @('manage.py', 'run_2330_preview_followup', '--root', $work)
+    if ($Daily) { $preflightArguments += '--daily' }
+    try { $preflight = & $python @preflightArguments }
     finally { Pop-Location }
     if ($LASTEXITCODE -ne 0 -or ($preflight | ConvertFrom-Json).status -ne 'ready_to_schedule') {
         throw 'Offline preflight did not qualify'
     }
     $argsForTask = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -Action run'
     $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argsForTask -WorkingDirectory $project
-    $triggers = foreach ($stamp in $schedule) {
-        New-ScheduledTaskTrigger -Once -At ([datetime]::ParseExact($stamp, 'yyyy-MM-ddTHH:mm:ss', [cultureinfo]::InvariantCulture))
+    if ($Daily) {
+        $argsForTask += ' -Daily'
+        $triggers = @(New-ScheduledTaskTrigger -Daily -At '20:10')
+        # Missed runs may settle retained evidence; the command independently
+        # gates today's capture on local clock, calendar and a separate grant.
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    } else {
+        $triggers = foreach ($stamp in $schedule) {
+            New-ScheduledTaskTrigger -Once -At ([datetime]::ParseExact($stamp, 'yyyy-MM-ddTHH:mm:ss', [cultureinfo]::InvariantCulture))
+        }
+        $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
     }
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
     Register-ScheduledTask -TaskName $name -Description $description -Action $taskAction -Trigger $triggers -Settings $settings | Out-Null
     exit 0
 }
@@ -52,6 +68,7 @@ Push-Location -LiteralPath $project
 try {
     $arguments = @('manage.py', 'run_2330_preview_followup', '--root', $work, '--execute')
     if ($Action -eq 'recover') { $arguments += '--settle-retained-only' }
+    if ($Daily) { $arguments += '--daily' }
     $previousErrorPolicy = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
