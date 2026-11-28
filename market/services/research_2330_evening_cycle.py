@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta, timezone
 import json
 import os
 from pathlib import Path
+from sqlite3 import Error as SQLiteError
 import subprocess
 import sys
 from time import sleep
@@ -22,6 +23,7 @@ DISPLAY_REASONS = (
     "current_2330_daily_bar_unconfirmed", "market_control_unconfirmed", "received_incomplete_session",
     "accumulating_mature_candidate_outcomes", "no_forward_scores", "no_inputs", "pending_maturity",
     "original_minutes_already_present", "received_266_bars", "blocked_data", "timeout",
+    "official_daily_validation_failed", "child_report_unavailable",
 )
 
 
@@ -64,7 +66,15 @@ def _atomic(path, result):
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(pending, path)
+    # Windows readers or scanners can briefly hold a non-share-delete handle.
+    for delay in (0.03, 0.07, 0.15, None):
+        try:
+            os.replace(pending, path)
+            return
+        except PermissionError as error:
+            if delay is None or getattr(error, "winerror", None) not in {5, 32, 33}:
+                raise
+            sleep(delay)
 
 
 def _start(project, work, args, name, *, env=None):
@@ -256,12 +266,24 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
             _atomic(state_file, state)
 
         def settle_phase(name, timeout):
-            result = _phase_result(name, finish(*active[name], timeout))
+            child, log = active[name]
+            try:
+                result = _phase_result(name, finish(child, log, timeout))
+            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+                steps[name] = {"state": "failed", "reason": "child_report_unavailable", "log": log.name}
+                if child.poll() is not None:
+                    del active[name]
+                save()
+                return
             del active[name]
             if name == "official_daily" and result["state"] == "complete":
                 from market.services.research_2330_entry_training import daily_rows
-                if day not in daily_rows(work, [day], clock()):
-                    result.update(state="blocked", reason="current_2330_daily_bar_unconfirmed")
+
+                try:
+                    if day not in daily_rows(work, [day], clock()):
+                        result.update(state="blocked", reason="current_2330_daily_bar_unconfirmed")
+                except (OSError, SQLiteError, ValueError, TypeError, KeyError, ArithmeticError):
+                    result.update(state="failed", reason="official_daily_validation_failed")
             steps[name] = result
             save()
 
@@ -328,7 +350,7 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                     settle_phase(name, 1)
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                     interrupted = True
-        failed = interrupted or any(item["state"] == "failed" for item in steps.values())
+        failed = interrupted or bool(active) or any(item["state"] == "failed" for item in steps.values())
         complete = all(steps.get(name, {}).get("state") in SUCCESS for name in PHASES)
         finished_at = clock().isoformat()
         state.update(status="failed" if failed else "completed" if complete else "completed_with_blocks",

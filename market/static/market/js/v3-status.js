@@ -427,6 +427,7 @@
         accumulating_mature_candidate_outcomes: "成熟樣本不足，本輪未訓練", no_forward_scores: "尚無可結算的進場紀錄",
         no_inputs: "尚無可評估的輸入", pending_maturity: "等待持有期到期",
         blocked_data: "等資料或完整性驗證", timeout: "作業逾時",
+        official_daily_validation_failed: "官方日 K 封存驗證失敗", child_report_unavailable: "子工作報告讀取失敗",
       };
       const summary = { running: "進行中", completed: "已完成", completed_with_blocks: "已結束，部分等資料或授權",
         failed: "有步驟失敗", interrupted_or_stale: "狀態久未更新" };

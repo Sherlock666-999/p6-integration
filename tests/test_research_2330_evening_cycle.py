@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -118,8 +119,32 @@ def test_terminal_report_saved_before_shutdown_signal(tmp_path, monkeypatch):
     assert status["can_shutdown"] is False
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+def test_atomic_report_retries_a_transient_sharing_violation(tmp_path, monkeypatch):
+    import ctypes
+
+    path = tmp_path / "state.json"
+    path.write_text('{"current":false}', encoding="ascii")
+    replace = os.replace
+    waits = []
+
+    def share_violation_once(source, destination):
+        if not waits:
+            assert json.loads(path.read_bytes()) == {"current": False}
+            raise ctypes.WinError(32)
+        return replace(source, destination)
+
+    monkeypatch.setattr(cycle.os, "replace", share_violation_once)
+    monkeypatch.setattr(cycle, "sleep", waits.append)
+    cycle._atomic(path, {"current": True})
+    assert waits == [0.03]
+    assert json.loads(path.read_bytes()) == {"current": True}
+    assert list(tmp_path.iterdir()) == [path]
+
+
 @pytest.mark.skipif(not shutil.which("powershell.exe"), reason="Windows PowerShell required")
-def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch):
+@pytest.mark.parametrize("official_error", [None, "archive", "report"])
+def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(tmp_path, monkeypatch, official_error):
     work = tmp_path / "work"
     ops = tmp_path / "ops"
     work.mkdir()
@@ -128,8 +153,12 @@ def test_evening_pipeline_reads_real_child_output_and_hands_off_all_six_phases(t
     trade_day = now.date()
     monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
         sessions_as_of=lambda **_: {"status": "available", "sessions": [trade_day]}))
-    monkeypatch.setattr("market.services.research_2330_entry_training.daily_rows",
-                        lambda *_: {trade_day: object()})
+    def daily_rows(*_):
+        if official_error == "archive":
+            raise sqlite3.OperationalError("isolated daily archive fault")
+        return {trade_day: object()}
+
+    monkeypatch.setattr("market.services.research_2330_entry_training.daily_rows", daily_rows)
     (work / "v3-public-daily-twse-task.json").write_text(json.dumps({
         "source_authorized": True, "capture_2330_official_news": True,
         "project": str(tmp_path), "exchange": "TWSE",
@@ -180,12 +209,24 @@ else:
         nonlocal now
         now += timedelta(seconds=seconds)
 
-    report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)
-    assert report["status"] == "completed", report["phases"]
-    assert report["can_shutdown"] is True
-    assert all(report["phases"][phase]["state"] == "complete" for phase in cycle.PHASES)
+    def finish(child, log, timeout):
+        if official_error == "report" and "-official_daily-" in log.name:
+            child.wait(timeout)
+            raise FileNotFoundError("isolated report read fault")
+        return cycle._finish(child, log, timeout)
+
+    report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait, finish=finish)
+    assert report["status"] == ("failed" if official_error else "completed"), report["phases"]
+    assert report["can_shutdown"] is (official_error is None)
+    assert all(report["phases"][phase]["state"] == "complete" for phase in cycle.PHASES if phase != "official_daily")
     assert len(list(work.glob("v3-evening-*.log"))) == 6
     assert (work / "v3-2330-evening-monthly-2026-12.json").is_file()
+    if official_error:
+        phase = report["phases"]["official_daily"]
+        assert phase["state"] == "failed"
+        assert phase["reason"] == ("official_daily_validation_failed" if official_error == "archive" else "child_report_unavailable")
+        return
+    assert report["phases"]["official_daily"]["state"] == "complete"
     assert cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait)["status"] == "completed"
     assert len(list(work.glob("v3-evening-*.log"))) == 6
 
