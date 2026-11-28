@@ -92,9 +92,11 @@ def test_real_receipts_maturity_wait_and_idempotent_outcome_revisions(workspace)
     path=root/runtime.ARCHIVE;before=path.read_bytes()
     early=settlement.run_settlement(root,clock=lambda:SIGNAL+timedelta(hours=1))
     assert early['states']=={'pending_maturity':2} and path.read_bytes()==before
+    assert early['business_status']=='pending_maturity' and not early['settlement_complete']
     preview=settlement.run_settlement(root,clock=lambda:NOW)
     assert preview['states']=={'observed_price_only_proxy':1,'pending_maturity':1}
     assert preview['inserted']==0 and path.read_bytes()==before
+    assert preview['business_status']=='partial' and not preview['settlement_complete']
     actual=settlement.run_settlement(root,execute=True,clock=lambda:NOW)
     assert actual['inserted']==2 and actual['requests']==actual['fit_calls']==actual['mysql_writes']==0
     assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0

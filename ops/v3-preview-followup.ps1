@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('plan', 'register', 'run', 'status')][string]$Action = 'plan')
+param([ValidateSet('plan', 'register', 'run', 'recover', 'status')][string]$Action = 'plan')
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -50,6 +50,14 @@ $env:PYTHONIOENCODING = 'utf-8'
 $log = Join-Path $work ('v3-2330-followup-scheduled-' + (Get-Date -Format yyyyMMdd-HHmmss-fff) + '.log')
 Push-Location -LiteralPath $project
 try {
-    & $python manage.py run_2330_preview_followup --root $work --execute *> $log
-    exit $LASTEXITCODE
+    $arguments = @('manage.py', 'run_2330_preview_followup', '--root', $work, '--execute')
+    if ($Action -eq 'recover') { $arguments += '--settle-retained-only' }
+    $previousErrorPolicy = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $python @arguments *> $log
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousErrorPolicy }
+    Get-Content -LiteralPath $log
+    exit $code
 } finally { Pop-Location }
