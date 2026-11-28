@@ -16,10 +16,14 @@ SELL_STOCK_TAX_RATE = Decimal("0.003")
 COST_MODEL_VERSION = "tw-stock-standard-rate-v1"
 HISTORICAL_TWSE_TICK_VERSION = "twse-ordinary-bands-2021-20261120-reviewed-v1"
 FORWARD_TWSE_TICK_VERSION = "twse-ordinary-bands-20261123-20261231-reviewed-v1"
+# Maximum code-supported interval, not a review of future applicability.
+# The entry renewal reader requires a separate private verified contract.
+ENTRY_RENEWAL_TWSE_TICK_VERSION = "twse-ordinary-bands-entry-renewal-v1"
 TICK_RULE_WINDOWS = {
     "tw-stock-bands-research-2025-2026-v1": (date(2025, 1, 1), date(2026, 12, 31)),
     HISTORICAL_TWSE_TICK_VERSION: (date(2021, 1, 1), date(2026, 11, 20)),
     FORWARD_TWSE_TICK_VERSION: (date(2026, 11, 23), date(2026, 12, 31)),
+    ENTRY_RENEWAL_TWSE_TICK_VERSION: (date(2026, 12, 1), date(2027, 7, 4)),
 }
 COST_ASSUMPTION_TEXT = (
     "比例費用估算：買、賣手續費各按 0.1425%，賣出股票交易稅按 0.3%；"
@@ -79,7 +83,7 @@ class CostProfile:
             raise ValueError("unsupported trade type")
         if self.tick_rule_version not in TICK_RULE_WINDOWS:
             raise ValueError("unsupported tick rule version")
-        if self.tick_rule_version in {HISTORICAL_TWSE_TICK_VERSION,FORWARD_TWSE_TICK_VERSION} and self.trade_type != 'ordinary':
+        if self.tick_rule_version in {HISTORICAL_TWSE_TICK_VERSION,FORWARD_TWSE_TICK_VERSION,ENTRY_RENEWAL_TWSE_TICK_VERSION} and self.trade_type != 'ordinary':
             raise ValueError('Historical TWSE profile covers ordinary board-lot holdings only')
 
 

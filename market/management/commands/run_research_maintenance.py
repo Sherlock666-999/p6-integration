@@ -76,7 +76,8 @@ class Command(BaseCommand):
             if options['settle_entry_research']:
                 from market.services.research_2330_entry_settlement import run_settlement
                 try:
-                    result['entry_research_settlement']=run_settlement(root,execute=options['execute'])
+                    result['entry_research_settlement']=run_settlement(root,execute=options['execute'],
+                        reconcile_learning=options['retrain_ready'])
                 except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
                     result['entry_research_settlement']=dict(status='blocked_data',
                         missing=['entry_outcome_evidence_invalid'],requests=0,mysql_writes=0,fit_calls=0)

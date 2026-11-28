@@ -312,3 +312,32 @@ def test_forward_adaptive_matrix_is_complete_frozen_and_separate(workspace,monke
         receipt,'withdrawn',observed_at=later,reason='synthetic learning withdrawal')
     rows,counts,contracts,stale=learning._collect(root,3,later,verify=True)
     assert stale==['2026-11-24'] and rows[0]['adaptive_limits'] is None
+
+
+def test_learning_reconciliation_uses_same_bounded_score_cohort(monkeypatch):
+    import sqlite3
+    from datetime import timezone
+    # Isolate the archive selection from the separately tested payload
+    # integrity and original-receipt validation.
+    with sqlite3.connect(':memory:') as con:
+        con.execute(runtime.SQL)
+        base=datetime(2025,1,1,12,tzinfo=timezone.utc)
+        for i in range(255):
+            signal=_utc(base+timedelta(days=i))
+            con.execute('INSERT INTO entry_score VALUES (?,?,?,?,?,?)',
+                (signal,3,'a'*64,signal,'{}',sha([i,3])))
+        cutoff=base+timedelta(days=256)
+        monkeypatch.setattr(runtime,'read_record',lambda row,runs:dict(slot='next_session',
+            signal_at=row[0],version=row[2]))
+        recent,omitted=settlement.bounded_scores(con,{},horizon=3,as_of=cutoff)
+        learned,older=settlement.bounded_scores(con,{},horizon=3,as_of=cutoff,reconcile_learning=True)
+        raw,skipped=settlement.next_session_learning_scores(con,horizon=3,as_of=cutoff)
+        assert len(recent)==60 and omitted==195
+        assert len(learned)==250 and older==skipped==5
+        assert [digest for _,digest in learned]==[row[-1] for row in raw]
+        assert raw[-1][0]==_utc(base+timedelta(days=5))
+        boundary=raw[-1][0]
+        con.execute('INSERT INTO entry_score VALUES (?,?,?,?,?,?)',
+            (boundary,3,'b'*64,boundary,'{}',sha(['boundary'])))
+        with pytest.raises(ValueError):
+            settlement.next_session_learning_scores(con,horizon=3,as_of=cutoff)

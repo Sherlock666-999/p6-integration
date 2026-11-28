@@ -12,12 +12,14 @@ class Command(BaseCommand):
     def add_arguments(self,p):
         p.add_argument('--root',type=Path,required=True)
         p.add_argument('--execute',action='store_true')
+        p.add_argument('--reconcile-learning',action='store_true',
+            help='Re-evaluate the bounded next-session learning cohort from retained evidence; no network.')
 
     def handle(self,*args,**o):
         try:
             if o['execute'] and not getattr(settings,'INTRADAY_READ_ONLY_CACHE',False):
                 raise ValueError('Read-only settings required')
-            result=run_settlement(o['root'],execute=o['execute'])
+            result=run_settlement(o['root'],execute=o['execute'],reconcile_learning=o['reconcile_learning'])
             self.stdout.write(json.dumps(result,ensure_ascii=False,allow_nan=False))
         except (ValueError,TypeError,KeyError,OSError,sqlite3.Error,ArithmeticError):
             raise CommandError('Entry research settlement blocked; no formal predictions or model modified') from None

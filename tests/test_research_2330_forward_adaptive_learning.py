@@ -82,3 +82,31 @@ def test_changed_evidence_discards_candidate(tmp_path,monkeypatch):
     assert out['registered_models']==0 and out['fit_calls']==adaptive.FOLDS+1
     assert out['horizons']['3']['missing']==['training_evidence_changed_discarded']
     assert ResearchRegistry(tmp_path/learning.REGISTRY).status()==[]
+
+
+def test_rolling_cohort_reports_older_scores_and_preserves_order(tmp_path,monkeypatch):
+    from contextlib import closing
+    import sqlite3
+    from market.services.research_price_store import _utc
+    from market.services.research_total_return import TAIPEI
+    base=datetime(2025,1,1,12,tzinfo=timezone.utc)
+    with closing(sqlite3.connect(tmp_path/learning.runtime.ARCHIVE)) as con,con:
+        con.execute(learning.runtime.SQL)
+        for i in range(255):
+            stamp=_utc(base+timedelta(days=i))
+            con.execute('INSERT INTO entry_score VALUES (?,?,?,?,?,?)',
+                (stamp,3,'a'*64,stamp,'{}',sha([i])))
+    monkeypatch.setattr(learning.runtime,'model_runs',lambda *a:{})
+    def record(raw,runs):
+        stamp=datetime.fromisoformat(raw[0]).astimezone(TAIPEI)
+        entry=stamp.date()+timedelta(days=1)
+        return dict(slot=learning.SLOT,context=dict(entry_date=entry.isoformat(),
+            exit_date=(entry+timedelta(days=2)).isoformat()),signal_at=raw[0],version=raw[2],
+            features={},reference_price='1000',output=dict(limit_scenario=dict(status='wait')))
+    monkeypatch.setattr(learning.runtime,'read_record',record)
+    monkeypatch.setattr(learning.settlement,'_adaptive_candidate_records',lambda *a:{'fixed_0':{}})
+    rows,counts,contracts,stale=learning._collect(tmp_path,3,base+timedelta(days=260))
+    assert len(rows)==250 and counts['older_scores_outside_rolling_cohort']==5
+    assert counts['unknown_or_blocked']==250 and not contracts and not stale
+    assert rows[0]['signal_at']==_utc(base+timedelta(days=5))
+    assert rows[-1]['signal_at']==_utc(base+timedelta(days=254))

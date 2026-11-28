@@ -111,6 +111,7 @@ def test_approved_evaluation_runs_distinct_entry_settlement_and_cash_training(tm
         return dict(status='evaluated_research_only' if kwargs['job_kind']=='evaluate' else 'blocked_data',
                     models_trained=0,servable=False)
     def entry(*args,**kwargs):
+        assert kwargs['reconcile_learning'] is True
         calls.append('entry_settlement')
         return dict(status='no_forward_scores',settlement_complete=False)
     monkeypatch.setattr(cmd,'run_maintenance',maintenance)
