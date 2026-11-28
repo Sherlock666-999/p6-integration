@@ -1,5 +1,6 @@
 """Real Windows task API previews; tests never register or run a task."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,9 +14,14 @@ pytestmark = pytest.mark.skipif(not POWERSHELL, reason='Windows PowerShell requi
 
 
 def invoke(root, *arguments):
+    # Keep the original local test budget; hosted preview and isolated stub
+    # processes get a bounded allowance for OS startup, not live scoring.
+    timeout = 30
+    if os.environ.get("WINDOWS_SCHEDULER_HOSTED_QA") == "1":
+        timeout = 90 if "run" in arguments else 120
     return subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
         '-File', str(root / 'ops/v3-daily-prediction.ps1'), *arguments, '-PythonPath', sys.executable],
-        cwd=root, capture_output=True, timeout=30)
+        cwd=root, capture_output=True, timeout=timeout)
 
 
 @pytest.mark.parametrize('exchange', ['TWSE', 'TPEX'])

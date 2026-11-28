@@ -24,7 +24,8 @@ def invoke(project, *arguments):
     return subprocess.run([
         POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
         "-File", str(project / "ops/v3-preview-followup.ps1"), *arguments],
-        cwd=project, env=env, capture_output=True, timeout=45)
+        cwd=project, env=env, capture_output=True,
+        timeout=90 if env.get("WINDOWS_SCHEDULER_HOSTED_QA") == "1" else 45)
 
 
 @pytest.mark.parametrize("daily", [False, True])
@@ -55,7 +56,8 @@ def test_followup_isolated_child_arguments_and_native_exit(tmp_path, daily, acti
     shutil.copy2(ROOT / "ops/v3-preview-followup.ps1", project / "ops/v3-preview-followup.ps1")
     # No pip installation or project packages in the child interpreter.
     subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(work / "v3-qa312-env")],
-                   check=True, capture_output=True, timeout=45)
+                   check=True, capture_output=True,
+                   timeout=90 if os.environ.get("WINDOWS_SCHEDULER_HOSTED_QA") == "1" else 45)
     (project / "manage.py").write_text("""import json, os, sys
 from pathlib import Path
 assert sys.argv[1] == 'run_2330_preview_followup'
