@@ -68,14 +68,18 @@ class Command(BaseCommand):
                             help="Only run within the existing 19:55–20:00 TWSE trading-day window.")
         parser.add_argument("--with-prior-finmind", action="store_true",
                             help="One anonymous prior-session FinMind report for private P4 use.")
-        parser.add_argument("--post-cutoff", action="store_true",
+        windows = parser.add_mutually_exclusive_group()
+        windows.add_argument("--post-cutoff", action="store_true",
                             help="Collect after the prediction cutoff for later signals only.")
+        windows.add_argument("--evening-cycle", action="store_true",
+                             help="Use the integrated evening window with the actual availability clock.")
 
     def handle(self, *args, **options):
         archive = Path(settings.BASE_DIR) / "work/v3-news-observations.sqlite3"
-        if options["post_cutoff"] and not (options["scheduled"] and options["execute"]):
-            raise CommandError("Post-cutoff capture requires scheduled execute mode")
-        start, stop = (time(20), time(23)) if options["post_cutoff"] else (time(19, 55), time(20))
+        if (options["post_cutoff"] or options["evening_cycle"]) and not (options["scheduled"] and options["execute"]):
+            raise CommandError("Extended capture windows require scheduled execute mode")
+        start = time(20) if options["post_cutoff"] else time(19, 55)
+        stop = time(23) if options["post_cutoff"] or options["evening_cycle"] else time(20)
         if options["with_prior_finmind"] and not (options["scheduled"] and options["execute"]):
             raise CommandError("FinMind opt-in applies only to the authorized evening job")
         if options["execute"] and (

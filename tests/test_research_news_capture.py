@@ -101,6 +101,17 @@ def test_captured_bulletin_is_versioned_available_from_receipt_not_announcement(
     assert all(item["metrics"] is None for item in results["horizons"].values())
 
 
+def test_bulletin_received_after_cutoff_cannot_be_used_in_that_signal(tmp_path):
+    store = ResearchNewsStore(tmp_path / "events.sqlite3")
+    cutoff = NOW + timedelta(minutes=5)
+    receipt = cutoff + timedelta(seconds=1)
+    report = capture(store, execute=True, fetch=bulletin, clock=lambda: receipt)
+    assert report["status"] == "committed"
+    assert not capture_history(store, cutoff)
+    assert store.news_as_of(exchange="TWSE", symbol="2330", prediction_at=cutoff) == []
+    assert len(capture_history(store, receipt)) == 1
+
+
 def test_observed_empty_stock_snapshot_is_unknown_direction_not_neutral(tmp_path):
     store = ResearchNewsStore(tmp_path / "events.sqlite3")
     result = capture(store, execute=True, fetch=lambda: bulletin(symbol="2603"), clock=lambda: NOW)

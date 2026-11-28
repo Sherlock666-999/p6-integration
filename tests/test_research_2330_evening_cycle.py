@@ -20,6 +20,7 @@ def test_clock_priority_resume_and_business_status(tmp_path, monkeypatch):
     monday = date(2026, 11, 30)
     now = datetime(2026, 11, 30, 19, 55, tzinfo=TAIPEI)
     launches = []
+    finished = []
     monkeypatch.setattr(cycle, "ResearchCalendarStore", lambda _: SimpleNamespace(
         sessions_as_of=lambda **_: {"status": "available", "sessions": [monday]}))
     monkeypatch.setattr(cycle, "_commands", lambda *_: {step: [step] for step in cycle.PHASES}
@@ -34,6 +35,7 @@ def test_clock_priority_resume_and_business_status(tmp_path, monkeypatch):
         return name, work / name
 
     def finish(child, log, seconds):
+        finished.append(child)
         if child == "official_daily":
             return {"state": "failed", "exit_code": 1}
         if child == "prediction":
@@ -50,9 +52,10 @@ def test_clock_priority_resume_and_business_status(tmp_path, monkeypatch):
 
     report = cycle.run_cycle(tmp_path, clock=lambda: now, wait=wait, start=start, finish=finish)
     assert launches[:3] == [("official_daily", datetime(2026,11,30,19,55).time()),
-                            ("prediction", datetime(2026,11,30,20).time()),
-                            ("market_news", datetime(2026,11,30,20).time())]
+                            ("market_news", datetime(2026,11,30,19,55).time()),
+                            ("prediction", datetime(2026,11,30,20).time())]
     assert launches[3][1] == datetime(2026,11,30,20,10).time()
+    assert finished.index("prediction") < finished.index("market_news")
     assert report["status"] == "failed" and report["can_shutdown"] is False
     assert report["phases"]["minute_and_fixed_settlement"]["state"] == "blocked"
 
@@ -226,7 +229,7 @@ else { exit 9 }
 import json, os, sys
 assert os.environ["DJANGO_SETTINGS_MODULE"] == "config.readonly_acceptance_settings"
 if sys.argv[1] == "capture_2330_research_news":
-    assert sys.argv[2:] == ["--scheduled", "--execute", "--post-cutoff"]
+    assert sys.argv[2:] == ["--scheduled", "--execute", "--evening-cycle"]
     print(json.dumps({"status": "committed", "market_control": {"status": "committed"}}))
 else:
     assert sys.argv[1] == "run_2330_preview_followup"

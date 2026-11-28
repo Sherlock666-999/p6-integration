@@ -274,7 +274,7 @@ def _commands(project, work, day, month_due):
     news = None
     if (official.get("source_authorized") is True and official.get("capture_2330_official_news") is True
             and official.get("project") == str(project) and official.get("exchange") == "TWSE"):
-        news = py("capture_2330_research_news", "--scheduled", "--execute", "--post-cutoff")
+        news = py("capture_2330_research_news", "--scheduled", "--execute", "--evening-cycle")
         if official.get("capture_2330_prior_finmind") is True:
             news.append("--with-prior-finmind")
     fixed = day.isoformat() in {"2026-11-30", "2026-12-02", "2026-12-04"}
@@ -446,6 +446,15 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                 return False
             return steps.get(name, {}).get("state") not in SUCCESS
 
+        def launch_market_news():
+            if not should_run("market_news"):
+                return
+            if commands["market_news"]:
+                launch("market_news")
+            else:
+                steps["market_news"] = {"state": "blocked", "reason": "approved_news_scope_missing"}
+                save()
+
         def wait_until(hour, minute):
             boundary = datetime.combine(day, time(hour, minute), TAIPEI)
             while (seconds := (boundary - clock()).total_seconds()) > 0:
@@ -456,6 +465,11 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
             save()
             if should_run("official_daily"):
                 launch("official_daily")
+            news_before_cutoff = clock() < prediction_cutoff
+            if news_before_cutoff:
+                # Never wait for news before the fixed signal. Receipts that
+                # arrive late remain available only to subsequent research.
+                launch_market_news()
             wait_until(20, 0)
             if should_run("prediction"):
                 if clock() < datetime.combine(day, time(20, 5), TAIPEI):
@@ -467,12 +481,8 @@ def run_cycle(project, *, clock=lambda: datetime.now(timezone.utc), wait=sleep, 
                     save()
             if "official_daily" in active:
                 settle_phase("official_daily", 90)
-            if should_run("market_news"):
-                if commands["market_news"]:
-                    launch("market_news")
-                else:
-                    steps["market_news"] = {"state": "blocked", "reason": "approved_news_scope_missing"}
-                    save()
+            if not news_before_cutoff:
+                launch_market_news()
             wait_until(AFTER_CLOSE_CAPTURE_START.hour, AFTER_CLOSE_CAPTURE_START.minute)
             for name, timeout in (("minute_and_fixed_settlement", 180), ("daily_settlement_and_learning", 900),
                                   ("monthly_retrain", 900)):
