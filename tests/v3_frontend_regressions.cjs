@@ -343,16 +343,19 @@ async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() 
     const limit = data.products.next_limit;
     limit.research_preview = { research_only: true, servable: false, target_date: "2026-11-20",
       price_session: "2026-11-19", reference_price: "2180", expires_at: "2026-11-20T07:00:30Z",
-      rows: [{ horizon: 3, limit_status: "wait" }, { horizon: 5, limit_status: "wait" }] };
+      rows: [{ horizon: 3, limit_status: "wait", context_status: "ready" }, { horizon: 5, limit_status: "blocked_context", context_status: "blocked_calendar" }] };
     limit.research_reference_prices = { research_only: true, servable: false, rows: [
-      { horizon: 3, exploratory_price: "2110", exit_date: "2026-11-24", fixed_discount_price: "2165" },
-      { horizon: 5, exploratory_price: null, exit_date: "2026-11-26", fixed_discount_price: "2165" },
+      { horizon: 3, exploratory_price: "2110", exit_date: "2026-11-24", fixed_discount_price: "2165", expected_net_per_signal_score: 0.003, price_kind: "exploratory" },
+      { horizon: 5, exploratory_price: null, exit_date: null, fixed_discount_price: null },
     ] };
     return response(data);
   });
   r.window.TWStockV3.select(stock()); await flush();
   assert.equal(r.get("v3-limit-status").textContent, "等待驗證");
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("每訊號估計淨報酬"));
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("含未成交"));
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("5 日｜無研究掛單價（持有期資料待確認）"));
   await r.advance(60_000);
   assert.equal(r.get("v3-limit-status").textContent, "盤前紀錄已到期 · 等待驗證");
   assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");

@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 import json
 
+import pytest
+
 from market.services.research_2330_next_preview import SCHEMA, read_preview
 from market.services.research_shadow_models import sha
 
@@ -37,7 +39,8 @@ def test_expired_today_does_not_mask_next_session(tmp_path):
                         show_on_target_date=True)["target_date"] == "2026-12-01"
 
 
-def test_daily_score_pair_reaches_main_plan_without_writes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("five_day_calendar_blocked",[False,True])
+def test_daily_score_pair_reaches_main_plan_without_writes(tmp_path, monkeypatch, five_day_calendar_blocked):
     from datetime import timedelta
     from types import SimpleNamespace
     from market.services import research_2330_entry_runtime as runtime
@@ -58,14 +61,22 @@ def test_daily_score_pair_reaches_main_plan_without_writes(tmp_path, monkeypatch
             for h, version in versions.items()}
     monkeypatch.setattr(runtime, "model_runs", lambda *a: runs)
     monkeypatch.setattr(runtime, "live_input", lambda *a: payload)
-    monkeypatch.setattr(runtime, "context_for_horizon", lambda root, slot, signal, h:
-                        dict(status="ready", entry_date="2026-11-25",
-                             exit_date="2026-11-27" if h == 3 else "2026-12-01"))
+    def context(root, slot, signal, h):
+        if h==5 and five_day_calendar_blocked:
+            return dict(status="blocked_calendar",entry_date=None,exit_date=None,reason="calendar_missing")
+        return dict(status="ready",entry_date="2026-11-25",
+                    exit_date="2026-11-27" if h==3 else "2026-12-01")
+    monkeypatch.setattr(runtime, "context_for_horizon", context)
     def score(run, payload, slot, context):
+        best={"action":"fixed_50","limit_price":"2110","expected_net_per_signal_score":0.003}
+        if context["status"]!="ready":
+            return dict(immediate_entry_scores={"daily_next_open":{"net_return_score":-0.01}},
+                        limit_scenario=dict(status="blocked_context",candidate_price=None,reason=context["reason"],candidates=[]))
         return dict(immediate_entry_scores={"daily_next_open": {"net_return_score": -0.01}},
                     limit_scenario=dict(status="wait", candidate_price=None,
                                         reason="validation_gate_not_passed",
-                                        exploratory_best={"limit_price": "2110"} if run["horizon"] == 3 else None))
+                                        exploratory_best=best if run["horizon"]==3 else None,
+                                        candidates=[best] if run["horizon"]==3 else []))
     monkeypatch.setattr(runtime, "score", score)
     out = runtime.run_current(tmp_path, versions=versions, execute=True,
                               next_session_only=True, clock=lambda: actual)
@@ -78,6 +89,12 @@ def test_daily_score_pair_reaches_main_plan_without_writes(tmp_path, monkeypatch
     assert plan["rows"][0]["candidate_price"] is None and plan["rows"][0]["limit_status"] == "wait"
     assert refs["rows"][0]["exploratory_price"] == "2110"
     assert refs["rows"][1]["exploratory_price"] is None
+    assert refs["rows"][0]["expected_net_per_signal_score"]==0.003
+    assert refs["rows"][0]["price_kind"]=="exploratory"
+    assert refs["rows"][1]["expected_net_per_signal_score"] is None
+    if five_day_calendar_blocked:
+        assert plan["rows"][1]["context_status"]=="blocked_calendar"
+        assert refs["rows"][1]["exit_date"] is None
     assert all(row["conditional_net_win_rate"] is None for row in refs["rows"])
     # An expired file for today must not shadow tomorrow's scheduled score.
     expired = dict(schema=SCHEMA, exchange="TWSE", symbol="2330", research_only=True, servable=False,
