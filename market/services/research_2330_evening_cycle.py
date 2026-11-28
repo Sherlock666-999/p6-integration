@@ -30,6 +30,30 @@ DISPLAY_REASONS = (
 OUTCOME_STATES = {"pending_maturity", "blocked_data", "excluded_holder_action", "observed_price_only_proxy"}
 NO_MONTHLY_SAMPLES = {"missing_features_archive", "missing_labels_archive", "no_observed_target",
                       "insufficient_chronological_training_calibration", "insufficient_purged_training_calibration"}
+TRAINING_CHECKS = {"daily_cash_candidate_training": "cash", "daily_adaptive_candidate_training": "adaptive"}
+TRAINING_STATES = {"blocked_data", "busy", "accumulating_mature_candidate_outcomes", "unchanged_inputs",
+                   "research_candidate_registered", "existing_research_candidate", "ready_to_retrain",
+                   "forward_adaptive_candidate_registered", "existing_forward_adaptive_candidate"}
+
+
+def _training_checks(value):
+    if not isinstance(value, dict):
+        raise ValueError("Invalid training report fields")
+    result = {}
+    for family in ("cash", "adaptive", "monthly_cash"):
+        check = value.get(family, {})
+        horizons = {}
+        for horizon in ("3", "5"):
+            row = check.get("horizons", {}).get(horizon, {})
+            if row.get("status") in TRAINING_STATES:
+                horizons[horizon] = {"status": row["status"]}
+                if type(row.get("validation_gate_passed")) is bool:
+                    horizons[horizon]["validation_gate_passed"] = row["validation_gate_passed"]
+        counts = {key: check[key] for key in ("fit_calls", "models_trained")
+                  if type(check.get(key)) is int and 0 <= check[key] <= 10_000}
+        if horizons or counts:
+            result[family] = {"horizons": horizons, **counts}
+    return result
 
 
 def _outcome_counts(value):
@@ -221,6 +245,13 @@ def _phase_result(name, result):
             result["reason"] = "pending_maturity"
         elif any("blocked_data" in horizon for horizon in counts.values()):
             result["reason"] = "blocked_data"
+    if name == "daily_settlement_and_learning" and len(reports) == 1:
+        checks = _training_checks({label: reports[0].get(key, {}) for key, label in TRAINING_CHECKS.items()})
+        if checks:
+            result["training_checks"] = checks
+    if name == "monthly_retrain" and len(reports) == 1:
+        if checks := _training_checks({"monthly_cash": reports[0]}):
+            result["training_checks"] = checks
     return result
 
 
@@ -294,6 +325,8 @@ def read_cycle_status(work, *, as_of):
                     phase["available_at_prediction_cutoff"] = at_cutoff
                 if counts := _outcome_counts(detail.get("outcome_states_by_horizon", {})):
                     phase["outcome_states_by_horizon"] = counts
+                if checks := _training_checks(detail.get("training_checks", {})):
+                    phase["training_checks"] = checks
                 if name == "minute_and_fixed_settlement" and detail.get("capture_status") in {
                     "original_minutes_already_present", "received_266_bars",
                 }:
@@ -306,7 +339,7 @@ def read_cycle_status(work, *, as_of):
         return {"status": state, "market_date": day.isoformat(), "updated_at": result["updated_at"],
                 "can_shutdown": ready_to_stop,
                 "phases": phases}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, AttributeError, ValueError, KeyError, TypeError):
         return None
 
 

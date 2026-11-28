@@ -339,17 +339,27 @@ with process_lock(Path(sys.argv[1])) as locked:
 
 
 @pytest.mark.parametrize("sibling", ["blocked_data", "busy", "accumulating_mature_candidate_outcomes"])
-def test_registered_candidate_does_not_hide_other_horizon(sibling):
+def test_registered_candidate_does_not_hide_other_horizon(sibling, tmp_path):
     report = {"status": "evaluated_research_only",
               "entry_research_settlement": {"status": "evaluated_research_only"},
               "daily_cash_candidate_training": {"status": "existing_research_candidates"},
               "daily_adaptive_candidate_training": {
-                  "status": "research_candidates_registered",
-                  "horizons": {"3": {"status": "forward_adaptive_candidate_registered"},
+                  "status": "research_candidates_registered", "fit_calls": 4,
+                  "horizons": {"3": {"status": "forward_adaptive_candidate_registered", "validation_gate_passed": False,
+                                     "model_version": "private-artifact"},
                                "5": {"status": sibling}}}}
-    phase = cycle._phase_result("daily_settlement_and_learning", {"state": "checked", "reports": [report]})
+    name = "daily_settlement_and_learning"
+    phase = cycle._phase_result(name, {"state": "checked", "reports": [report]})
     assert phase["state"] == "blocked"
     assert sibling in phase["business_statuses"]
+    now = datetime(2026, 11, 30, 21, tzinfo=TAIPEI)
+    cycle._atomic(tmp_path / f"v3-2330-evening-state-{now.date()}.json", {
+        "schema": cycle.SCHEMA, "market_date": now.date().isoformat(), "updated_at": now.isoformat(),
+        "status": "running", "can_shutdown": False, "phases": {name: phase}})
+    public = next(item for item in cycle.read_cycle_status(tmp_path, as_of=now)["phases"] if item["name"] == name)
+    assert public["training_checks"] == {"adaptive": {"fit_calls": 4, "horizons": {
+        "3": {"status": "forward_adaptive_candidate_registered", "validation_gate_passed": False},
+        "5": {"status": sibling}}}}
 
 
 @pytest.mark.parametrize("phase_name", ["daily_settlement_and_learning", "monthly_retrain"])

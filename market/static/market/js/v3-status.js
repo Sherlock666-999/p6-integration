@@ -459,6 +459,11 @@
         blocked_calendar: "交易日曆無法驗證，未啟動市場作業", closed_session: "今日非交易日，無須執行盤後研究" };
       const outcomeLabels = { observed_price_only_proxy: "已結算", pending_maturity: "待到期",
         blocked_data: "證據不足", excluded_holder_action: "股務事件排除" };
+      const trainingLabels = { cash: "現金報酬模型", adaptive: "自適應選價", monthly_cash: "月度現金報酬模型" };
+      const trainingStates = { blocked_data: "證據不足", accumulating_mature_candidate_outcomes: "累積成熟樣本",
+        busy: "等待其他作業", unchanged_inputs: "沿用既有資料", ready_to_retrain: "可檢查訓練資格",
+        research_candidate_registered: "已保存研究候選", forward_adaptive_candidate_registered: "已保存研究候選",
+        existing_research_candidate: "沿用研究候選", existing_forward_adaptive_candidate: "沿用研究候選" };
       $("v3-evening-summary").textContent = "盤後工作 · " + (summary[cycle.status] || "狀態待確認");
       $("v3-evening-updated").textContent = `最後更新 ${timeText(cycle.updated_at)}${cycle.can_shutdown === true && !cached ? " · 此批工作已結束，可關機" : ""}`;
       list("v3-evening-phases", cycle.phases.filter((phase) => Object.hasOwn(phaseNames, phase.name))
@@ -466,6 +471,13 @@
           const detail = Object.hasOwn(phaseDetails, phase.reason) ? phaseDetails[phase.reason] : null;
           const minutes = phase.verified_minutes === 266 ? "266 根分鐘 K 已確認" : null;
           const heading = [phaseNames[phase.name], detail || phaseStates[phase.state] || "待確認", minutes].filter(Boolean).join(" · ");
+          if (phase.training_checks) {
+            const checks = Object.entries(trainingLabels).flatMap(([family, label]) => [3, 5].flatMap((horizon) => {
+              const status = phase.training_checks[family]?.horizons?.[horizon]?.status;
+              return Object.hasOwn(trainingStates, status) ? [`${label} · ${horizon} 日 ${trainingStates[status]}`] : [];
+            }));
+            return [heading, ...checks];
+          }
           if (phase.name !== "minute_and_fixed_settlement") return [heading];
           const outcomes = [3, 5].flatMap((horizon) => {
             const counts = phase.outcome_states_by_horizon?.[horizon];

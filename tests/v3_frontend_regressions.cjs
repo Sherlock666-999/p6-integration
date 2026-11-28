@@ -204,7 +204,10 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
           { name: "minute_and_fixed_settlement", state: "complete", reason: "pending_maturity", verified_minutes: 266,
             outcome_states_by_horizon: { 3: { observed_price_only_proxy: 3 }, 5: { pending_maturity: 2 } } },
           { name: "market_news", state: "blocked", reason: "approved_news_scope_missing" },
-          { name: "daily_settlement_and_learning", state: "blocked", reason: "accumulating_mature_candidate_outcomes" },
+          { name: "daily_settlement_and_learning", state: "blocked", reason: "accumulating_mature_candidate_outcomes",
+            training_checks: { cash: { horizons: { 3: { status: "blocked_data" } } }, adaptive: { horizons: {
+              3: { status: "forward_adaptive_candidate_registered" }, 5: { status: "accumulating_mature_candidate_outcomes" },
+            } } } },
         ] };
       return response(data);
     }
@@ -227,6 +230,9 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   }
   assert.match(phases, /3 日研究結算 · 已結算 3 個情境/);
   assert.match(phases, /5 日研究結算 · 待到期 2 個情境/);
+  assert.match(phases, /現金報酬模型 · 3 日 證據不足/);
+  assert.match(phases, /自適應選價 · 3 日 已保存研究候選/);
+  assert.match(phases, /自適應選價 · 5 日 累積成熟樣本/);
   assert.ok(r.get("v3-evening-updated").textContent.includes("可關機"));
   assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");
