@@ -150,14 +150,15 @@ def test_corrupt_registry_fails_closed_without_secrets(tmp_path):
     assert "payload" not in response.content.decode()
 
 
-def test_v3_shares_existing_rate_budget_without_disabling_v1():
-    _requests.clear()
-    with override_settings(API_RATE_LIMIT_COUNT=1,API_RATE_LIMIT_WINDOW_SECONDS=60):
-        with override_settings(V3_RESEARCH_ROOT=Path("definitely-not-an-existing-research-directory")):
-            assert Client().get("/api/v3/model-status/").status_code==200
-        response=Client().get("/api/v1/instruments/?q=")
-        assert response.status_code==429
-    _requests.clear()
+def test_research_and_market_have_independent_rate_limits(tmp_path):
+    client = Client()
+    with override_settings(API_RATE_LIMIT_COUNT=1, API_RATE_LIMIT_WINDOW_SECONDS=60, V3_RESEARCH_ROOT=tmp_path):
+        research = "/api/v3/model-status/"
+        market = "/api/v1/instruments/?q="
+        assert client.get(research).status_code == 200
+        assert client.get(research).status_code == 429
+        assert client.get(market).status_code == 200
+        assert client.get(market).status_code == 429
 
 
 def test_past_status_does_not_reveal_later_registered_models(tmp_path):

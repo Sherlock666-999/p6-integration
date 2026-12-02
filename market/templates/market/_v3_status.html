@@ -1,4 +1,4 @@
-<section id="v3-status-panel" class="v3-panel" aria-labelledby="v3-title" aria-busy="false">
+<section id="v3-status-panel" class="v3-panel" aria-labelledby="v3-title" aria-busy="false" data-symbol="{{ research_symbol }}" data-market="{{ research_market }}">
   <header class="v3-heading">
     <div><h2 id="v3-title">研究成果</h2><p id="v3-stock">選擇股票以查看最近保存的狀態</p></div>
     <button id="v3-refresh" class="text-link" type="button" disabled>檢查狀態</button>
@@ -24,7 +24,7 @@
   </section>
   <div class="v3-grid">
     <article class="v3-card" aria-labelledby="v3-now-title">
-      <p class="eyebrow">盤中 · 訊號後 3／5 交易日</p><h3 id="v3-now-title">現在買進</h3>
+      <p class="eyebrow">盤中 · 訊號後 3／5 交易日</p><h3 id="v3-now-title">盤中進場研究</h3>
       <p id="v3-now-status" class="v3-state">等待選股</p>
       <p id="v3-now-reason">選股後讀取模型狀態，不在查詢時訓練。</p>
       <dl class="v3-facts"><div><dt>預期淨報酬</dt><dd id="v3-now-return">—</dd></div><div><dt>下檔風險</dt><dd id="v3-now-risk">—</dd></div></dl>

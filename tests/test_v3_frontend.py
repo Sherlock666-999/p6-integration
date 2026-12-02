@@ -1,19 +1,40 @@
 from pathlib import Path
+from hashlib import sha256
 import shutil
 import subprocess
+from unittest.mock import patch
 
+from django.conf import settings
 from django.test import Client
 import pytest
 
 
 def test_v3_markup_keeps_rules_separate_and_has_no_javascript_fallback():
-    page=Client().get("/").content.decode()
-    assert "規則觀察 · 盤中進場建議" in page
-    assert all(text in page for text in ("v3-status-panel","現在買進","隔日掛單","短期與長期","模型可信度","<noscript>"))
+    with patch("django.db.backends.utils.CursorWrapper.execute", side_effect=AssertionError("HTML shell queried the database")):
+        response = Client().get("/research/?symbol=6488&market=TPEX")
+    assert response.status_code == 200
+    page = response.content.decode()
+    assert all(text in page for text in ("v3-status-panel","盤中進場研究","隔日掛單","短期與長期","模型可信度","<noscript>"))
     assert "v3-intraday-dashboard" in page and "盤中模型與影子觀測" in page
     assert "aria-busy" in page and "正式買賣建議須通過獨立驗證" in page
     assert "v3-research-progress" in page and "v3-progress-3d" in page and "v3-progress-5d" in page
     assert all(text in page for text in ("v3-observation-dashboard","v3-chart-3d","v3-chart-5d","研究模型與觀測圖表","非正式買進建議"))
+    assert 'data-symbol="6488" data-market="TPEX"' in page
+    assert 'href="/?symbol=6488&amp;market=TPEX"' in page
+    assert "market/js/app.js" not in page
+    script = settings.BASE_DIR / "market/static/market/js/v3-status.js"
+    version = sha256(script.read_bytes()).hexdigest()[:16]
+    assert f"/static/market/js/v3-status.js?v={version}" in page
+
+
+def test_invalid_research_selection_keeps_form_and_disables_lookup():
+    client = Client()
+    response = client.get("/research/?symbol=<script>&market=bad")
+    assert response.status_code == 400
+    page = response.content.decode()
+    assert "請輸入有效股票代碼" in page and "v3-status.js" not in page
+    assert "<script>" not in page
+    assert client.post("/research/").status_code == 405
 
 
 def test_v3_frontend_race_cache_and_failure_contract():

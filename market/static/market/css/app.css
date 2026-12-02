@@ -109,6 +109,19 @@ a { color: inherit; }
 .shell { width: min(100% - 48px, 1440px); margin-inline: auto; }
 .page-content { padding-block: 20px 64px; }
 .masthead { display: flex; align-items: center; justify-content: space-between; min-height: 54px; border-bottom: 1px solid var(--divider); }
+.workspace-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 7px 12px; border: 1px solid var(--divider); border-radius: 3px; color: var(--text); background: var(--surface); font-size: .85rem; text-decoration: none; }
+.workspace-link:hover { border-color: var(--muted); background: var(--surface-raised); }
+.quote-source { margin: 8px 0 0; }
+.daily-overview .analysis-list { margin-block: 16px; }
+.workspace-action { min-height: 44px; }
+.market-rule-detail { margin-top: 16px; }
+.research-intro { margin-top: 24px; }
+.research-intro h1 { margin-bottom: 8px; font-size: clamp(1.65rem, 4vw, 2.2rem); }
+.research-intro p, .research-lookup label { color: var(--muted); }
+.research-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.research-lookup label { display: grid; gap: 5px; font-size: .85rem; }
+.research-lookup input, .research-lookup select { min-height: 44px; padding: 7px 10px; border: 1px solid var(--divider); border-radius: 3px; background: var(--surface); color: var(--text); font: inherit; }
+.research-lookup input { width: 9rem; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1rem; font-weight: 720; text-decoration: none; letter-spacing: .04em; }
 .brand-mark { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid var(--muted); color: var(--text); font-size: .78rem; }
 .header-source { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); font-size: .78rem; }
@@ -306,6 +319,8 @@ h1, h2, h3, p { margin-top: 0; }
   .masthead { min-height: 46px; }
   .brand { font-size: .86rem; }
   .header-source { max-width: 48%; text-align: right; font-size: .66rem; }
+  .quote-source { max-width: 100%; text-align: left; }
+  .quote-change { max-width: 16ch; text-align: right; }
   .lookup { margin: 20px 0 16px; }
   .quote-hero { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding-bottom: 20px; }
   .quote-identity h1 { font-size: 1.5rem; }

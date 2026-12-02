@@ -42,9 +42,9 @@ class ApiPolicyMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        is_api = request.path.startswith(("/api/v1/", "/api/v3/"))
-        if is_api:
-            limited = self._rate_limit(request)
+        api_scope = next((prefix for prefix in ("/api/v1/", "/api/v3/") if request.path.startswith(prefix)), None)
+        if api_scope:
+            limited = self._rate_limit(request, api_scope)
             if limited:
                 return limited
         allowed = _METHODS.get(request.path)
@@ -57,20 +57,20 @@ class ApiPolicyMiddleware:
                 headers={"Allow": allowed},
             )
         response = self.get_response(request)
-        if is_api and response.status_code == 404:
+        if api_scope and response.status_code == 404:
             if not _has_json_error_envelope(response):
                 return error_response("NOT_FOUND", "找不到此 API 路徑。", 404)
-        if (is_api or request.path in {"/healthz", "/readyz"}) and response.status_code >= 500 and response.status_code != 503:
+        if (api_scope or request.path in {"/healthz", "/readyz"}) and response.status_code >= 500 and response.status_code != 503:
             return error_response("INTERNAL_ERROR", "伺服器暫時無法處理請求。", 500)
         return response
 
-    def _rate_limit(self, request):
+    def _rate_limit(self, request, api_scope):
         now = monotonic()
         window = settings.API_RATE_LIMIT_WINDOW_SECONDS
         maximum = settings.API_RATE_LIMIT_COUNT
         client = request.META.get("REMOTE_ADDR", "unknown")
         with _lock:
-            events = _requests[client]
+            events = _requests[(api_scope, client)]
             while events and events[0] <= now - window:
                 events.popleft()
             if len(events) >= maximum:

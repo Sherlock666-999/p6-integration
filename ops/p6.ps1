@@ -105,7 +105,7 @@ try {
     }
     $url="http://127.0.0.1:$Port/"
     Write-Host "P6_LOCAL_READY URL=$url"
-    if($OpenBrowser){Start-Process $url}
+    if($OpenBrowser){Start-Process "${url}?symbol=2330&market=TWSE"}
 }
 catch {
     Write-Error $_.Exception.Message

@@ -1,0 +1,38 @@
+{% extends "market/base.html" %}
+{% load static %}
+{% block title %}模型研究{% endblock %}
+{% block content %}
+<main class="shell page-content research-page">
+  <header class="masthead">
+    <a class="brand" href="{{ market_url }}"><span class="brand-mark" aria-hidden="true">M</span>台股觀測室</a>
+    <a class="workspace-link" href="{{ market_url }}">返回市場總覽</a>
+  </header>
+  <section class="research-intro" aria-labelledby="research-title">
+    <h1 id="research-title">模型研究</h1>
+    <p>查閱已保存的模型、歷史評估與事前觀測。正式推薦須通過獨立驗證。</p>
+    <form class="research-lookup" action="{% url 'research' %}" method="get">
+      <label for="research-symbol">股票代碼
+        <input id="research-symbol" name="symbol" value="{{ research_symbol }}" maxlength="12" pattern="[A-Za-z0-9._\-]{1,12}" required>
+      </label>
+      <label for="research-market">市場
+        <select id="research-market" name="market">
+          <option value="TWSE"{% if research_market == 'TWSE' %} selected{% endif %}>上市</option>
+          <option value="TPEX"{% if research_market == 'TPEX' %} selected{% endif %}>上櫃</option>
+        </select>
+      </label>
+      <button class="workspace-link" type="submit">查看研究</button>
+    </form>
+    {% if not research_selection_valid %}
+    <p class="status-line" data-tone="error" role="alert">請輸入有效股票代碼，並選擇上市或上櫃市場。</p>
+    {% endif %}
+  </section>
+  {% if research_selection_valid %}
+    {% include "market/_v3_status.html" %}
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+{% if research_selection_valid %}
+<script defer src="{% static 'market/js/v3-status.js' %}?v=fa85538f21490908"></script>
+{% endif %}
+{% endblock %}

@@ -14,10 +14,11 @@ def test_homepage_renders_market_shell_without_database_queries():
     assert "台股觀測室" in page
     assert f'data-intraday-mode="{settings.INTRADAY_QUOTE_MODE}"' in page
     assert "2330" in page
-    assert "量價圖" in page and "進場建議" in page
-    assert all(label in page for label in ("總覽", "量價與進場", "全球新聞", "持有策略", "研究成果"))
-    assert 'aria-controls="panel-research"' in page
-    assert page.index('id="panel-research"') < page.index('id="v3-status-panel"')
+    assert "量價圖" in page and "日線概況" in page
+    assert all(label in page for label in ("總覽", "量價與進場", "全球新聞", "基本面與持有", "模型研究"))
+    assert 'id="research-link"' in page
+    assert 'id="v3-status-panel"' not in page
+    assert 'id="panel-market"' in page and page.index('id="panel-market"') < page.index('id="entry-title"')
     assert "交易成本" not in page and "損益兩平" not in page
     assert "交易日買入區間" in page
     assert "next-range-value" in page and "next-range-backtest" in page
@@ -28,7 +29,7 @@ def test_local_styles_and_market_script_are_served_and_versioned():
     response = client.get("/")
     page = response.content.decode("utf-8")
     assert response.status_code == 200
-    for asset in ("css/app.css", "js/app.js", "js/v3-status.js"):
+    for asset in ("css/app.css", "js/app.js"):
         source_path = settings.BASE_DIR / "market" / "static" / "market" / asset
         assert source_path.exists()
         version = sha256(source_path.read_bytes()).hexdigest()[:16]
@@ -37,6 +38,7 @@ def test_local_styles_and_market_script_are_served_and_versioned():
         assert client.get(path).status_code == 200
     assert 'src="https://' not in page
     assert 'vendor/chart.umd.min.js' not in page
+    assert "js/v3-status.js" not in page
 
 
 def test_market_frontend_uses_safe_dom_and_only_market_api_routes():

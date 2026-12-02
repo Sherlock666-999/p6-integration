@@ -420,7 +420,7 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     document, window, location: { hash: "" }, history: { pushState(_a, _b, hash) { context.location.hash = hash; } },
     fetch, AbortController, ResizeObserver, Date: TestDate,
     getComputedStyle: () => ({ getPropertyValue(name) { return ({ "--up": "#ef888c", "--down": "#73c8a4", "--flat": "#b7b7b7" })[name] || ""; } }),
-    console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, encodeURIComponent, Promise,
+    console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, URLSearchParams, encodeURIComponent, Promise,
   };
   vm.runInNewContext(appSource, context, { filename: "market/static/market/js/app.js" });
   return { clock, elements, tabs, panels, periods, chartModes, quoteCalls, delayedNews, delayedEntry, delayedRange, fetches: globalThis.__runtimeFetches, listeners };
@@ -433,6 +433,7 @@ async function testQuoteHistoryAndSymbolSwitching() {
   await clock.advance(0);
   await flush();
   assert.equal(elements.get("quote-title").textContent, "2330 台積電");
+  assert.match(elements.get("quote-change").textContent, /較 2026-11-17 收盤 2,150/);
   assert.equal(elements.get("quote-price").textContent, "2,175");
   assert.equal(elements.get("history-source").textContent, "Fugle 歷史日線");
   assert.ok(elements.get("chart-wrap").hidden === false, "real daily OHLC data should render the chart");
@@ -461,10 +462,12 @@ async function testQuoteHistoryAndSymbolSwitching() {
 
 async function testNewsSentimentFollowsSelectedSymbol() {
   const runtime = makeRuntime();
-  const { clock, elements } = runtime;
+  const { clock, elements, fetches } = runtime;
   await flush(); await clock.advance(0); await flush();
+  assert.ok(!fetches.some((url) => /\/api\/v3\/|intraday\/analysis|intraday\/next-range/.test(url)));
   assert.ok(elements.get("news-overall-reason").textContent.includes("台積電 5／3 奈米"));
   assert.ok(elements.get("news-overall-reason").textContent.includes("新聞評估 v1 · 計算 1 次"));
+  await elements.get("tab-market").click(); await flush();
   assert.equal(elements.get("entry-title").textContent, "暫不評級");
   assert.ok(elements.get("entry-preliminary").textContent.includes("個股量價暫估"));
   assert.ok(elements.get("entry-market-factor").textContent.includes("IX0001"));
@@ -493,6 +496,7 @@ async function testDelayedOldNewsResponseCannotOverwriteRapidSymbolSwitch() {
   const runtime = makeRuntime();
   const { clock, elements, delayedNews, delayedEntry } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   delayedNews.set("2603", null);
   delayedEntry.set("2603", null);
   const select = async (symbol) => {
@@ -631,6 +635,7 @@ async function testRateLimitsAreExplainedAndNotMisreportedAsDatabaseFailures() {
   const runtime = makeRuntime({ rateLimitedNews: new Set(["2330"]), rateLimitedEntry: new Set(["2330"]) });
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   assert.ok(elements.get("news-overall-reason").textContent.includes("頻率限制"));
   assert.ok(!elements.get("news-overall-reason").textContent.includes("資料庫讀取失敗"));
   assert.ok(elements.get("entry-explainer").textContent.includes("頻率限制"));
@@ -641,6 +646,7 @@ async function testNextSessionRangeShowsDateAssumptionsAndSwitchesWithStock() {
   const runtime = makeRuntime();
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   assert.equal(elements.get("next-range-value").textContent, "99 – 100 元");
   assert.equal(elements.get("next-range-title").textContent, "本日買入區間");
   assert.ok(elements.get("next-range-status").textContent.includes("2026-11-19"));
@@ -657,6 +663,7 @@ async function testDelayedOldRangeCannotOverwriteNewSelectedStock() {
   const runtime = makeRuntime({ delayedRangeSymbols: new Set(["2330"]) });
   const { clock, elements, delayedRange } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   const search = elements.get("stock-search");
   search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
   await elements.get("search-results").children[0].click(); await flush();

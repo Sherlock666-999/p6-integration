@@ -375,7 +375,7 @@
     $("v3-observation-status").textContent = selected?.exchange === "TWSE" && selected?.symbol === "2330" ? "正在讀取2330已保存的研究觀測…" : "目前僅提供上市2330研究試行；此股尚無本批次觀測。";
     list("v3-observations", ["尚無可顯示的事前觀測；歷史重播與事前結果分開統計。"]);
     $("v3-observation-links").hidden = true;
-    $("v3-stock").textContent = selected ? `${selected.symbol} ${selected.name} · ${selected.exchange === "TPEX" ? "上櫃" : "上市"}` : "選擇股票以查看最近保存的狀態";
+    $("v3-stock").textContent = selected ? [`${selected.symbol} ${selected.name}`.trim(), selected.exchange === "TPEX" ? "上櫃" : "上市"].join(" · ") : "選擇股票以查看最近保存的狀態";
     $("v3-now-status").textContent = $("v3-limit-status").textContent = selected ? "讀取最近狀態…" : "等待選股";
     $("v3-limit-title").textContent = "開盤掛單研究";
     $("v3-now-return").textContent = $("v3-now-risk").textContent = $("v3-limit-price").textContent = "—";
@@ -786,4 +786,7 @@
     } else if (selected) select(selected);
   });
   window.TWStockV3 = Object.freeze({ select, clear });
+  if (panel.dataset?.symbol) {
+    select({ symbol: panel.dataset.symbol, exchange: panel.dataset.market });
+  }
 })();

@@ -79,9 +79,9 @@ def test_long_retry_after_is_not_shortened_to_one_day():
 def test_acceptance_notice_is_visible_only_in_explicit_readonly_mode():
     from django.test import Client
     with override_settings(INTRADAY_READ_ONLY_CACHE=True):
-        assert '唯讀行情驗收' in Client().get('/').content.decode()
+        assert 'id="readonly-acceptance-notice"' in Client().get('/').content.decode()
     with override_settings(INTRADAY_READ_ONLY_CACHE=False):
-        assert '唯讀行情驗收' not in Client().get('/').content.decode()
+        assert 'id="readonly-acceptance-notice"' not in Client().get('/').content.decode()
 
 
 def test_readonly_history_serves_saved_series_without_claiming_refresh():

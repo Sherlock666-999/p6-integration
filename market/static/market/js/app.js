@@ -3,6 +3,11 @@
 
   const $ = (id) => document.getElementById(id);
   const app = $("market-app");
+  const researchLink = $("research-link");
+  if (location.hash === "#research" && researchLink) {
+    location.replace(researchLink.href);
+    return;
+  }
   const mode = app.dataset.intradayMode;
   const realtimeEnabled = mode === "fugle" || mode === "fixture";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -76,7 +81,7 @@
     hotController: null, hotRequest: 0, quoteTimer: null, hotTimer: null, nextHotAt: 0,
     pollDue: new Map(), pollInFlight: new Set(), pollAbort: null, nextProviderAt: 0,
     period: "1m", chartMode: "trend", chartRows: [], intraday: null, holdings: null, point: -1, locked: false,
-    animation: null, tabVersion: 0,
+    animation: null, tabVersion: 0, activeTab: "overview",
   };
 
   class ApiFailure extends Error {
@@ -200,20 +205,15 @@
     return result;
   }
 
-  function previousClose() {
-    const rows = state.history?.results || [];
-    if (!rows.length) return null;
-    const quoteDate = state.quote?.trade_date;
-    const previous = quoteDate ? rows.filter((row) => row.trade_date < quoteDate).at(-1) : rows.at(-2);
-    return previous?.close || null;
-  }
-
   function renderQuoteChange() {
     const last = cents(state.quote?.price || "");
-    const baseText = previousClose();
-    const base = cents(baseText || "");
+    const quoteDate = state.quote?.trade_date;
+    const reference = quoteDate
+      ? state.history?.results?.findLast((row) => row.trade_date && row.trade_date < quoteDate)
+      : null;
+    const base = cents(reference?.close || "");
     if (last === null || base === null || base === 0n) {
-      ui.quoteChange.textContent = baseText ? "漲跌計算資料不完整" : "等待前一交易日收盤價";
+      ui.quoteChange.textContent = last === null ? "—" : "尚無可比較的日線收盤價";
       ui.quoteChange.dataset.direction = "flat";
       return;
     }
@@ -226,7 +226,7 @@
     const arrow = difference > 0n ? "▲" : difference < 0n ? "▼" : "▬";
     const centsMagnitude = magnitude.toString().padStart(3, "0");
     const delta = `${centsMagnitude.slice(0, -2)}.${centsMagnitude.slice(-2)}`;
-    ui.quoteChange.textContent = `${arrow} ${sign}${delta}　${sign}${wholePercent}.${fraction}% · 較前收 ${priceText(baseText)}`;
+    ui.quoteChange.textContent = `${arrow} ${sign}${delta}　${sign}${wholePercent}.${fraction}% · 較 ${reference.trade_date} 收盤 ${priceText(reference.close)}`;
     ui.quoteChange.dataset.direction = difference > 0n ? "up" : difference < 0n ? "down" : "flat";
   }
 
@@ -238,11 +238,11 @@
     ui.quotePrice.textContent = quote?.price ? priceText(quote.price) : "—";
     ui.quoteDetails.hidden = !instrument || !quote;
     renderQuoteChange();
-    ui.quoteState.textContent = !instrument ? "等待選股" : quote?.market_state
-      ? `${quoteStatusText(quote.market_state)} · ${quote.data_mode === "realtime" ? "即時" : quoteStatusText(quote.data_mode)}`
-      : "等待行情";
     const live = quoteIsFresh(quote) && !state.quoteStale;
     const closed = ["closed", "delayed_close"].includes(quote?.market_state);
+    ui.quoteState.textContent = !instrument ? "等待選股" : quote?.market_state
+      ? `${quoteStatusText(quote.market_state)} · ${closed ? "來源最後成交" : quote.data_mode === "realtime" ? "即時來源" : quoteStatusText(quote.data_mode)}`
+      : "等待行情";
     $("provider-label").textContent = quote?.source
       ? `${quote.source}${closed ? " · 已收盤（來源最後成交）" : live ? " · 即時更新中" : " · 顯示最近有效資料"}`
       : realtimeEnabled ? "即時行情來源待確認" : "目前顯示盤後日行情";
@@ -330,7 +330,8 @@
 
   function clearSelection() {
     state.selected = null;
-    window.TWStockV3?.clear();
+    stopMarketAnalysis();
+    if (researchLink) researchLink.href = "/research/";
     state.quote = null;
     state.quoteStale = false;
     state.history = null;
@@ -383,11 +384,16 @@
 
   function selectInstrument(instrument) {
     closeSearch();
+    stopMarketAnalysis();
     if (state.holdingsPollTimer) window.clearTimeout(state.holdingsPollTimer);
     if (state.intradayPollTimer) window.clearTimeout(state.intradayPollTimer);
     ui.search.value = instrument.symbol;
     state.selected = instrument;
-    window.TWStockV3?.select(instrument);
+    if (researchLink) {
+      researchLink.href = "/research/?" + new URLSearchParams({
+        symbol: instrument.symbol, market: instrument.exchange,
+      });
+    }
     state.quote = null;
     state.quoteStale = false;
     state.history = null;
@@ -412,8 +418,7 @@
     loadHoldings(instrument.symbol, instrument.exchange);
     if (state.period === "intraday") loadIntraday(instrument.symbol, instrument.exchange);
     loadNews(instrument.symbol);
-    loadEntry(instrument.symbol, instrument.exchange);
-    loadNextRange(instrument.symbol, instrument.exchange);
+    loadMarketAnalysis();
     if (realtimeEnabled) scheduleQuotePoll();
     else loadQuote(instrument.symbol, false);
   }
@@ -692,6 +697,25 @@
     $("market-daily-volume").textContent = row?.volume_shares == null ? "待同步" : `${lotsText(row.volume_shares)} 張`;
   }
 
+  function renderDailyOverview(rows) {
+    const date = $("daily-overview-date");
+    if (!date) return;
+    const latest = rows.at(-1);
+    date.textContent = latest ? "日線日期 " + (latest.trade_date || "未提供") : "目前沒有可用日線";
+    $("daily-overview-close").textContent = priceText(latest?.close);
+    for (const length of [5, 20]) {
+      const closes = rows.slice(-length).map((row) => numberValue(row.close));
+      const average = closes.length === length && closes.every((value) => value !== null)
+        ? (closes.reduce((sum, value) => sum + value, 0) / length).toFixed(2) : null;
+      $("daily-overview-ma" + length).textContent = priceText(average);
+    }
+    const windowRows = rows.slice(-20);
+    const highs = windowRows.map((row) => numberValue(row.high));
+    const lows = windowRows.map((row) => numberValue(row.low));
+    $("daily-overview-range").textContent = windowRows.length === 20 && [...highs, ...lows].every((value) => value !== null)
+      ? priceText(Math.max(...highs)) + "／" + priceText(Math.min(...lows)) : "—";
+  }
+
   function historyDescription(payload, rows) {
     const count = Number.isInteger(payload.available_count) ? payload.available_count : rows.length;
     const start = payload.available_start_date || payload.start_date || "未提供";
@@ -719,6 +743,7 @@
     ui.historySource.textContent = "來源待查";
     ui.historyDetails.textContent = "資料日期與更新來源會在查詢後顯示。";
     setSummary(null);
+    renderDailyOverview([]);
     setStatus(ui.historyStatus, message);
   }
 
@@ -945,12 +970,12 @@
   }
 
   function renderHistory() {
-    if (state.period === "intraday") {
-      renderIntradayChart();
-      return;
-    }
     const payload = state.history;
     if (!payload || !Array.isArray(payload.results)) {
+      if (state.period === "intraday") {
+        renderIntradayChart();
+        return;
+      }
       ui.chartWrap.hidden = true;
       ui.intradayUnavailable.hidden = state.period !== "intraday";
       ui.historyTable.hidden = true;
@@ -960,6 +985,7 @@
     historyDescription(payload, allRows);
     const latest = allRows.at(-1) || null;
     setSummary(latest);
+    renderDailyOverview(allRows);
     renderQuote();
     if (latest && latest.volume_shares != null) $("market-daily-volume").textContent = `${lotsText(latest.volume_shares)} 張`;
     if (latest) setStatus(ui.historyStatus, `最新日線 ${latest.trade_date || "日期未提供"}；資料來自 ${payload.source || "未提供來源"}。`, "success");
@@ -967,9 +993,7 @@
     const rows = selectRows();
     renderHistoryTable(rows);
     if (state.period === "intraday") {
-      ui.chartWrap.hidden = true;
-      ui.intradayUnavailable.hidden = false;
-      ui.chartReadout.textContent = "即時最後成交價已顯示於頁首；分鐘 K 線與成交量尚未同步。";
+      renderIntradayChart();
       return;
     }
     ui.intradayUnavailable.hidden = true;
@@ -1601,7 +1625,28 @@
     ui.nextRangeBacktest.textContent = `${payload.trial_status || "固定規則試用"}｜回測 ${backtest.status || "研究中"}。${sampleText} 樣本外觸及 ${test.touch_count || 0}/${test.count || 0}（${pct(test.touch_rate)}）；合理成交 ${test.plausible_fill_count || 0}/${test.count || 0}（${pct(test.plausible_fill_rate)}）；成交後成本平均報酬 ${pct(test.after_cost_mean_return)}；平均／最差最大不利幅度 ${pct(test.mean_max_adverse)}／${pct(test.worst_max_adverse)}；缺少下一交易日日 K ${backtest.missing_next_session_bars || 0} 筆。${backtest.reason || ""}`;
   }
 
+  function stopMarketAnalysis() {
+    state.entryController?.abort();
+    state.rangeController?.abort();
+    window.clearTimeout(state.entryPollTimer);
+    window.clearTimeout(state.rangePollTimer);
+    state.entryPollTimer = state.rangePollTimer = null;
+  }
+
+  function loadMarketAnalysis({ silent = false } = {}) {
+    if (state.activeTab !== "market" || !state.selected || document.hidden) return;
+    const { symbol, exchange } = state.selected;
+    if (!silent) {
+      renderEntry({});
+      setStatus(ui.entryExplainer, "正在讀取已保存的盤中評估…");
+      renderNextRange(null);
+    }
+    loadEntry(symbol, exchange, { silent });
+    loadNextRange(symbol, exchange, { silent });
+  }
+
   async function loadNextRange(symbol, market, { silent = false } = {}) {
+    if (state.activeTab !== "market") return;
     if (state.rangePollTimer) {
       window.clearTimeout(state.rangePollTimer);
       state.rangePollTimer = null;
@@ -1632,6 +1677,7 @@
   }
 
   async function loadEntry(symbol, market, { silent = false } = {}) {
+    if (state.activeTab !== "market") return;
     if (state.entryPollTimer) {
       window.clearTimeout(state.entryPollTimer);
       state.entryPollTimer = null;
@@ -1681,6 +1727,10 @@
   }
 
   function activateTab(name, { push = true, focus = false } = {}) {
+    if (name === "research" && researchLink) {
+      location.replace(researchLink.href);
+      return;
+    }
     const panels = Array.from(document.querySelectorAll("[data-panel]"));
     const selected = panels.find((panel) => panel.dataset.panel === name) || panels[0];
     const current = panels.find((panel) => !panel.hidden);
@@ -1695,6 +1745,10 @@
         state.animation.cancel();
       }
       panels.forEach((panel) => { panel.hidden = panel !== selected; });
+      const previousTab = state.activeTab;
+      state.activeTab = selected.dataset.panel;
+      if (state.activeTab === "market" && previousTab !== "market") loadMarketAnalysis();
+      if (previousTab === "market" && state.activeTab !== "market") stopMarketAnalysis();
       document.querySelectorAll("[data-tab]").forEach((button) => {
         const active = button.dataset.tab === selected.dataset.panel;
         button.setAttribute("aria-selected", String(active));
@@ -1737,7 +1791,7 @@
 
   function panelsTabFromHash(hash) {
     const value = hash.replace(/^#/, "");
-    return ["overview", "market", "news", "holdings", "research"].includes(value) ? value : "";
+    return ["overview", "market", "news", "holdings"].includes(value) ? value : "";
   }
 
   function initChart() {
@@ -1824,8 +1878,7 @@
       loadHot({ silent: true });
       scheduleQuotePoll();
       if (state.selected) loadNews(state.selected.symbol, { silent: true });
-      if (state.selected) loadEntry(state.selected.symbol, state.selected.exchange, { silent: true });
-      if (state.selected) loadNextRange(state.selected.symbol, state.selected.exchange, { silent: true });
+      loadMarketAnalysis({ silent: true });
       if (state.selected) loadHoldings(state.selected.symbol, state.selected.exchange, { silent: true });
       if (state.selected && state.period === "intraday") loadIntraday(state.selected.symbol, state.selected.exchange, { silent: true });
     }
@@ -1842,5 +1895,25 @@
   initTabs();
   initChart();
   loadHot();
-  selectInstrument({ symbol: app.dataset.defaultSymbol || "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
+  const initialSymbol = app.dataset.defaultSymbol || "2330";
+  const initialMarket = app.dataset.defaultMarket || "TWSE";
+  if (initialSymbol === "2330" && initialMarket === "TWSE") {
+    selectInstrument({ symbol: "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
+  } else {
+    const generation = state.searchRequest;
+    ui.search.value = initialSymbol;
+    fetchJson(api.search + "?q=" + encodeURIComponent(initialSymbol)).then((data) => {
+      if (state.searchRequest !== generation || state.selected) return;
+      const instrument = data.results?.find((row) => row.symbol === initialSymbol && row.exchange === initialMarket);
+      if (instrument) selectInstrument(instrument);
+      else {
+        clearSelection();
+        setStatus(ui.quoteStatus, "找不到指定市場的股票，請重新搜尋。", "warning");
+      }
+    }).catch((error) => {
+      if (state.searchRequest !== generation || state.selected) return;
+      clearSelection();
+      setStatus(ui.quoteStatus, apiFailureText("股票", error), "error");
+    });
+  }
 })();

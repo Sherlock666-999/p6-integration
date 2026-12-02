@@ -7,6 +7,7 @@ from market import page_views
 
 urlpatterns = [
     path("", page_views.home, name="home"),
+    path("research/", page_views.research, name="research"),
     path("api/v1/", include("market.urls")),
     path("api/v3/", include("market.v3_urls")),
     path("healthz", views.healthz, name="healthz"),
