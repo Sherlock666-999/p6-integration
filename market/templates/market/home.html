@@ -4,8 +4,8 @@
 {% block content %}
 <main id="market-app" class="shell page-content" data-intraday-mode="{{ intraday_quote_mode }}" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
   <header class="masthead">
-    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="台股觀測室首頁"><span class="brand-mark" aria-hidden="true">M</span>台股觀測室</a>
-    <a id="research-link" class="workspace-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">模型研究 <span aria-hidden="true">↗</span></a>
+    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span>TWStock CORE</a>
+    <a id="research-link" class="workspace-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">研究品質 <span aria-hidden="true">↗</span></a>
   </header>
   {% if readonly_acceptance %}
   <p id="readonly-acceptance-notice" class="status-line">目前使用唯讀資料模式。行情由 Fugle 提供，日線、基本面與新聞使用已保存資料。</p>
@@ -37,6 +37,7 @@
     </div>
     <dl id="quote-details" class="quote-meta" aria-label="報價來源與時間"></dl>
   </section>
+  {% include "market/_probabilistic.html" with forecast_symbol=selected_symbol forecast_market=selected_market %}
 
   <nav class="tabs" role="tablist" aria-label="觀測室功能">
     <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
@@ -51,6 +52,9 @@
         <figcaption class="section-heading chart-heading">
           <div><p class="eyebrow">來源 OHLCV · 價格新臺幣／股</p><h2 id="chart-title">量價圖</h2></div>
           <div class="chart-controls">
+            <label class="chart-window" data-chart-window hidden>分時範圍
+              <select id="chart-span" data-chart-span><option value="all">全日</option><option value="60">最近 60 分鐘</option></select>
+            </label>
             <div class="segmented" role="group" aria-label="圖表期間">
               <button type="button" data-period="intraday" aria-pressed="false">分時</button>
               <button type="button" data-period="5d" aria-pressed="false">5 日</button>
@@ -73,7 +77,8 @@
           <div id="chart-readout" class="chart-readout" role="status" aria-live="polite">選取圖表資料以檢視 OHLC 與成交量。</div>
           <button id="chart-unpin" class="chart-unpin" type="button" hidden>解除鎖定</button>
         </div>
-        <p class="chart-key-help">圖表操作：移入查看 · 點擊固定 · ←／→移動 · Space 固定或解除 · Esc 清除</p>
+        <p class="chart-key-help">滑動或用方向鍵查看。點選或按空白鍵固定，遇預測時間點可同步查看該筆紀錄。</p>
+        <p class="chart-key-help" data-forecast-chart-key hidden>銀白線為行情，虛線為參考價，階梯線為歷次參考價，直線為發布時點，灰帶為該次預測的剩餘時段最低價區間。</p>
         <div class="chart-legend" aria-label="圖例：紅漲、綠跌、灰平；成交量以張顯示。"><span class="legend-up">紅漲</span><span class="legend-down">綠跌</span><span class="legend-flat">灰平</span><span>價格／元</span><span>成交量／張</span></div>
       </figure>
 
@@ -92,6 +97,7 @@
         <button class="text-link workspace-action" type="button" data-open-tab="market">查看歷史明細 →</button>
       </aside>
     </div>
+    <a class="forecast-quality-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}" data-quality-link>查看預測品質與模型研究</a>
     <section class="summary-strip" aria-label="新聞與持有觀察摘要">
       <article><div><p class="eyebrow">個股新聞情緒</p><h2 id="overview-news-sentiment">等待新聞資料</h2><p id="overview-news-reason">選擇股票後依可追溯新聞更新；不代表外資買賣超。</p><details class="indicator-detail"><summary id="overview-news-evidence-label">新聞證據：待評估</summary><p id="overview-news-evidence-reason">選股後依原文支持句逐件判定，不按轉載數加權。</p></details></div><button class="text-link" type="button" data-open-tab="news">新聞明細 →</button></article>
       <article><div><p class="eyebrow">持有觀察 · 1–5 日</p><h2 id="overview-holding-status">待評估</h2><p id="overview-holding-reason">選股後讀取已保存日線與官方資料。</p></div><button class="text-link" type="button" data-open-tab="holdings">查看基本面 →</button></article>
@@ -242,5 +248,6 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script defer src="{% static 'market/js/app.js' %}?v=ad9bf1a8205894bf"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=30c947f9460d922f"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=828a795a68943756"></script>
 {% endblock %}

@@ -1,0 +1,101 @@
+import json
+import re
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from django.conf import settings
+from django.http import JsonResponse
+from django.views.decorators.http import require_GET
+
+from market.services.probabilistic_registry import ForecastRegistry
+from market.services.probabilistic_core import MAPPED_CALIBRATION, MAPPED_EVALUATION, matches_mapped_evaluation
+
+
+def store_root():
+    return Path(getattr(settings,"PROBABILISTIC_CORE_ROOT",settings.BASE_DIR/"work"/"probabilistic-core-v1"))
+
+
+def selected_model(root,symbol,market):
+    path=root/f"{symbol}-validation-v1.json"
+    if not path.is_file():
+        return None
+    metadata=json.loads(path.read_text(encoding="utf-8"))
+    if metadata.get("symbol")!=symbol or metadata.get("market","TWSE")!=market:
+        return None
+    replay=root/f"{symbol}-validation-v1-mapped-ticks.json"
+    skill=root/f"{symbol}-validation-v1-fixed-50-skill.json"
+    if replay.is_file() and metadata.get("model_sha256"):
+        updated=json.loads(replay.read_text(encoding="utf-8"))
+        if matches_mapped_evaluation(metadata,updated):
+            if skill.is_file():
+                comparison=json.loads(skill.read_text(encoding="utf-8"))
+                if matches_mapped_evaluation(metadata,comparison):
+                    return comparison
+            return updated
+    return metadata
+
+
+def settlement_status(row):
+    if row.get("forecast") is None:
+        return "blocked"
+    results=row.get("settlements",{})
+    if "3" in results and "5" in results:
+        return "settled"
+    if row["forecast_type"]=="intraday" and results.get("touch",{}).get("strict_penetration") is False:
+        return "no_assumed_entry"
+    if row["forecast_type"]=="intraday" and results.get("touch",{}).get("price_only") is True:
+        return "price_only_settled"
+    return "partial" if results else "pending"
+
+
+@require_GET
+def forecasts(request,symbol):
+    symbol=symbol.upper()
+    market=request.GET.get("market","TWSE").upper()
+    intraday_slot=request.GET.get("intraday_slot","10:30")
+    if not re.fullmatch(r"[A-Z0-9._-]{1,12}",symbol) or market not in ("TWSE","TPEX"):
+        return JsonResponse({"status":"invalid_instrument"},status=400)
+    if intraday_slot not in ("09:05","10:30","12:00","13:00"):
+        return JsonResponse({"status":"invalid_intraday_slot"},status=400)
+    root=store_root()
+    try:
+        metadata=selected_model(root,symbol,market)
+        registry=ForecastRegistry(root/"forecasts.sqlite3")
+        history=registry.list(symbol,market,limit=40)
+        cumulative=registry.prospective_counts(symbol,market)
+        capture_health=registry.capture_health(symbol,market)
+        version=(metadata or {}).get("model_sha256")
+        calibration=MAPPED_CALIBRATION if (metadata or {}).get("evaluation_version")==MAPPED_EVALUATION else None
+        prospective_quality=(registry.prospective_quality(symbol,market,model_version=version,
+                             calibration_version=calibration,intraday_slot=intraday_slot) if version and calibration else None)
+        view_path=root/f"{symbol}-quality-v1.json"
+        quality=json.loads(view_path.read_text(encoding="utf-8")) if metadata and view_path.is_file() else None
+        if quality and (quality["symbol"]!=symbol or quality["market"]!=market
+                        or quality["model_sha256"]!=metadata["model_sha256"]):
+            quality=None
+    except (OSError,ValueError,sqlite3.Error):
+        return JsonResponse({"symbol":symbol,"market":market,"status":"source_unavailable"},status=503)
+    # Publish view fields only. Capture evidence may contain private receipt details.
+    fields={"forecast_id","symbol","market","forecast_type","track","model_version","calibration_version",
+            "forecast_schema_version","as_of","generated_at","data_cutoff","target_session","forecast",
+            "data_quality_status","evidence_status","blocked_reason","source_hash","input_snapshot_hash",
+            "settlements","data_age_seconds","current_market_price","current_market_price_at","publication_mode"}
+    output=[{k:v for k,v in row.items() if k in fields} for row in history]
+    for row in output:
+        row["settlement_status"]=settlement_status(row)
+    slots={kind:next((row for row in output if row["forecast_type"]==kind),None)
+           for kind in ("opening","intraday")}
+    now=datetime.now(timezone.utc)
+    return JsonResponse({"symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
+                         else "forecast_not_generated" if not history else "available",
+                         "as_of":now.isoformat(),"forecasts":slots,"history":output,
+                         "historical_validation":metadata,"quality_chart":quality,
+                         "prospective_counts":cumulative,
+                         "capture_health":capture_health,
+                         "prospective_quality":prospective_quality,
+                         "prospective_quality_scope":{"model_version":version,"calibration_version":calibration,
+                                                      "intraday_slot":intraday_slot},
+                         "pending_prospective_forecasts_in_history":sum(row["settlement_status"] in ("pending","partial")
+                                                                        for row in output),
+                         "mature_prospective_forecasts_in_history":sum(row["settlement_status"]=="settled" for row in output)})

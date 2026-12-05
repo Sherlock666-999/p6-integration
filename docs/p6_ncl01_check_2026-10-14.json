@@ -26,6 +26,7 @@
       "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File work/run_ncl01_mysql.ps1",
       "result": "7 passed, 10 warnings, 1.91s"
     },
+    
     {
       "name": "frontend regression and syntax",
       "command": "node --check market/static/market/js/app.js; node --check tests/frontend_regressions.cjs; node tests/frontend_regressions.cjs",

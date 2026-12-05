@@ -1,7 +1,11 @@
 __pycache__/
 .pytest_cache/
 .venv/
-work/
+work/*
+!work/train_probabilistic_core_v1.py
+!work/build_probabilistic_quality_view_v1.py
+!work/run_probabilistic_core_cycle.py
+!work/check_probabilistic_browser_v1.py
 work/p1-venv/
 work/p2-venv/
 work/p3-venv/

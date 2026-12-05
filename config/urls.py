@@ -4,10 +4,12 @@ from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 
 from market import views
 from market import page_views
+from market import probabilistic_views
 
 urlpatterns = [
     path("", page_views.home, name="home"),
     path("research/", page_views.research, name="research"),
+    path("api/v4/forecasts/<str:symbol>/", probabilistic_views.forecasts, name="probabilistic-forecasts"),
     path("api/v1/", include("market.urls")),
     path("api/v3/", include("market.v3_urls")),
     path("healthz", views.healthz, name="healthz"),

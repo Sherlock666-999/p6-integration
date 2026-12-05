@@ -23,8 +23,13 @@ def test_maintenance_child_stderr_and_json_survive_scheduler(tmp_path, exit_code
     work.mkdir()
     for name in ("v3-maintenance.ps1", "v3-maintenance-scheduler.ps1"):
         shutil.copy2(ROOT / "ops" / name, ops / name)
+    windows_root = Path(os.environ.get("WINDIR", os.environ.get("SystemRoot", r"C:\Windows")))
+    windows_ps_modules = windows_root / "System32" / "WindowsPowerShell" / "v1.0" / "Modules"
     env = dict(os.environ, FUGLE_API_KEY="", MARKET_DATA_AUTO_REFRESH="0",
                PYTHONIOENCODING="utf-8", RUN_MYSQL_INTEGRATION="NO", TEST_NATIVE_EXIT=str(exit_code))
+    # Windows environment names are case-insensitive, but Python dict keys are
+    # not. Replace the normalized key instead of adding a duplicate spelling.
+    env["PSMODULEPATH"] = str(windows_ps_modules)
     timeout = 90 if env.get("WINDOWS_SCHEDULER_HOSTED_QA") == "1" else 45
     subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(work / "v3-qa312-env")],
                    check=True, capture_output=True, timeout=timeout)

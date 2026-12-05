@@ -4,18 +4,24 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
-  color: #F2F2F2;
-  background: #101010;
-  --bg: #101010;
-  --surface: #171717;
-  --surface-raised: #1d1d1d;
-  --text: #F2F2F2;
-  --muted: #AAAAAA;
-  --divider: #343434;
+  color: var(--text);
+  background: var(--bg);
+  --bg: #090909;
+  --base: #101010;
+  --surface: #141414;
+  --surface-raised: #1C1C1C;
+  --hover: #242424;
+  --divider: #303030;
+  --edge: #484848;
+  --muted: #909090;
+  --secondary: #B5B5B5;
+  --text: #E5E5E5;
+  --numeric: #F5F5F5;
+  --accent: #FFFFFF;
   --up: #EF888C;
   --down: #73C8A4;
   --flat: #B7B7B7;
-  --focus: #f2cc70;
+  --focus: var(--accent);
 }
 
 .v3-panel { margin-block: 28px; padding-block: 22px; border-block: 1px solid var(--divider); }
@@ -65,12 +71,12 @@
 .v3-chart-number { display: block; font-size: clamp(1rem,2vw,1.45rem); font-weight: 620; font-variant-numeric: tabular-nums; }
 .v3-chart-track { display: flex; height: 8px; min-width: 0; overflow: hidden; background: #111; border: 1px solid var(--divider); border-radius: 3px; }
 .v3-chart-segment { display: block; flex: 0 0 auto; height: 100%; max-width: 100%; }
-.v3-chart-settled { background: #91bcb3; }
-.v3-chart-pending { background: #b7a37e; }
-.v3-chart-blocked { background: #bb8796; }
+.v3-chart-settled { background: #d6d6d6; }
+.v3-chart-pending { background: #919191; }
+.v3-chart-blocked { background: #606060; }
 .v3-chart-unknown { background: #777; }
-.v3-chart-c0 { --chart-series: #86a9ce; }
-.v3-chart-c1 { --chart-series: #d8b77d; }
+.v3-chart-c0 { --chart-series: #e5e5e5; }
+.v3-chart-c1 { --chart-series: #9c9c9c; }
 .v3-chart-segment.v3-chart-c0, .v3-chart-segment.v3-chart-c1, .v3-chart-dot.v3-chart-c0, .v3-chart-dot.v3-chart-c1 { background: var(--chart-series); }
 .v3-chart-legend { display: flex; gap: 6px 12px; flex-wrap: wrap; margin-top: 9px; font-size: .73rem; color: var(--muted); }
 .v3-chart-legend-item { display: inline-flex; gap: 6px; align-items: center; }
@@ -100,7 +106,7 @@
 
 * { box-sizing: border-box; }
 html { min-width: 320px; background: var(--bg); scroll-behavior: smooth; }
-body { min-width: 320px; margin: 0; background: linear-gradient(180deg, #161616 0, #101010 430px); color: var(--text); line-height: 1.55; }
+body { min-width: 0; margin: 0; background: var(--bg); color: var(--text); line-height: 1.55; }
 button, input { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .55; }
@@ -360,4 +366,168 @@ h1, h2, h3, p { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; }
+}
+.probability-desk { margin-block: 1.15rem; min-inline-size: 0; }
+.probability-panels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.probability-panel, .probability-quality { padding: .85rem 1rem; min-inline-size: 0; }
+.probability-panel h3 { margin: 0; font-size: 1rem; }
+.probability-panel dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.probability-quality, .legacy-research { margin-block: .75rem; }
+.probability-quality summary, .legacy-research summary { min-block-size: 2.75rem; padding-block: .6rem; cursor: pointer; }
+.probability-quality li { overflow-wrap: anywhere; }
+.probability-figure { margin: .65rem 0; min-inline-size: 0; }
+.probability-figure > div { min-inline-size: 0; height: 200px; }
+@media (max-width: 650px) { .probability-panels { grid-template-columns: minmax(0,1fr); } }
+
+.brand-mark {
+  border-color: var(--edge);
+  border-radius: 7px;
+  background: linear-gradient(140deg, #333, var(--surface));
+  box-shadow: inset 0 1px #ffffff18;
+}
+.probability-desk { margin-block: 1.8rem; }
+.probability-desk > .section-heading { align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; }
+.probability-desk > .section-heading h2 { font-size: clamp(1.15rem,2vw,1.5rem); }
+.probability-desk [data-prob-status] { margin: 0; }
+.forecast-board {
+  display: grid;
+  grid-template-columns: minmax(0,1.12fr) minmax(0,1fr);
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--base);
+}
+.forecast-board > .probability-panel { padding: clamp(1rem,2.7vw,2.3rem); }
+.forecast-open { background: linear-gradient(135deg,var(--surface-raised),var(--surface) 47%); }
+.forecast-intraday { border-inline-start: 1px solid var(--divider); }
+.forecast-board h3 { font-size: 1.06rem; font-weight: 670; }
+.forecast-board [data-prob-label] { margin: .3rem 0 1.15rem; overflow-wrap: anywhere; min-height: 1.5em; }
+.forecast-hero { color: var(--secondary); font-size: .83rem; min-height: 8.1rem; }
+.forecast-hero > div { display: flex; align-items: baseline; gap: .55rem; margin: .15rem 0 .2rem; }
+.forecast-hero strong {
+  color: var(--numeric);
+  font-size: clamp(2.55rem,5.4vw,4.65rem);
+  line-height: 1.04;
+  font-weight: 640;
+  letter-spacing: -.06em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.forecast-intraday .forecast-hero strong { font-size: clamp(2.3rem,4.55vw,3.85rem); }
+.forecast-hero small { font-size: .9rem; }
+.probability-desk.is-loading .forecast-hero strong {
+  display: inline-block;
+  width: 3.1ch;
+  border-radius: 4px;
+  height: .82em;
+  color: transparent;
+  background: var(--divider);
+}
+.forecast-interval { min-height: 6.15rem; margin: .15rem 0 .2rem; }
+.forecast-interval figcaption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .2rem .75rem;
+  color: var(--secondary);
+  font-size: .83rem;
+}
+.forecast-interval figcaption span { color: var(--numeric); font-weight: 620; }
+.forecast-rail { position: relative; height: 3.25rem; margin-inline: 1.15rem; }
+.forecast-rail::before, .forecast-rail > span {
+  position: absolute;
+  top: 50%;
+  border-radius: 2px;
+  content: "";
+  transform: translateY(-50%);
+}
+.forecast-rail::before { inset-inline: 0; background: var(--edge); height: 1px; }
+.forecast-rail > span {
+  left: var(--band-left);
+  width: var(--band-width);
+  min-width: 1px;
+  height: 11px;
+  background: #888;
+  transition: left 300ms ease, width 300ms ease;
+}
+.forecast-rail button {
+  position: absolute;
+  left: var(--marker);
+  top: 0;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.forecast-rail button[data-open-marker="reference"] { top: 26px; }
+.forecast-rail button[data-open-marker="actual"] { top: 13px; width: 24px; z-index: 1; }
+.forecast-rail button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.forecast-rail button::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 2px; height: 16px; background: var(--accent); }
+.forecast-rail button[data-open-marker="reference"]::after {
+  top: 0; background: transparent; border-left: 2px dashed var(--secondary);
+}
+.forecast-rail button[data-open-marker="actual"]::after { bottom: 9px; width: 8px; height: 8px; transform: translateX(-50%) rotate(45deg); }
+.forecast-marker-readout { margin: 0; color: var(--secondary); font-size: .76rem; }
+.forecast-timeline {
+  min-height: 6.15rem;
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: .45rem .75rem;
+  margin: .15rem 0 .2rem;
+}
+.forecast-timeline label { display: grid; gap: .35rem; font-size: .8rem; color: var(--secondary); max-width: 100%; }
+.forecast-timeline select, .forecast-timeline button {
+  max-width: 100%;
+  padding: .4rem .65rem;
+  min-height: 44px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+.forecast-timeline button { margin-top: 1.6rem; }
+.forecast-details { border-top: 1px solid var(--divider); }
+.forecast-details summary { min-height: 44px; padding-block: .65rem; color: var(--secondary); font-size: .82rem; cursor: pointer; }
+.forecast-details[open] > :not(summary) { animation: forecast-reveal 220ms ease-out; }
+@keyframes forecast-reveal { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.forecast-direction-bar { display: flex; gap: 2px; height: 7px; margin: .35rem 0 .65rem; }
+.forecast-direction-bar span { flex-basis: 0; background: var(--numeric); }
+.forecast-direction-bar span:nth-child(2) { background: var(--muted); }
+.forecast-direction-bar span:nth-child(3) { background: #646464; }
+.forecast-facts { margin: .1rem 0 .7rem; font-size: .8rem; }
+.forecast-facts div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: .65rem; padding-block: .3rem; }
+.forecast-facts dt { color: var(--secondary); }
+.forecast-facts dd { margin: 0; text-align: end; }
+.forecast-horizon { margin-top: .5rem; border-top: 1px solid var(--edge); padding-top: .8rem; }
+.forecast-horizon header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .35rem .6rem; }
+.forecast-horizon header p { margin: 0; font-size: .83rem; color: var(--secondary); }
+.forecast-switch button { min-height: 44px; min-width: 48px; transition: background-color 160ms ease,color 160ms ease; }
+.forecast-switch button[aria-pressed="true"] { background: var(--numeric); color: var(--bg); }
+.forecast-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .45rem; margin: .75rem 0 .45rem; }
+.forecast-metrics dt { color: var(--secondary); font-size: .76rem; }
+.forecast-metrics dd { margin: 0; font-size: clamp(1rem,2.3vw,1.6rem); font-weight: 650; color: var(--numeric); }
+.forecast-meter { background: var(--divider); height: 4px; margin-bottom: .8rem; border-radius: 2px; }
+.forecast-meter.is-missing { visibility: hidden; }
+.forecast-meter span { display: block; height: 100%; background: var(--secondary); transform-origin: left; transform: scaleX(var(--fraction,0)); transition: transform 220ms ease; }
+.forecast-risk summary { padding-bottom: .2rem; }
+.probability-quality h3 { margin: .7rem 0 .3rem; font-size: 1rem; }
+.probability-desk :is(button,select,summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.probability-desk button:hover:not([aria-pressed="true"]) { background-color: var(--hover); }
+.probability-desk [hidden] { display: none !important; }
+.forecast-quality-link { display: inline-flex; align-items: center; min-height: 44px; }
+.chart-window { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; font-size: .76rem; color: var(--secondary); }
+.chart-window[hidden], [data-forecast-chart-key][hidden] { display: none; }
+.chart-window select, [data-calibration-horizon] { min-height: 44px; background: var(--surface-raised); color: var(--text); border: 1px solid var(--edge); }
+@media (max-width: 740px) {
+  .forecast-board { grid-template-columns: minmax(0,1fr); }
+  .forecast-intraday { border-inline-start: 0; border-top: 1px solid var(--divider); }
+  .forecast-hero, .forecast-timeline { min-height: 0; margin-bottom: .85rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .probability-desk *, .probability-desk *::after { animation: none !important; transition: none !important; }
 }

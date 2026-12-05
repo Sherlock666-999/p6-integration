@@ -330,6 +330,7 @@
 
   function clearSelection() {
     state.selected = null;
+    document.dispatchEvent(new CustomEvent("core:instrument", {detail: null}));
     stopMarketAnalysis();
     if (researchLink) researchLink.href = "/research/";
     state.quote = null;
@@ -389,6 +390,7 @@
     if (state.intradayPollTimer) window.clearTimeout(state.intradayPollTimer);
     ui.search.value = instrument.symbol;
     state.selected = instrument;
+    document.dispatchEvent(new CustomEvent("core:instrument", {detail: {symbol: instrument.symbol, market: instrument.exchange}}));
     if (researchLink) {
       researchLink.href = "/research/?" + new URLSearchParams({
         symbol: instrument.symbol, market: instrument.exchange,
@@ -855,6 +857,29 @@
     updateReadout(selected.row, state.locked, forming);
   }
 
+  function forecastChartPoints(rows, forecast) {
+    if (!forecast) return [];
+    const times = rows.map(row => Date.parse(row.started_at));
+    const first = times.find(Number.isFinite);
+    const last = times.findLast(Number.isFinite);
+    const records = forecast.sessionHistory || [forecast];
+    return records.flatMap(record => {
+      const cutoff = Date.parse(record.data_cutoff);
+      if (!(cutoff >= first && cutoff <= last + 60000)) return [];
+      const index = times.findIndex(time => time >= cutoff);
+      return [{record,index:index < 0 ? rows.length - 1 : index}];
+    }).sort((a,b) => a.index-b.index);
+  }
+
+  function selectForecastAtPoint(point) {
+    if (state.period !== "intraday") return;
+    const current = state.probabilisticForecast;
+    const match = forecastChartPoints(state.chartRows,current).find(mark => mark.index === point);
+    if (match && match.record.forecast_id !== current.forecast_id) {
+      document.dispatchEvent(new CustomEvent("core:forecast-select",{detail:match.record.forecast_id}));
+    }
+  }
+
   function drawIntradayChart() {
     const canvas = ui.chart;
     const rect = canvas.getBoundingClientRect();
@@ -876,6 +901,23 @@
     const volumeTop = h * .76, volumeBottom = h - 22;
     let min = Math.min(...valid.map((item) => item.l));
     let max = Math.max(...valid.map((item) => item.h));
+    const target = state.probabilisticForecast;
+    const sameSession = target && state.intraday?.trade_date === target.target_session;
+    const observedReference = sameSession ? numberValue(target.forecast?.reference_buy) : null;
+    const bounds = sameSession && target.forecast?.remaining_low_quantiles;
+    const hasBand = Number.isFinite(bounds?.p10) && Number.isFinite(bounds?.p90);
+    const marks = sameSession ? forecastChartPoints(rows,target) : [];
+    const trajectory = marks.filter(({record})=>Number.isFinite(record.forecast?.reference_buy) &&
+      (!target.selectedHistorical || record.data_cutoff<=target.data_cutoff));
+    if (observedReference !== null) {
+      min = Math.min(min, observedReference);
+      max = Math.max(max, observedReference);
+    }
+    if (hasBand) { min = Math.min(min,bounds.p10); max = Math.max(max,bounds.p90); }
+    for (const {record} of trajectory) {
+      min = Math.min(min,record.forecast.reference_buy);
+      max = Math.max(max,record.forecast.reference_buy);
+    }
     if (min === max) { min -= Math.max(.1, min * .005); max += Math.max(.1, max * .005); }
     const pad = (max - min) * .08;
     min -= pad; max += pad;
@@ -896,6 +938,23 @@
       const yy = y(value);
       line(left, yy, right, yy, "#343434");
       ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText(value.toFixed(2), right + 5, yy);
+    }
+    const selectedMark = marks.find(mark=>mark.record.forecast_id===target?.forecast_id);
+    if (hasBand && selectedMark) {
+      const start = xs[selectedMark.index];
+      ctx.fillStyle = "#aaaaaa20";
+      ctx.fillRect(start,y(bounds.p90),right-start,Math.max(1,y(bounds.p10)-y(bounds.p90)));
+    }
+    for (const mark of marks) {
+      ctx.setLineDash([2,3]);
+      line(xs[mark.index],top,xs[mark.index],priceBottom,mark===selectedMark ? "#b5b5b5" : "#616161");
+      ctx.setLineDash([]);
+    }
+    for (let index=1; index<trajectory.length; index+=1) {
+      const a=trajectory[index-1], b=trajectory[index];
+      const start=y(a.record.forecast.reference_buy), end=y(b.record.forecast.reference_buy);
+      line(xs[a.index], start, xs[b.index], start,"#888");
+      line(xs[b.index], start, xs[b.index], end,"#888");
     }
     const maxVolume = Math.max(1, ...valid.map((item) => item.v || 0));
     const barWidth = Math.max(1, Math.min(12, step * .56));
@@ -924,8 +983,16 @@
       for (let i = 1; i < candles.length; i += 1) {
         const a = candles[i - 1], b = candles[i];
         if (a.row.gap || b.row.gap || a.c === null || b.c === null) continue;
-        line(xs[a.index], y(a.c), xs[b.index], y(b.c), b.c > a.c ? up : b.c < a.c ? down : flat, 2);
+        line(xs[a.index], y(a.c), xs[b.index], y(b.c), "#ededed", 2);
       }
+    }
+    if (observedReference !== null) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      line(selectedMark ? xs[selectedMark.index] : left, y(observedReference), right, y(observedReference), "#b5b5b5", 1);
+      ctx.restore();
+      ctx.fillStyle = "#d0d0d0"; ctx.textAlign = "left";
+      ctx.fillText("參考買入價", left + 4, Math.max(top + 7, y(observedReference) - 8));
     }
     line(left, volumeBottom, right, volumeBottom, "#454545");
     ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText("張", right + 8, (volumeTop + volumeBottom) / 2);
@@ -1072,7 +1139,11 @@
 
   function renderIntradayChart() {
     const payload = state.intraday;
-    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    const allRows = Array.isArray(payload?.rows) ? payload.rows : [];
+    const span=Number($("chart-span")?.value);
+    const end=Date.parse(allRows.at(-1)?.started_at);
+    const rows = span && Number.isFinite(end)
+      ? allRows.filter(row=>Date.parse(row.started_at)>end-span*60000) : allRows;
     const bars = rows.filter((row) => !row.gap && numberValue(row.close) !== null);
     if (!payload || !bars.length) {
       ui.chartWrap.hidden = true;
@@ -1714,6 +1785,9 @@
     state.point = -1;
     state.locked = false;
     document.querySelectorAll("[data-period]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.period === period)));
+    for (const control of document.querySelectorAll("[data-chart-window], [data-forecast-chart-key]")) {
+      control.hidden=period!=="intraday";
+    }
     if (period === "intraday" && state.selected) loadIntraday(state.selected.symbol, state.selected.exchange);
     else renderHistory();
   }
@@ -1797,8 +1871,9 @@
   function initChart() {
     document.querySelectorAll("[data-period]").forEach((button) => button.addEventListener("click", () => setPeriod(button.dataset.period)));
     document.querySelectorAll("[data-chart-mode]").forEach((button) => button.addEventListener("click", () => setChartMode(button.dataset.chartMode)));
+    $("chart-span")?.addEventListener("change",renderIntradayChart);
     ui.chart.addEventListener("pointermove", (event) => {
-      if (state.locked || event.pointerType === "touch") return;
+      if (state.locked) return;
       state.point = nearestPoint(event);
       drawChart();
     });
@@ -1814,6 +1889,7 @@
       const wasPoint = state.point;
       state.point = point;
       state.locked = !(wasLocked && wasPoint === point);
+      selectForecastAtPoint(point);
       drawChart();
     });
     ui.chart.addEventListener("keydown", (event) => {
@@ -1826,7 +1902,10 @@
       } else if (event.key === "Escape") {
         state.locked = false;
         state.point = state.chartRows.length - 1;
-      } else state.locked = !state.locked;
+      } else {
+        state.locked = !state.locked;
+        if (state.locked) selectForecastAtPoint(state.point);
+      }
       drawChart();
     });
     ui.chartUnpin.addEventListener("click", () => {
@@ -1892,6 +1971,12 @@
   }
   scheduleNewsRefresh();
 
+  document.addEventListener("core:forecast", event => {
+    const forecast = event.detail;
+    state.probabilisticForecast = forecast && forecast.symbol === state.selected?.symbol &&
+      forecast.market === state.selected?.exchange ? forecast : null;
+    if (state.period === "intraday") drawIntradayChart();
+  });
   initTabs();
   initChart();
   loadHot();

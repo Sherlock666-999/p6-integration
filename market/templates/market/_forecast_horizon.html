@@ -1,0 +1,25 @@
+<section class="forecast-horizon" data-horizon-panel="{{ kind }}" aria-label="{{ entry_caption }}的報酬與風險">
+  <header>
+    <p>{{ entry_caption }}</p>
+    <div class="segmented forecast-switch" role="group" aria-label="持有期間">
+      <button type="button" data-horizon="3" aria-pressed="true">3 日</button>
+      <button type="button" data-horizon="5" aria-pressed="false">5 日</button>
+    </div>
+  </header>
+  <dl class="forecast-metrics" aria-live="polite">
+    <div><dt>獲利機率</dt><dd data-metric="win">—</dd></div>
+    <div><dt>預估淨報酬</dt><dd data-metric="net">—</dd></div>
+    <div><dt>不利情境 P10</dt><dd data-metric="tail">—</dd></div>
+  </dl>
+  <div class="forecast-meter" data-forecast-meter aria-hidden="true"><span></span></div>
+  <details class="forecast-details forecast-risk">
+    <summary>下行風險明細</summary>
+    <dl class="forecast-facts">
+      <div><dt>預估下行損失</dt><dd data-metric="downside">—</dd></div>
+      <div><dt>虧損機率</dt><dd data-metric="loss">—</dd></div>
+      <div><dt>最差 5% 情境平均</dt><dd data-metric="cvar">—</dd></div>
+      <div><dt>有效情境數</dt><dd data-metric="samples">—</dd></div>
+    </dl>
+    <p class="status-line">P10 為淨報酬第 10 百分位，仍可能出現更大的虧損。</p>
+  </details>
+</section>

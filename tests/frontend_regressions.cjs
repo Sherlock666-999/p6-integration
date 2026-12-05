@@ -170,6 +170,11 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
       return [];
     },
     addEventListener(type, callback) { this.listeners ??= new Map(); this.listeners.set(type, callback); },
+    dispatchEvent(event) {
+      const callback = this.listeners?.get(event.type);
+      if (callback) callback.call(this, event);
+      return true;
+    },
   };
   for (const node of elements.values()) node.ownerDocument = document;
   const listeners = new Map();
@@ -416,9 +421,12 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     constructor(...args) { super(...(args.length ? args : [clock.now])); }
     static now() { return clock.now; }
   }
+  class TestCustomEvent {
+    constructor(type, options = {}) { this.type = String(type); this.detail = options.detail ?? null; }
+  }
   const context = {
     document, window, location: { hash: "" }, history: { pushState(_a, _b, hash) { context.location.hash = hash; } },
-    fetch, AbortController, ResizeObserver, Date: TestDate,
+    fetch, AbortController, ResizeObserver, Date: TestDate, CustomEvent: TestCustomEvent,
     getComputedStyle: () => ({ getPropertyValue(name) { return ({ "--up": "#ef888c", "--down": "#73c8a4", "--flat": "#b7b7b7" })[name] || ""; } }),
     console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, URLSearchParams, encodeURIComponent, Promise,
   };

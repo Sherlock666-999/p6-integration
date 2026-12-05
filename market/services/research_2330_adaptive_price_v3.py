@@ -312,6 +312,7 @@ def predict_bundle(bundle, matrix, discounts):
 def selection_gate(prediction):
     return bool(
         prediction["p_fill"] >= MIN_PREDICTED_FILL_PROBABILITY
+        and prediction["p_win_given_fill"] > 0.50
         and prediction["net_given_fill"] > 0.0
         and prediction["expected_net_per_signal"] > 0.0
         and prediction["utility_per_signal"] > 0.0
