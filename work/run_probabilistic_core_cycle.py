@@ -268,7 +268,7 @@ def settle(config,now):
     return dict(settle_registry(config,now,registry),new_unobserved_slots=gaps)
 
 
-def settle_registry(config,now,registry):
+def settle_registry(config,now,registry,*,require_conditional_returns=False):
     """Reuse the validated fee, session and corporate-action policy in research."""
     result_count=0
     action_errors=0
@@ -277,6 +277,8 @@ def settle_registry(config,now,registry):
     _,_,forward_buy,forward_sell=load_protocol()
     for record in registry.pending(config.symbol,config.market):
         if record["forecast"] is None:
+            continue
+        if require_conditional_returns and not record.get("input_snapshot",{}).get("conditional_returns_sha256"):
             continue
         target=datetime.fromisoformat(record["target_session"]).date()
         if target>now.astimezone(TW).date():

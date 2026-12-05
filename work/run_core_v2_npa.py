@@ -4,6 +4,7 @@ from datetime import datetime, time
 import json
 from pathlib import Path
 import re
+import sqlite3
 import sys
 
 WORK=Path(__file__).resolve().parent
@@ -43,7 +44,15 @@ def main():
             WORK/"v3-calendar-observations.sqlite3",now)!="open":
         output={"status":"outside_npa_settlement_window"}
     else:
+        from run_probabilistic_core_cycle import InstrumentConfig,ordinary_band,settle_registry
+        study=ForecastRegistry(ledger_paths(WORK)["five_minute"])
+        try:
+            settlement=settle_registry(InstrumentConfig("2330","TWSE",price_band=ordinary_band),now,study,
+                                       require_conditional_returns=True) if study.path.is_file() else {"new_settlements":0}
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error):
+            settlement={"status":"settlement_sources_unavailable"}
         output=reconcile(WORK,now=now)
+        output["five_minute_settlement"]=settlement
     print(json.dumps(output,ensure_ascii=True))
 
 

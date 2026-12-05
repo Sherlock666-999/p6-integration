@@ -77,6 +77,11 @@ def test_failed_news_is_still_captured_as_exact_core_and_cannot_train(tmp_path):
     ("opening","preopen","core_v2_preopen_research_baseline"),("intraday","core",None)
 ])
 def test_live_capture_reconciles_real_ledger_horizons_without_mutating_core(tmp_path,kind,ledger,mode):
+    from market.services.research_calendar import ResearchCalendarStore
+    events=ResearchCalendarStore(tmp_path/"v3-calendar-observations.sqlite3")
+    events.initialize()
+    events.append_calendar({"exchange":"TWSE","year":2026,"source_url":"https://www.twse.com.tw/calendar",
+                            "closed_dates":[],"fetched_at":CUTOFF.isoformat()},observed_at=CUTOFF)
     source_observation(tmp_path/"news-intelligence-v1.sqlite3")
     registry=ForecastRegistry(ledger_paths(tmp_path)[ledger])
     saved=registry.append(record(kind=kind,mode=mode))

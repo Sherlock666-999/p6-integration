@@ -8,7 +8,10 @@ import tracemalloc
 
 import numpy as np
 
-from train_probabilistic_core_v1 import WORK, PRIOR, ordinary_band, old
+from train_probabilistic_core_v1 import (
+    WORK, PRIOR, historical_buy_cash, historical_sale_cash, ordinary_band, old,
+)
+from market.services.core_v2_five_minute_returns import VERSION, HORIZONS, conditionals, thresholds
 from market.services.probabilistic_core import InstrumentConfig, legal_passive_price
 from decimal import Decimal
 
@@ -29,7 +32,7 @@ PROTOCOL = {
 OUT = WORK / "core-v2"
 
 
-def minute_paths(adapter, cohort, sessions, daily, minutes, cash):
+def minute_paths(adapter, cohort, sessions, daily, minutes, cash, *, research_paths=None):
     paths = []
     for row in cohort:
         pos = row["pos"]
@@ -52,6 +55,11 @@ def minute_paths(adapter, cohort, sessions, daily, minutes, cash):
         resolved={m:float(low[m]) for m in SLOTS}
         action = cash.get(day)
         ref = daily[prior].close-(action.cash_per_old_share if action else 0)
+        if research_paths is not None:
+            # The live decision occurs at :24. Exclude the already-started bar,
+            # but retain a verified, strictly later closing-auction print.
+            after={m:float(low[min(m+1,265)]) for m in SLOTS}
+            research_paths[day.isoformat()]=(row["labels"],after)
         paths.append((pos,day.isoformat(),ref,current,resolved))
     return paths
 
@@ -132,9 +140,125 @@ def bootstrap(folds, cadence):
     return np.quantile(samples,[.025,.975]).tolist()
 
 
+def first_nonwinning_tick(config,day,reference,sale_cash,profile):
+    _,upper=config.price_band(reference)
+    cap=legal_passive_price(config,upper,upper,reference)
+    if cap is None or historical_buy_cash(day,cap,profile)<sale_cash:
+        return None
+    cents=int(cap*100)
+    low=1
+    while low<cents:
+        mid=(low+cents)//2
+        raw=Decimal(mid)/100
+        tick=config.tick(raw)
+        price=raw//tick*tick
+        wins=not price or historical_buy_cash(day,price,profile)<sale_cash
+        if wins:
+            low=mid+1
+        else:
+            cents=mid
+    raw=Decimal(low)/100
+    tick=config.tick(raw)
+    price=raw//tick*tick
+    return price if historical_buy_cash(day,price,profile)>=sale_cash else None
+
+
+def fit_return_curves(config,paths,history,sessions,daily,cash,buy,sell):
+    from datetime import date
+    by_slot={m:{h:{"dates":[],"entries":[],"nonwins":[]} for h in HORIZONS} for m in SLOTS}
+    for pos, key, reference, current, _ in paths:
+        day=date.fromisoformat(key)
+        labels,future=history[key]
+        sales=historical_sale_cash(pos,labels,sessions,daily,cash,sell)
+        for h,amount in sales.items():
+            nonwin=first_nonwinning_tick(config,day,reference,amount,buy)
+            events={}
+            for m in SLOTS:
+                pair=thresholds(config,reference,Decimal(str(current[m])),Decimal(str(future[m])),nonwin)
+                if pair:
+                    events[m]=pair
+            for m in SLOTS:
+                table=by_slot[m][h]
+                matches=[events[s] for s in (m-5,m,m+5) if s in events and (m==s or max(m,s)<265)]
+                if matches:
+                    table["dates"].append(min(pair[0] for pair in matches))
+                    table["entries"].extend(pair[0] for pair in matches)
+                    table["nonwins"].extend(pair[1] for pair in matches if pair[1] is not None)
+    for curve in by_slot.values():
+        for h in HORIZONS:
+            for levels in curve[h].values():
+                levels.sort()
+    return by_slot
+
+
+def evaluate_returns(config,test,price_model,curves,history,sessions,daily,cash,buy,sell):
+    from datetime import date
+    result={h:{} for h in HORIZONS}
+    eligible={h:0 for h in HORIZONS}
+    for pos,key,reference,current,_ in test:
+        labels,future=history[key]
+        sales=historical_sale_cash(pos,labels,sessions,daily,cash,sell)
+        for m in SLOTS:
+            value=forecast(config,reference,current[m],price_model[m])
+            if not value or future[m]>=value[1]:
+                continue
+            level=Decimal(str(value[1]))
+            conditional=conditionals(curves[m],level,current[m])
+            entry=historical_buy_cash(date.fromisoformat(key),level,buy)
+            for h,amount in sales.items():
+                eligible[h]+=1
+                p=conditional[h]["win_probability"]
+                if p is None:
+                    continue
+                y=int(amount>entry)
+                result[h].setdefault(key,[]).append((p,y))
+    return {h:{"days":len(rows),"conditional_labels":eligible[h],
+               "scored":sum(map(len,rows.values())),
+               "brier_date_weighted":float(np.mean([np.mean([(p-y)**2 for p,y in day]) for day in rows.values()]))
+               if rows else None,
+               "observed_win_rate_date_weighted":float(np.mean([np.mean([y for _,y in day]) for day in rows.values()]))
+               if rows else None}
+            for h,rows in result.items()}
+
+
+def export_returns(config,paths,history,sessions,daily,cash,proof,blocks):
+    from run_core_v2_intraday_live import MODEL, MODEL_SHA256
+    price_raw=MODEL.read_bytes()
+    if hashlib.sha256(price_raw).hexdigest()!=MODEL_SHA256:
+        raise ValueError("Frozen five-minute pricing identity mismatch")
+    price=json.loads(price_raw)
+    buy,sell=old.archive.policy.BUY_PROFILE,old.archive.PROFILE
+    folds=[]
+    for block in blocks:
+        cutoff=next(i for i,d in enumerate(sessions) if d.isoformat()>=block["start"])
+        train=[row for row in paths if row[0]<cutoff-10]
+        test=[row for row in paths if block["start"]<=row[1]<=block["end"]]
+        model=fit_return_curves(config,train,history,sessions,daily,cash,buy,sell)
+        folds.append({"fold":block["fold"],"training_dates":len(train),
+            "results":evaluate_returns(config,test,distributions(train),model,history,sessions,daily,cash,buy,sell)})
+        print(json.dumps(folds[-1]),flush=True)
+    if train[-1][1]!=price["train_last_date"] or len(train)!=price["training_dates"]:
+        raise ValueError("Return cohort must match the existing pricing freeze")
+    data={"schema":VERSION,"symbol":config.symbol,"market":config.market,"price_sha256":MODEL_SHA256,
+          "trained_at":datetime.now(timezone.utc).isoformat(),"training_dates":len(train),
+          "train_last_date":train[-1][1],"source_proofs":proof,"fee_versions":[buy.version,sell.version],
+          "track":"historical_reconstructed_development","method":"adjacent actual paths; first full bar after :24",
+          "slots":model}
+    raw=json.dumps(data,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+    path=OUT/"intraday-5m-conditional-returns-v1.json"
+    with path.open("xb") as stream:
+        stream.write(raw)
+    result={"schema":VERSION,"model_sha256":hashlib.sha256(raw).hexdigest(),"folds":folds,
+            "training_dates":len(train),"track":data["track"],"requests":0}
+    with (OUT/"intraday-5m-conditional-returns-validation-v1.json").open("x",encoding="utf-8") as stream:
+        json.dump(result,stream,indent=2,allow_nan=False)
+    print(json.dumps(result),flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--export-deployment",action="store_true")
+    parser.add_argument("--export-returns",action="store_true")
     args=parser.parse_args()
     OUT.mkdir(exist_ok=True)
     protocol_path=OUT/"intraday-cadence-auction-protocol.json"
@@ -151,7 +275,11 @@ def main():
     cohort=old.cohort(adapter,sessions,daily,minutes,index,cash,unknown,[])
     assert len(cohort)==base["eligible_dates"]
     config=InstrumentConfig(adapter.stock_id,"TWSE",price_band=ordinary_band)
-    paths=minute_paths(adapter,cohort,sessions,daily,minutes,cash)
+    history={} if args.export_returns else None
+    paths=minute_paths(adapter,cohort,sessions,daily,minutes,cash,research_paths=history)
+    if args.export_returns:
+        export_returns(config,paths,history,sessions,daily,cash,proof,base["blocks"])
+        return
     if args.export_deployment:
         # Freeze the last already-evaluated fold, including its ten-session purge.
         # Holdout labels never train this deployment snapshot.

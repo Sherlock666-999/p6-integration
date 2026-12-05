@@ -15,10 +15,13 @@ WORK=Path(__file__).resolve().parent
 sys.path.insert(0,str(WORK.parent))
 
 from market.services.core_research_windows import TAIPEI, trading_session
+from market.services.core_v2_five_minute_returns import VERSION as RETURN_VERSION, conditionals
 
 ROOT=WORK/"core-v2"/"intraday-live"
 MODEL=WORK/"core-v2"/"intraday-5m-research-model-v1.json"
 MODEL_SHA256="abc4986543d172473e33ae1d2fd60448a584fe071c1227608b7c5f5a32b82df0"
+RETURN_MODEL=WORK/"core-v2"/"intraday-5m-conditional-returns-v1.json"
+RETURN_VALIDATION=WORK/"core-v2"/"intraday-5m-conditional-returns-validation-v1.json"
 CALENDAR=WORK/"v3-calendar-observations.sqlite3"
 GRANT=WORK/"v3-m1-minute-permission.reviewed.json"
 SOURCE_CACHE="v3-cached-minute-observations.sqlite3"
@@ -51,6 +54,25 @@ def load_model():
         or sorted(map(int,model["slots"]))!=list(MODEL_SLOTS)):
         raise ValueError("Research model integrity mismatch")
     return model
+
+
+def load_return_model(price_model):
+    try:
+        raw=RETURN_MODEL.read_bytes()
+        result=json.loads(raw)
+        validation=json.loads(RETURN_VALIDATION.read_bytes())
+        digest=hashlib.sha256(raw).hexdigest()
+        date=datetime.fromisoformat(result["trained_at"])
+        if (date.utcoffset() is None or result["schema"]!=RETURN_VERSION or validation["schema"]!=RETURN_VERSION
+                or validation["model_sha256"]!=digest or len(validation["folds"])!=3
+                or result["price_sha256"]!=MODEL_SHA256 or result["source_proofs"]!=price_model["source_proofs"]
+                or result["train_last_date"]!=price_model["train_last_date"]
+                or result["training_dates"]!=price_model["training_dates"]
+                or sorted(map(int,result["slots"]))!=list(MODEL_SLOTS)):
+            return None
+        return digest,result
+    except (OSError,ValueError,KeyError,TypeError):
+        return None
 
 
 class Journal:
@@ -194,7 +216,7 @@ def legal_band(config,day,cutoff):
         "corporate_coverage_sha256":actions.get("coverage_sha256")}
 
 
-def forecast_slot(root,journal,model,minute,num,clock):
+def forecast_slot(root,journal,model,minute,num,clock,*,return_model=None):
     from market.services.news_intelligence import research_snapshot
     from market.services.probabilistic_core import InstrumentConfig
     from market.services.probabilistic_registry import ForecastRegistry,digest
@@ -221,6 +243,16 @@ def forecast_slot(root,journal,model,minute,num,clock):
         except (OSError,ValueError,sqlite3.Error):
             pass
     forecast=estimate(model,num,row,config,reference) if row else None
+    version=MODEL_SHA256
+    if forecast and forecast["reference_buy"] is not None and return_model:
+        return_hash,conditional=return_model
+        if datetime.fromisoformat(conditional["trained_at"])<=cutoff:
+            try:
+                forecast["returns"]=conditionals(conditional["slots"][str(num)],forecast["reference_buy"],row.close)
+                version=digest({"price_sha256":MODEL_SHA256,"conditional_returns_sha256":return_hash})
+                inputs["conditional_returns_sha256"]=return_hash
+            except (ValueError,TypeError,KeyError,ArithmeticError):
+                forecast["returns"]=None
     reason=("model_not_available_at_cutoff" if not opened else
             "fresh_committed_minute_missing" if not row else "official_legal_band_missing" if not band else None)
     generated=clock()
@@ -230,7 +262,7 @@ def forecast_slot(root,journal,model,minute,num,clock):
     saved=registry.append(dict(symbol="2330",market="TWSE",forecast_type="intraday",
         track="prospective",target_session=minute.date().isoformat(),nominal_slot=minute.isoformat(),
         publication_mode="core_v2_5m_research", data_cutoff=cutoff,as_of=cutoff,generated_at=generated,
-        model_version=MODEL_SHA256,calibration_version=model["schema"],input_snapshot=inputs,
+        model_version=version,calibration_version=model["schema"],input_snapshot=inputs,
         input_snapshot_hash=digest(inputs),source_hash=digest(inputs),forecast=forecast,
         data_quality_status="partial" if reason and forecast else "blocked" if reason else "inputs_verified",
         evidence_status="insufficient_data" if not forecast else "historical_estimate",
@@ -250,6 +282,7 @@ def run(clock):
     if not phases(now)[0] or trading_session(CALENDAR,now)!="open":
         return {"status":"outside_verified_session","requests":0}
     model=load_model()
+    return_model=load_return_model(model)
     ROOT.mkdir(parents=True,exist_ok=True)
     try:
         with worker_lock(ROOT/LOCK):
@@ -268,7 +301,7 @@ def run(clock):
                         else:
                             requested,revision=False,None
                             try:
-                                outcome=forecast_slot(ROOT,journal,model,minute,num,clock)
+                                outcome=forecast_slot(ROOT,journal,model,minute,num,clock,return_model=return_model)
                             except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                                 outcome="forecast_inputs_unavailable"
                         journal.finish(action,minute,outcome,clock(),requested=requested,revision=revision)
@@ -283,6 +316,7 @@ def preflight(now):
     from market.services.fugle_minute_permission import reviewed_minute_permission
     from market.services.fugle_readonly_control import configured_control
     model=load_model()
+    return_model=load_return_model(model)
     grant=reviewed_minute_permission(settings.FUGLE_API_KEY,GRANT,now=now,scope="m1")
     control=configured_control(settings.FUGLE_API_KEY)
     with closing(sqlite3.connect(control.path.as_uri()+"?mode=ro",uri=True)) as db:
@@ -290,6 +324,7 @@ def preflight(now):
     if scope!=control.account or policy!=control.policy:
         raise ValueError("Shared control scope mismatch")
     return {"status":"ready", "model_sha256":MODEL_SHA256,"training_dates":model["training_dates"],
+            "conditional_returns_sha256":return_model[0] if return_model else None,
             "research_slots":len(model["slots"]),"grant_expires_at":grant["expires_at"].isoformat(),
             "account_shared_quota":json.loads(policy),"requests":0}
 

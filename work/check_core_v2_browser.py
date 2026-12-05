@@ -66,7 +66,8 @@ with sync_playwright() as p:
             panel.locator("summary").focus()
             panel.locator("summary").press("Enter")
             assert panel.get_attribute("open") is not None
-            assert panel.locator("li").count()==3
+            assert panel.locator("[data-cadence-metrics] li").count()==3
+            assert panel.locator("[data-cadence-conditional] li").count()==3
             npa=page.locator("[data-npa-study]")
             npa.wait_for(state="visible")
             npa.locator("summary").press("Enter")

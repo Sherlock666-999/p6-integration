@@ -10,6 +10,12 @@ VERSION = "npa-v1"
 # Predeclared research hypotheses, not estimated impact probabilities.
 RELATION = {"direct": 1.0, "supply_chain": 0.5}
 MATERIALITY = {"low": 0.25, "medium": 0.5, "high": 0.75, "major": 1.0}
+HALF_LIFE_MINUTES = {"opening": 1440, "intraday": 60}
+MAX_NEWS_AGE_MINUTES = 7 * 1440
+L2_PENALTY = 0.05
+FIT_STEPS = 300
+MACRO_SCALE = {"cpi_mom_pct":1.0,"payroll_change_thousand":200.0}
+MACRO_MAX_AGE_MINUTES = 3 * 1440
 WITHDRAWN = {"denied", "retracted", "corrected", "rumour", "negotiating", "unknown"}
 
 
@@ -56,10 +62,15 @@ class Signal:
     negative: float
     stories: tuple
     input_hash: str
+    macro: tuple = (0.0,0.0)
 
     @property
     def active(self):
-        return self.positive > 0 or self.negative > 0
+        return self.directional or any(self.macro)
+
+    @property
+    def directional(self):
+        return self.positive>0 or self.negative>0
 
 
 def news_signal(record, snapshot):
@@ -74,7 +85,7 @@ def news_signal(record, snapshot):
             or snapshot["market"] != record["market"] or snapshot["symbol"] != record["symbol"]
             or clock(snapshot["as_of"]) != cutoff):
         raise ValueError("incompatible evidence snapshot")
-    half_life = 1440 if record["forecast_type"] == "opening" else 60
+    half_life = HALF_LIFE_MINUTES[record["forecast_type"]]
     latest = {}
     for event in snapshot["events"]:
         if (event["market"], event["symbol"]) != (record["market"], record["symbol"]):
@@ -112,7 +123,7 @@ def news_signal(record, snapshot):
             if published > clock(e["received_at"]):
                 raise ValueError("future publication")
             age = (cutoff - published).total_seconds() / 60
-            if age > 7 * 1440 or score == 0:
+            if age > MAX_NEWS_AGE_MINUTES or score == 0:
                 continue
             weight = RELATION[e["relation"]] * MATERIALITY[e["materiality"]] * 2 ** (-age / half_life)
             scores.append(weight * score)
@@ -122,7 +133,22 @@ def news_signal(record, snapshot):
         positive += max(selected, 0)
         negative += max(-selected, 0)
         active.append(story)
-    return Signal(math.log1p(positive), math.log1p(negative), tuple(active), fingerprint(snapshot))
+    macro={}
+    for event in snapshot.get("macro",[]):
+        metric=event["metric"]
+        seen,confirmed=clock(event["received_at"]),clock(event["confirmed_at"])
+        if not seen<=confirmed<=cutoff or metric not in MACRO_SCALE or not finite(event["value"]):
+            raise ValueError("Invalid government series observation")
+        age=(cutoff-seen).total_seconds()/60
+        if age>MACRO_MAX_AGE_MINUTES:
+            continue
+        old=macro.get(metric)
+        if old is None or confirmed>old[0]:
+            scaled=max(-3.0,min(3.0,event["value"]/MACRO_SCALE[metric]))
+            macro[metric]=(confirmed,scaled*2**(-age/1440),event["story_id"])
+    active.extend(value[2] for value in macro.values() if value[1])
+    return Signal(math.log1p(positive),math.log1p(negative),tuple(sorted(set(active))),fingerprint(snapshot),
+                  tuple(macro.get(metric,(None,0))[1] for metric in MACRO_SCALE))
 
 
 @dataclass(frozen=True)
@@ -178,8 +204,11 @@ def sigmoid(x):
     return 1 / (1 + math.exp(-x)) if x >= 0 else math.exp(x) / (1 + math.exp(x))
 
 
-def vector(signal, news):
-    return (1.0, signal.positive, signal.negative) if news else (1.0,)
+def vector(signal, news, *, include_macro=False):
+    if not news:
+        return (1.0,)
+    initial=(1.0, signal.positive, signal.negative)
+    return initial+signal.macro if include_macro else initial
 
 
 def weights(rows):
@@ -187,15 +216,15 @@ def weights(rows):
     return [1 / (len(counts) * counts[row.session]) for row in rows]
 
 
-def estimate(rows, *, news):
+def estimate(rows, *, news, include_macro=False):
     """Deterministic L2 logistic offset fit; fixed penalty and bounded steps."""
-    xs = [vector(row.signal, news) for row in rows]
+    xs = [vector(row.signal,news,include_macro=include_macro) for row in rows]
     ws = weights(rows)
     offsets = [logit(row.base) for row in rows]
-    penalty = 0.05
+    penalty = L2_PENALTY
     coef = [0.0] * len(xs[0])
     step = 1 / (penalty + 0.25 * max(sum(x * x for x in row) for row in xs))
-    for _ in range(300):
+    for _ in range(FIT_STEPS):
         gradient = [penalty * c for c in coef]
         for row, x, w, offset in zip(rows, xs, ws, offsets):
             error = sigmoid(offset + sum(a * b for a, b in zip(coef, x))) - row.outcome
@@ -206,9 +235,10 @@ def estimate(rows, *, news):
 
 
 def candidate_probability(base, signal, coefficients):
-    if not signal.active:
+    if not signal.active or (len(coefficients)==3 and not signal.directional):
         return base
-    return sigmoid(logit(base) + sum(a * b for a, b in zip(coefficients, vector(signal, len(coefficients) == 3))))
+    features=vector(signal,len(coefficients)>1,include_macro=len(coefficients)==5)
+    return sigmoid(logit(base) + sum(a * b for a, b in zip(coefficients,features)))
 
 
 def metrics(rows, coefficients=None):
@@ -275,7 +305,7 @@ def research_preview(record, snapshot, horizon, *, report=None):
         if (report["version"] != VERSION or report["status"] != "research_only"
                 or tuple(report["scope"]) != scope(record, horizon)
                 or clock(report["as_of"]) >= clock(record["data_cutoff"])
-                or len(coefficients) != 3 or not all(finite(c) for c in coefficients)):
+                or len(coefficients) not in {3,5} or not all(finite(c) for c in coefficients)):
             raise ValueError("unusable candidate")
         return dict(result, status="research_only", candidate_win_probability=candidate_probability(p, signal, coefficients),
                     candidate_hash=fingerprint(report))

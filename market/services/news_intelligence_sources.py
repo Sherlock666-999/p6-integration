@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from market.providers.global_news import FEED_BY_KEY, FeedSpec
+from market.services.bls_research_facts import SERIES
 
 
 @dataclass(frozen=True)
@@ -14,9 +15,10 @@ class Source:
     retention: str
     enabled: bool = True
     restriction: str = ""
+    windows: tuple[str,...] = ()
 
 
-POLICY_VERSION = "news-intelligence-rights-20261205-v2"
+POLICY_VERSION = "news-intelligence-rights-v3"
 REVIEWED_DATE = "2026-12-05"
 # Market and code are a pair. Add reviewed symbols here for monthly-revenue
 # capture, rather than extending the shared classifier's vocabulary.
@@ -59,6 +61,11 @@ SOURCES = (
     Source(FeedSpec("bls", "美國勞工統計局", "https://www.bls.gov/feed/bls_latest.rss",
         "https://www.bls.gov/feed/", "https://www.bls.gov/bls/linksite.htm",
         ("bls.gov",), 900), "macro", "title-link", False, False, "title-link"),
+    *(Source(FeedSpec(key,f"BLS · {title}",f"https://api.bls.gov/publicAPI/v1/timeseries/data/{series}",
+        "https://www.bls.gov/audience/developers.htm","https://www.bls.gov/bls/linksite.htm",
+        ("api.bls.gov",),86400),"bls_public_series","derived-facts-link",True,True,"derived-facts-link",
+        restriction="美國 BLS 公開資料。盤前最多一次最新序列查詢，研究只使用確認後觀測值。",windows=("preopen",))
+      for key,(series,_,title) in SERIES.items()),
     *(
         Source(FeedSpec(f"cna-{key}",f"中央通訊社 · {name}",
             f"https://feeds.feedburner.com/rsscna/{key}","https://www.cna.com.tw/about/rss.aspx",

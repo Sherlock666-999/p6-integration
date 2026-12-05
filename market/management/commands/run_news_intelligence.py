@@ -55,7 +55,8 @@ class Command(BaseCommand):
                 confirm_publications(connection)
                 if revised:
                     self.stdout.write(json.dumps({"status":"analysis_revisions","revised_events":revised}))
-                sources=sorted(SOURCES,key=lambda source:source.feed.interval_seconds)
+                sources=sorted((source for source in SOURCES if not source.windows or window in source.windows),
+                               key=lambda source:source.feed.interval_seconds)
 
                 def check_source(source):
                     if stop.exists() or not in_active_window(margin=15):

@@ -286,7 +286,9 @@
         const label=`${kind==="opening" ? "開盤" : "盤中"} ${mode.replace("scheduled_","").replace("core_v2_preopen_research_baseline","08:45")}／${days} 日`;
         const scores=model.active_news_validation;
         item.textContent=scores ? `${label} · 有效新聞的 Brier（CORE／校準／候選） ${metric(scores.core.brier)}／${metric(scores.calibration.brier)}／${metric(scores.news.brier)}` :
-          `${label} · ${model.pairs ?? 0} 筆可配對，尚未估計係數`;
+          model.status==="waiting_for_forward_validation" ?
+            `${label} · 已凍結訓練，前瞻成熟 ${model.counts?.days ?? 0} 日／有效新聞 ${model.counts?.news_days ?? 0} 日` :
+            `${label} · 訓練成熟 ${model.train_counts?.days ?? 0} 日／有效新聞 ${model.train_counts?.news_days ?? 0} 日`;
         return item;
       });
       if (study?.candidate) {
@@ -311,6 +313,17 @@
         const item=document.createElement("li");
         item.textContent=`${interval} 分鐘 · ${stats.dates} 日 · 最低價 MAE ${number(stats.mae_twd)} 元 · 觸價 Brier ${metric(stats.touch_brier)}`;
         return item;
+      }));
+      const conditional=cadence.querySelector("[data-cadence-conditional]");
+      const folds=payload.cadence_research?.conditional_returns_validation || [];
+      conditional.replaceChildren(...folds.map(fold=>{
+        const row=document.createElement("li");
+        const horizons=["3","5"].map(horizon=>{
+          const evidence=fold.results[horizon];
+          return `${horizon} 日 ${evidence.days} 日可評 · Brier ${metric(evidence.brier_date_weighted)}`;
+        });
+        row.textContent=`歷史區塊 ${fold.fold} · ${horizons.join("／")}`;
+        return row;
       }));
     }
     const forward = root.querySelector("[data-prob-prospective]");

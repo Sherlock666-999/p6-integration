@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from market.services.company_announcements import _announcement_key
+from market.services.bls_research_facts import SERIES
 from market.services.core_research_windows import TAIPEI
 from market.services.news_intelligence import digest as news_digest, research_snapshot
 from market.services.news_intelligence_sources import SOURCES
@@ -15,6 +16,8 @@ from market.services.news_probability_adjustment import (
     clock, evaluate, fingerprint, matched_pair, news_signal, probability, research_preview, scope,
 )
 from market.services.probabilistic_registry import ForecastRegistry, canonical, verified_payload
+from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
+from market.services.npa_prospective import fit_once, sample_counts, score_forward
 
 HORIZONS=("3","5")
 SUCCESS={"checked","new_events","not_modified"}
@@ -36,6 +39,20 @@ CREATE TABLE IF NOT EXISTS report (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_fit_per_scope ON report(scope_key) WHERE fitted=1;
 CREATE INDEX IF NOT EXISTS npa_report_scope ON report(scope_key,id DESC);
+CREATE TABLE IF NOT EXISTS prospective_freeze (
+  scope_key TEXT PRIMARY KEY, payload TEXT NOT NULL, sha256 TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prospective_validation (
+  scope_key TEXT PRIMARY KEY REFERENCES prospective_freeze(scope_key), payload TEXT NOT NULL, sha256 TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS npa_freeze_no_update BEFORE UPDATE ON prospective_freeze
+BEGIN SELECT RAISE(ABORT,'immutable NPA freeze'); END;
+CREATE TRIGGER IF NOT EXISTS npa_freeze_no_delete BEFORE DELETE ON prospective_freeze
+BEGIN SELECT RAISE(ABORT,'immutable NPA freeze'); END;
+CREATE TRIGGER IF NOT EXISTS npa_validation_no_update BEFORE UPDATE ON prospective_validation
+BEGIN SELECT RAISE(ABORT,'immutable NPA validation'); END;
+CREATE TRIGGER IF NOT EXISTS npa_validation_no_delete BEFORE DELETE ON prospective_validation
+BEGIN SELECT RAISE(ABORT,'immutable NPA validation'); END;
 CREATE TRIGGER IF NOT EXISTS npa_capture_no_update BEFORE UPDATE ON capture
 BEGIN SELECT RAISE(ABORT,'immutable NPA capture'); END;
 CREATE TRIGGER IF NOT EXISTS npa_capture_no_delete BEFORE DELETE ON capture
@@ -137,11 +154,11 @@ def evidence_snapshot(path,record):
     cutoff=clock(record["data_cutoff"])
     market,symbol=record["market"],record["symbol"]
     base=dict(schema="npa-evidence-v1",market=market,symbol=symbol,as_of=cutoff.isoformat(),
-              coverage="unavailable",events=[],source_health={})
+              coverage="unavailable",events=[],macro=[],source_health={})
     if not path.is_file() or (market,symbol)!=("TWSE","2330"):
         return base
     permitted={key for key,source in SOURCE_BY_KEY.items()
-               if source.enabled and source.research and source.kind in {"TWSE","TPEX"}}
+               if source.enabled and source.research and source.kind in {"TWSE","TPEX","bls_public_series"}}
     try:
         source=research_snapshot(path,market,symbol,cutoff,days=7,confirmed=True)
         if source["schema"]!="news-intelligence-confirmed-v2":
@@ -151,9 +168,26 @@ def evidence_snapshot(path,record):
         if not health.get("twse-announcements"):
             return base
         events=[item for event in source["events"] if (item:=_npa_event(event,cutoff,health)) is not None]
+        macro=[]
+        for event in source["events"]:
+            key=event["source_key"]
+            if key not in SERIES or not health.get(key):
+                continue
+            facts=event.get("facts") or {}
+            series,metric,_=SERIES[key]
+            confirmed=clock(event["commit_observed_at"])
+            received=clock(event["received_at"])
+            if (facts.get("series_id")!=series or facts.get("metric")!=metric
+                    or event["event_id"]!=news_digest([series,facts["reference_period"]])
+                    or facts.get("release_clock")!="not_provided_by_series_api"
+                    or not received<=confirmed<=cutoff):
+                continue
+            macro.append(dict(metric=metric,value=facts["value"],reference_period=facts["reference_period"],
+                story_id=event["event_id"],received_at=received.isoformat(),confirmed_at=confirmed.isoformat(),
+                input_hash=event["input_hash"],source_key=key))
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         return base
-    return dict(base,coverage="usable",events=events)
+    return dict(base,coverage="usable",events=events,macro=macro)
 
 
 def capture_forecast(work,ledger,record,*,now=None):
@@ -182,7 +216,7 @@ def capture_forecast(work,ledger,record,*,now=None):
         previews={}
         for h in HORIZONS:
             key=fingerprint(scope(normalized,h))
-            fitted=db.execute("SELECT payload,sha256 FROM report WHERE scope_key=? AND fitted=1",(key,)).fetchone()
+            fitted=db.execute("SELECT payload,sha256 FROM prospective_freeze WHERE scope_key=?",(key,)).fetchone()
             try:
                 report=_checked(*fitted) if fitted else None
             except (ValueError,TypeError):
@@ -190,7 +224,7 @@ def capture_forecast(work,ledger,record,*,now=None):
             previews[h]=research_preview(normalized,snapshot,h,report=report)
         try:
             signal=news_signal(normalized,snapshot)
-            features={"positive":signal.positive,"negative":signal.negative,"stories":signal.stories}
+            features={"positive":signal.positive,"negative":signal.negative,"stories":signal.stories,"macro":signal.macro}
         except (ValueError, KeyError, TypeError, OverflowError):
             features=None
         payload=dict(evidence=snapshot,evidence_sha256=fingerprint(snapshot),features=features,previews=previews,
@@ -216,19 +250,58 @@ def _mature_outcome(result, now):
     return bool(SHA.fullmatch(result.get("sources_sha256") or ""))
 
 
-def reconcile(work, *, now):
+def _calendar_sessions(work,first,last,now):
+    path=Path(work)/"v3-calendar-observations.sqlite3"
+    if not path.is_file() or path.is_symlink():
+        return {},[]
+    store=ResearchCalendarStore(path)
+    days={}
+    segment=index=0
+    evidence=[]
+    try:
+        while first<=last:
+            end=min(last,first.replace(month=12,day=31))
+            result=store.sessions_as_of(exchange="TWSE",since=first,until=end,prediction_at=now)
+            if result["status"]!="available":
+                segment+=1
+                index=0
+            else:
+                for source in result["sources"]:
+                    validate_calendar_supplements(source,as_of=now)
+                for day in result["sessions"]:
+                    days[day]=(segment,index)
+                    index+=1
+                evidence.extend(result["sources"])
+            first=end+timedelta(days=1)
+    except (OSError,ValueError,sqlite3.Error):
+        return {},[]
+    return days,evidence
+
+
+def _calendar_matched(pairs,calendar):
+    rows=[]
+    for row in pairs:
+        start,end=calendar.get(row.session),calendar.get(row.exit_session)
+        if start and end and start[0]==end[0] and end[1]-start[1]==int(row.scope[4])-1:
+            rows.append(row)
+    return rows
+
+
+def reconcile(work, *, now, fitted_clock=None):
     """Join only already captured forecasts to authoritative immutable outcomes."""
     path=store_path(work)
     if not path.is_file():
         return dict(status="waiting_for_forecasts",captured=0,pairs=0,fitted=0)
-    with closing(_open(path)) as db, db:
-        db.execute("BEGIN")
+    fitted_clock=fitted_clock or (lambda:datetime.now(timezone.utc))
+    with closing(_open(path,writable=True)) as db, db:
+        db.executescript(SCHEMA)
         rows=db.execute("""SELECT forecast_id,ledger,payload,sha256 FROM capture
             WHERE json_type(payload,'$.previews."3".win_probability') IN ('real','integer')
                OR json_type(payload,'$.previews."5".win_probability') IN ('real','integer')
             ORDER BY captured_at,forecast_id""").fetchall()
         existing={(r[0],r[1]):r[2:] for r in db.execute("SELECT forecast_id,horizon,payload,sha256 FROM outcome")}
-        fitted={r[0] for r in db.execute("SELECT scope_key FROM report WHERE fitted=1")}
+        fitted={key:_checked(body,sha) for key,body,sha in db.execute("SELECT scope_key,payload,sha256 FROM prospective_freeze")}
+        completed={r[0] for r in db.execute("SELECT scope_key FROM prospective_validation")}
     ids=defaultdict(list)
     for ident,ledger,*_ in rows:
         if ledger in ledger_paths(work):
@@ -240,6 +313,8 @@ def reconcile(work, *, now):
 
     pairs=defaultdict(list)
     sessions=defaultdict(set)
+    previews=defaultdict(dict)
+    scope_labels={}
     new=[]
     rejected=0
     for ident,ledger,body,sha in rows:
@@ -269,36 +344,48 @@ def reconcile(work, *, now):
             if base is None or record["data_quality_status"]!="inputs_verified":
                 continue
             sessions[key].add(date.fromisoformat(record["target_session"]))
+            scope_labels[key]=scope(record,h)
             if h not in observed or not _mature_outcome(observed[h],now):
                 continue
             try:
                 pairs[key].append(matched_pair(record,snapshot,h,as_of=now))
+                previews[key][ident]=capture["previews"][h]
             except (ValueError,TypeError,KeyError):
                 rejected+=1
 
     reports=[]
-    scope_labels={fingerprint(tuple(value)):value for _,_,body,_ in rows
-                  for value in json.loads(body)["scopes"].values()}
+    freezes=[]
+    validations=[]
+    all_pairs=[row for group in pairs.values() for row in group]
+    calendar,evidence=(_calendar_sessions(work,min(row.session for row in all_pairs),
+                                        max(row.exit_session for row in all_pairs),now) if all_pairs else ({},[]))
     for key, dates in sessions.items():
-        if key in fitted:
+        if key in completed:
             continue
-        observed_days=sorted(dates)
-        # Freeze the split rule on forecast observations, independent of labels.
-        validation_start=observed_days[70] if len(observed_days)>70 else None
-        if validation_start is None:
-            result={"status":"insufficient_pairs","coefficients":None,"pairs":len(pairs[key]),
-                    "validation_start":None}
+        accepted=_calendar_matched(pairs[key],calendar)
+        if key in fitted:
+            result=score_forward(fitted[key],accepted,previews[key])
+            result["train_counts"]=fitted[key]["train_counts"]
+            if result["status"]!="waiting_for_forward_validation":
+                validations.append((key,canonical(result),fingerprint(result)))
         else:
-            result=evaluate(pairs[key],validation_start=validation_start,as_of=now)
-        result.update(scope=scope_labels[key],observed_days=len(observed_days),
-                      validation_start=validation_start.isoformat() if validation_start else None,
-                      reviewed_at=now.isoformat())
-        reports.append((key,canonical(result),fingerprint(result),int(result["status"]=="research_only")))
+            freeze=fit_once(accepted,as_of=now,fitted_clock=fitted_clock,calendar_proof=evidence)
+            if freeze:
+                freezes.append((key,canonical(freeze),fingerprint(freeze)))
+            result=dict(status="waiting_for_forward_validation" if freeze else "insufficient_pairs",
+                        pairs=len(accepted),counts={"days":0,"news_days":0,"both_outcomes":False},
+                        train_counts=sample_counts(accepted),
+                        calendar_excluded=len(pairs[key])-len(accepted),
+                        frozen_at=freeze["as_of"] if freeze else None)
+        result.update(scope=scope_labels[key],observed_days=len(dates),reviewed_at=now.isoformat())
+        reports.append((key,canonical(result),fingerprint(result),0))
     with closing(_open(path,writable=True)) as db, db:
         db.executemany("INSERT OR IGNORE INTO outcome VALUES(?,?,?,?)",new)
+        db.executemany("INSERT OR IGNORE INTO prospective_freeze VALUES(?,?,?)",freezes)
+        db.executemany("INSERT OR IGNORE INTO prospective_validation VALUES(?,?,?)",validations)
         db.executemany("INSERT OR IGNORE INTO report(scope_key,payload,sha256,fitted) VALUES(?,?,?,?)",reports)
-    return dict(status="reconciled",captured=len(rows),new_outcomes=len(new),pairs=sum(map(len,pairs.values())),
-                rejected_labels=rejected,fitted=sum(row[3] for row in reports))
+    return dict(status="reconciled",captured=len(rows),new_outcomes=len(new),pairs=len(_calendar_matched(all_pairs,calendar)),
+                rejected_labels=rejected,fitted=len(freezes),validated=len(validations))
 
 
 def study_status(path):
@@ -321,12 +408,12 @@ def study_status(path):
             candidate=dict(session=item["target_session"],captured_at=item["captured_at"],
                            probabilities={h:item["previews"][h]["candidate_win_probability"] for h in HORIZONS})
         models=[]
-        reports=db.execute("""SELECT r.payload,r.sha256 FROM report r
-            WHERE r.id IN (SELECT coalesce(max(CASE WHEN fitted=1 THEN id END),max(id))
-                           FROM report GROUP BY scope_key) ORDER BY scope_key""")
+        reports=db.execute("""SELECT r.payload,r.sha256 FROM report r WHERE r.fitted=0
+            AND r.id IN (SELECT max(id) FROM report WHERE fitted=0 GROUP BY scope_key) ORDER BY scope_key""")
         for row in reports:
             result=_checked(*row)
-            fields=("scope","status","pairs","counts","observed_days","validation_start",
+            fields=("scope","status","pairs","counts","train_counts","calendar_excluded","frozen_at",
+                    "observed_days","validation_start",
                     "active_news_validation","all_validation","coefficients")
             details={field:result.get(field) for field in fields}
             # Research page needs cohort labels, not internal model fingerprints.

@@ -19,6 +19,7 @@ from market.providers.global_news import FeedError, USER_AGENT, parse_feed
 from market.providers.open_data import _retry_after_seconds
 from market.providers.research_official import decimal_text, source_date
 from market.services.company_announcements import _announcement_key, event_time, parse_announcements
+from market.services.bls_research_facts import public_series_facts
 from market.services.core_research_windows import news_window
 from market.services.news_evidence import directional_signals, evidence_topics, outlook_period
 from market.services.news_financial_facts import extract_disclosed_facts, monthly_facts
@@ -117,7 +118,8 @@ def worker_lock(path):
 
 
 def fetch(source, state):
-    formats={"TWSE":"text/csv","TPEX":"text/csv","monthly_revenue":"application/json"}
+    formats={"TWSE":"text/csv","TPEX":"text/csv","monthly_revenue":"application/json",
+             "bls_public_series":"application/json"}
     headers = {"User-Agent":USER_AGENT,
                "Accept":formats.get(source.kind,"application/rss+xml,application/xml")}
     for header, key in (("If-None-Match","etag"), ("If-Modified-Since","modified")):
@@ -235,6 +237,16 @@ def prepare(source, body, received):
     records=[]
     if source.retention=="reader-index":
         records=list(reader_records(source,body,received))
+    elif source.kind=="bls_public_series":
+        facts=public_series_facts(source,body,received)
+        # A stable reference-period identity prevents repeated market context
+        # from becoming a new story. This is not peer/company sentiment.
+        records=[dict(event_id=digest([facts["series_id"],facts["reference_period"]]),
+            market="TWSE",symbol="2330",published_at=None,title=facts["title"],url=source.feed.feed_url,
+            relation="macro",claim_status="reported",evidence_strength="strong",direction_score=None,
+            event_impact="macro_release",source_quality="official",research_eligible=True,analysis_version="bls-series-v1",
+            surprise=None,facts=facts,evidence_hash=digest(facts),
+            reason="美國勞工統計局公開時間序列。以實際取得版本記錄，保留來源端可能修訂的風險。")]
     elif source.kind=="monthly_revenue":
         records=revenue_records(source,body,received)
     elif source.kind in {"TWSE","TPEX"}:

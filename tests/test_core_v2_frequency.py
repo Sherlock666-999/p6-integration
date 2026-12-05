@@ -52,7 +52,8 @@ def test_capture_journal_uses_post_write_clock_and_prevents_duplicate_slots(tmp_
     assert not journal.committed("second",stamp(9,5,30))
 
 
-def test_research_slot_replays_private_receipt_with_real_ingest_and_separate_ledger(tmp_path,monkeypatch):
+@pytest.mark.parametrize("with_return_model",[False,True])
+def test_research_slot_replays_private_receipt_with_real_ingest_and_separate_ledger(tmp_path,monkeypatch,with_return_model):
     from market.providers.minute_candles import MinuteSourceResponse
     from market.services.fugle_minute_permission import MINUTE_URL
     from market.services.probabilistic_registry import ForecastRegistry
@@ -78,11 +79,18 @@ def test_research_slot_replays_private_receipt_with_real_ingest_and_separate_led
     model={"schema":"core-v2-5m-empirical-v1","trained_at":stamp(8,0).isoformat(),
            "training_dates":659,"slots":{"5":{"low":[-.02,-.01,0],"quantiles":[-.02,-.01,0]}}}
     monkeypatch.setattr(live,"legal_band",lambda *_:(Decimal(2030),Decimal(2260),Decimal(2485),{}))
-    assert live.forecast_slot(tmp_path,journal,model,local,5,lambda:local+timedelta(seconds=25))=="saved_research_forecast"
+    curve={h:{"dates":[.95]*20,"entries":[.95]*20,"nonwins":[.98]*8} for h in ("3","5")}
+    optional=("frozen-returns",{"trained_at":stamp(8,0).isoformat(),"slots":{"5":curve}}) if with_return_model else None
+    assert live.forecast_slot(tmp_path,journal,model,local,5,lambda:local+timedelta(seconds=25),
+                              return_model=optional)=="saved_research_forecast"
     result=ForecastRegistry(tmp_path/"forecasts.sqlite3").list("2330","TWSE","intraday")[0]
     assert result["publication_mode"]=="core_v2_5m_research"
     assert result["forecast"]["touch_probability"]>=result["forecast"]["strict_penetration_probability"]
-    assert result["forecast"]["returns"] is None
+    if with_return_model:
+        assert result["forecast"]["returns"]["3"]["win_probability"]==.6
+        assert result["forecast"]["returns"]["5"]["samples"]==20
+    else:
+        assert result["forecast"]["returns"] is None
     assert live.forecast_slot(tmp_path,journal,model,local,5,lambda:local+timedelta(seconds=51))=="forecast_deadline_elapsed"
 
 

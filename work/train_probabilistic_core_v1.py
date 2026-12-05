@@ -46,6 +46,20 @@ def transported_net(row, relative_limit, horizon, config, buy_profile):
     return amount/historical_buy_cash(date.fromisoformat(row["entry_date"]),price,buy_profile)-1
 
 
+def historical_sale_cash(entry_index, labels, sessions, daily, cash, sell_profile):
+    result={}
+    for horizon in (3,5):
+        if f"net_h{horizon}" not in labels:
+            continue
+        span=sessions[entry_index:entry_index+horizon]
+        entitled=sum((cash[day].cash_per_old_share for day in span[1:] if day in cash), Decimal(0))
+        exit_date=span[-1]
+        proceeds=old.v1.compute_sell_cash(daily[exit_date].close,1000,trade_date=exit_date,
+                                          unit="board",profile=sell_profile)["cash"]
+        result[str(horizon)]=float(proceeds+1000*entitled)
+    return result
+
+
 def make_sets(config,adapter,data,sessions,daily,minutes,cash,buy_profile,sell_profile):
     opening=[]; intraday=defaultdict(list)
     for d in data:
@@ -57,16 +71,7 @@ def make_sets(config,adapter,data,sessions,daily,minutes,cash,buy_profile,sell_p
             opening.append(dict(pos=i,date=entry.isoformat(),gap=labels["open_gap"],reference=str(reference),
                                 returns={str(h):labels.get(f"net_h{h}") for h in (3,5)}))
         bars=minutes[entry]
-        sell={}
-        for h in (3,5):
-            if f"net_h{h}" not in labels:
-                continue
-            span=sessions[i:i+h]
-            entitled=sum((cash[k].cash_per_old_share for k in span[1:] if k in cash), Decimal(0))
-            exit_date=span[-1]
-            cash_out=old.v1.compute_sell_cash(daily[exit_date].close,1000,trade_date=exit_date,
-                                             unit="board",profile=sell_profile)["cash"]
-            sell[str(h)]=float(cash_out+1000*entitled)
+        sell=historical_sale_cash(i,labels,sessions,daily,cash,sell_profile)
         for slot in CHECKPOINTS:
             cutoff=datetime.combine(entry,time.fromisoformat(slot),adapter.market_timezone)
             held=[b for b in bars if is_future_minute(b.started_at,cutoff) and b.volume_lots>0]

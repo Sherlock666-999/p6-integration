@@ -81,8 +81,18 @@ def cadence_research(symbol,market):
         status="source_unavailable"
     try:
         result=json.loads(path.read_text(encoding="utf-8"))
+        conditional=None
+        report=root/"intraday-5m-conditional-returns-validation-v1.json"
+        if report.is_file():
+            try:
+                candidate=json.loads(report.read_text(encoding="utf-8"))
+                if candidate["schema"]=="core-v2-5m-conditional-returns-v1":
+                    conditional=[{"fold":fold["fold"],"results":fold["results"]} for fold in candidate["folds"]]
+            except (OSError,ValueError,TypeError,KeyError):
+                pass
         return {"track":"historical_reconstructed_development","slots":result["nominal_slots"],
                 "metrics":result["aggregate"],"live_status":status,
+                "conditional_returns_validation":conditional,
                 "latest_research":{field:latest.get(field) for field in
                                    ("nominal_slot","data_cutoff","generated_at","blocked_reason")} if latest else None}
     except (OSError,ValueError,TypeError,KeyError):
