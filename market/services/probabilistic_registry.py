@@ -409,3 +409,17 @@ class ForecastRegistry:
             rows=conn.execute(f"select id,payload from forecast where {where} order by cutoff desc limit ?",
                               (*args,max(1,min(limit,250)))).fetchall()
             return self.with_settlements(conn,rows)
+
+    def by_ids(self,identifiers):
+        """Read authoritative records with settlement evidence from this ledger only."""
+        if not identifiers or not self.path.is_file():
+            return []
+        output=[]
+        with closing(self.reader()) as conn, conn:
+            conn.execute("BEGIN")
+            for start in range(0,len(identifiers),100):
+                batch=identifiers[start:start+100]
+                marks=",".join("?" for _ in batch)
+                rows=conn.execute(f"SELECT id,payload FROM forecast WHERE id IN ({marks})",batch)
+                output.extend(self.with_settlements(conn,rows))
+        return output

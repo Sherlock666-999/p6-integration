@@ -7,7 +7,7 @@
   const resultCount=root.querySelector("[data-news-result-count]");
   const scalar=(key,value)=>{ root.querySelector(key).textContent=value; };
   const sourceNames=new Map();
-  const relationLabels={direct:"公司直接",supply_chain:"供應鏈",industry:"同產業",macro:"全球經濟",
+  const relationLabels={direct:"公司直接",company_news:"個股新聞",supply_chain:"供應鏈",industry:"同產業",macro:"全球經濟",
     insufficient:"關聯待確認",unrelated:"無關"};
   const sourceStatus={new_events:"取得新事件",checked:"已檢查，無新事件",not_modified:"未修改（304）",
     failed:"暫時失敗",permission_blocked:"權限需核對",rights_limited:"使用受限",not_observed:"尚未同步",
@@ -64,14 +64,14 @@
       const title=node("h3");
       title.append(link(event.url,event.title) || document.createTextNode(event.title));
       const reason=event.facts?.revenue_thousand_twd ?
-        `官方申報營收 ${displayNumber.format(event.facts.revenue_thousand_twd)} 仟元，年增率 ${displayNumber.format(event.facts.month_yoy_pct)}%。市場事前預期未知。` : event.reason;
+        `官方申報營收 ${displayNumber.format(event.facts.revenue_thousand_twd)} 仟元${event.facts.month_yoy_pct == null ? "" : `，年增率 ${displayNumber.format(event.facts.month_yoy_pct)}%`}。市場事前預期未知。` : event.reason;
       article.append(title,node("p",`${relationLabels[event.relation] || "關聯待確認"} · ${directions[eventDirection]}`,"intelligence-classification"),
         node("p",reason,"intelligence-reason"));
       const detail=node("details");
       detail.dataset.eventKey=event.source_key+":"+event.event_id;
       detail.open=open.has(detail.dataset.eventKey);
       detail.append(node("summary","取得時間與分析依據"),
-        node("p",`取得 ${date(event.received_at)} · 可用 ${date(event.available_at)} · ${claims[event.claim_status] || "未確認"}`),
+        node("p",`取得 ${date(event.received_at)} · 可用 ${date(event.available_at)} · ${event.source_quality==="publisher" ? "媒體發布" : claims[event.claim_status] || "未確認"}`),
         node("p",`證據 ${({strong:"強",medium:"中",weak:"弱",insufficient:"不足"})[event.evidence_strength] || "待確認"} · 市場預期差 ${event.surprise ?? "未知"}`));
       if (event.first_seen_at && event.first_seen_at!==event.received_at) detail.append(node("p",`首次取得 ${date(event.first_seen_at)}`));
       if (event.corrected_at) detail.append(node("p",`更正觀測 ${date(event.corrected_at)}`));
@@ -97,7 +97,8 @@
     const additions=active.filter(source=>source.latest_run?.finished_at)
       .reduce((total,source)=>total+(source.latest_run?.new_events || 0),0);
     scalar("[data-news-health-summary]",data?.status==="running" ?
-      `蒐集程序運作中 · 最近成功 ${date(latest)}` : data?.status==="stopped" ?
+      `蒐集程序運作中 · 最近成功 ${date(latest)}` : data?.status==="scheduled_idle" ?
+      `目前為排程休息時段 · 最近成功 ${date(latest)}` : data?.status==="stopped" ?
       `蒐集程序離線 · 最近成功 ${date(latest)}` : data?.status==="cache_unavailable" ?
       "新快取暫不可讀" : "等待獨立蒐集");
     scalar("[data-news-health-detail]",`啟用 ${active.length} 個 · 失敗 ${failed.length} 個 · 受限 ${restricted.length} 個 · 最近各來源檢查新增合計 ${additions} 件 · 下次檢查 ${date(next)} · 本股研究事件 ${data?.research_events ?? "—"} 件 · 最近研究觀測 ${date(data?.latest_research_at)}`);

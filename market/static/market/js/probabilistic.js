@@ -12,6 +12,7 @@
   const horizons = {opening:"3",intraday:"3"};
   const horizonData = {opening:null,intraday:null};
   const historyControl = root.querySelector("[data-intraday-history]");
+  const openingVersion = root.querySelector("[data-opening-version]");
   const qualitySlot = root.querySelector("[data-prob-quality-slot]");
   const overview = Boolean(historyControl);
   const find = name => root.querySelector(`[data-prob="${name}"]`);
@@ -142,6 +143,10 @@
     setText(root.querySelector("[data-prob-evidence]"),"等待驗證資料");
     if (root.querySelector("[data-prob-prospective]")) root.querySelector("[data-prob-prospective]").textContent = "等待前瞻結算資料";
     root.querySelector("[data-prob-forward-calibration]")?.replaceChildren();
+    const cadence=root.querySelector("[data-cadence-block]");
+    if (cadence) cadence.hidden=true;
+    const npa=root.querySelector("[data-npa-study]");
+    if (npa) npa.hidden=true;
     lastQuality = null;
     updateCharts();
     if (!overview) return;
@@ -207,10 +212,22 @@
       (f.wins?.[horizon]?.calibration||[]).map(c=>({x:c.predicted,y:c.observed,n:c.n})));
   }
 
-  function renderOverview(payload) {
-    const opening = payload.forecasts?.opening;
+  function renderOpening(payload) {
+    if (!openingVersion) return;
+    const research = payload?.preopen_research;
+    openingVersion.hidden = !research || research.status === "instrument_unavailable";
+    if (openingVersion.hidden) openingVersion.value="evening";
+    const preopen = openingVersion.value === "preopen";
+    const opening = preopen ? research?.record : payload?.forecasts?.opening;
     const o = opening?.forecast;
     renderLabel("opening",opening);
+    if (preopen) {
+      const messages = {not_observed:"等待首筆 08:45 紀錄",source_unavailable:"暫時無法讀取 08:45 紀錄",
+        blocked:"08:45 資料不足",available:"08:45 量價研究基準 · 隔夜修正尚未驗證"};
+      const label=root.querySelector('[data-prob-label="opening"]');
+      const detail=[opening?.target_session,messages[research?.status],opening?.blocked_reason].filter(Boolean);
+      label.textContent=detail.join(" · ") || "等待 08:45 資料";
+    }
     value("openReference",number(o?.reference));
     value("open",number(o?.predicted_open));
     const change = finite(o?.predicted_open) && finite(o?.reference) && o.reference>0
@@ -228,7 +245,10 @@
     directionBar.hidden=!probabilities.every(finite);
     horizonData.opening=o;
     updateHorizon("opening");
+  }
 
+  function renderOverview(payload) {
+    renderOpening(payload);
     latestIntraday=payload.forecasts?.intraday;
     intradayHistory=(payload.history||[]).filter(row=>row.forecast_type==="intraday" && row.forecast);
     const oldChoice=historyControl.value;
@@ -252,6 +272,47 @@
     }
     const metadata = payload.historical_validation;
     const quality = payload.prospective_quality;
+    const npa=root.querySelector("[data-npa-study]");
+    const study=payload.npa_research;
+    if (npa) {
+      npa.hidden=!study;
+      const note=study?.status==="source_unavailable" ? "研究帳本暫不可讀" :
+        `已記錄 ${study?.forecasts ?? 0} 筆，3／5 日已結算 ${study?.settled_3 ?? 0}／${study?.settled_5 ?? 0} 筆`;
+      npa.querySelector("[data-npa-status]").textContent=
+        `${note}。正式獲利機率沿用 CORE。`;
+      const items=(study?.models || []).map(model=>{
+        const [kind,mode,days]=model.scope;
+        const item=document.createElement("li");
+        const label=`${kind==="opening" ? "開盤" : "盤中"} ${mode.replace("scheduled_","").replace("core_v2_preopen_research_baseline","08:45")}／${days} 日`;
+        const scores=model.active_news_validation;
+        item.textContent=scores ? `${label} · 有效新聞的 Brier（CORE／校準／候選） ${metric(scores.core.brier)}／${metric(scores.calibration.brier)}／${metric(scores.news.brier)}` :
+          `${label} · ${model.pairs ?? 0} 筆可配對，尚未估計係數`;
+        return item;
+      });
+      if (study?.candidate) {
+        const item=document.createElement("li");
+        const hints=study.candidate.probabilities;
+        item.textContent=`${study.candidate.session} 最近研究候選 3／5 日 ${percent(hints["3"])}／${percent(hints["5"])}`;
+        items.push(item);
+      }
+      npa.querySelector("[data-npa-models]").replaceChildren(...items);
+    }
+    const cadence=root.querySelector("[data-cadence-block]");
+    if (cadence) {
+      const entries=Object.entries(payload.cadence_research?.metrics || {});
+      cadence.hidden=!entries.length;
+      const live=payload.cadence_research?.live_status;
+      const latest=payload.cadence_research?.latest_research;
+      const liveLabels={waiting_for_first_session:"5 分鐘獨立研究等待首個交易日",
+        recorded:"最近研究紀錄",inputs_unavailable:"最近研究時點資料不足",source_unavailable:"研究帳本暫不可讀"};
+      setText(cadence.querySelector("[data-cadence-live]"),[liveLabels[live],latest?.generated_at &&
+        taipeiTime(latest.generated_at)].filter(Boolean).join(" · "));
+      cadence.querySelector("[data-cadence-metrics]").replaceChildren(...entries.map(([interval,stats])=>{
+        const item=document.createElement("li");
+        item.textContent=`${interval} 分鐘 · ${stats.dates} 日 · 最低價 MAE ${number(stats.mae_twd)} 元 · 觸價 Brier ${metric(stats.touch_brier)}`;
+        return item;
+      }));
+    }
     const forward = root.querySelector("[data-prob-prospective]");
     if (forward && quality && !Object.values(quality).some(item=>item?.samples>0)) {
       forward.textContent = "尚無已結算的前瞻樣本。成熟後會在此顯示。";
@@ -355,6 +416,7 @@
   document.addEventListener("core:instrument", event => {
     if (event.detail?.symbol === selection?.symbol && event.detail?.market === selection?.market) return;
     selection = event.detail;
+    if (openingVersion) openingVersion.value="evening";
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:null}));
     load();
   });
@@ -371,6 +433,7 @@
     for (const type of ["focus","pointerenter","click"]) marker.addEventListener(type,read);
   }
   historyControl?.addEventListener("change",renderIntraday);
+  openingVersion?.addEventListener("change",()=>renderOpening(lastQuality));
   document.addEventListener("core:forecast-select",event=>{
     const id=event.detail===latestIntraday?.forecast_id ? "" : event.detail;
     if (!historyControl || !Array.from(historyControl.options).some(option=>option.value===id)) return;

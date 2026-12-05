@@ -7,7 +7,13 @@
   {% if not forecast_show_charts %}
   <div class="forecast-board">
     <article class="probability-panel forecast-open">
-      <h3>T+1 開盤</h3>
+      <div class="forecast-opening-head">
+        <h3>T+1 開盤</h3>
+        <select data-opening-version aria-label="開盤預測版本" hidden>
+          <option value="evening">正式版</option>
+          <option value="preopen">08:45 研究版</option>
+        </select>
+      </div>
       <p class="status-line" data-prob-label="opening">等待資料</p>
       <div class="forecast-hero">
         <span>預估開盤</span>
@@ -84,7 +90,19 @@
     </label>
     <p class="status-line" data-prob-prospective>等待前瞻結算資料</p>
     <div data-prob-forward-calibration></div>
+    <details class="chart-help" data-npa-study hidden>
+      <summary>新聞獲利機率研究</summary>
+      <p class="status-line" data-npa-status></p>
+      <p class="status-line">按開盤與盤中時點獨立比較 3／5 日條件獲利。候選模型在 CORE 的機率對數勝算加入已確認故事的正負強度，與原機率及只校準基準比較 Brier 與 Log Loss。</p>
+      <ul data-npa-models></ul>
+    </details>
     <h3>歷史開發</h3>
+    <details class="chart-help" data-cadence-block hidden>
+      <summary>盤中更新頻率研究</summary>
+      <p class="status-line">歷史重建結果。正式盤中預測仍使用原四個時點。</p>
+      <p class="status-line" data-cadence-live></p>
+      <ul data-cadence-metrics></ul>
+    </details>
     <div class="probability-panels" data-prob-charts hidden>
       <figure class="probability-figure"><figcaption>歷史重建開盤預測與官方開盤</figcaption><div><canvas data-prob-chart="opening" role="img" aria-label="歷史開盤實際值、預測及區間"></canvas></div></figure>
       <figure class="probability-figure"><figcaption>歷史開盤預測誤差（實際減預測，元）</figcaption><div><canvas data-prob-chart="error" role="img" aria-label="每日實際開盤價減預測價"></canvas></div></figure>

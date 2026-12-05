@@ -776,6 +776,7 @@
   }
 
   function drawChart() {
+    renderChartEvent();
     if (state.period === "intraday") return drawIntradayChart();
     const canvas = ui.chart;
     const rect = canvas.getBoundingClientRect();
@@ -1168,6 +1169,68 @@
       return url.protocol === "https:" && allowed.some((domain) => host === domain || host.endsWith(`.${domain}`)) ? url.href : "";
     } catch { return ""; }
   }
+
+  const chartEventMarker = $("chart-event-marker");
+  const chartEventDetail = $("chart-event-detail");
+  let chartEvents = [];
+  let shownEvent = null;
+  function renderChartEvent() {
+    if (!chartEventMarker || !chartEventDetail) return;
+    const rows=state.chartRows;
+    let visible=null;
+    if (chartEvents.length && state.period==="intraday" && state.intraday?.trade_date && !ui.chartWrap.hidden) {
+      const rect=ui.chart.getBoundingClientRect();
+      for (const event of chartEvents) {
+        const stamped=Math.floor(Date.parse(event.received_at)/60000);
+        const index=rows.findIndex(row=>!row.gap && Math.floor(Date.parse(row.started_at)/60000)===stamped);
+        if (index<0) continue;
+        const {left,right}=chartPlot(rect.width,rect.height);
+        const x=Math.min(right,Math.max(23,left+(index+.5)*(right-left)/rows.length));
+        chartEventMarker.style.left=x+"px";
+        chartEventMarker.setAttribute("aria-label","查看公告："+event.title);
+        visible=event;
+        break;
+      }
+    }
+    chartEventMarker.hidden=!visible;
+    if (visible?.input_hash!==shownEvent?.input_hash) {
+      chartEventDetail.hidden=true;
+      chartEventMarker.setAttribute("aria-expanded","false");
+    }
+    shownEvent=visible;
+  }
+  document.addEventListener("core:news-intelligence",event=>{
+    chartEvents=event.detail?.symbol===state.selected?.symbol ? event.detail?.chart_events || [] : [];
+    renderChartEvent();
+  });
+  chartEventMarker?.addEventListener("click",()=>{
+    if (!shownEvent || !chartEventDetail) return;
+    const show=chartEventDetail.hidden;
+    chartEventDetail.hidden=!show;
+    chartEventMarker.setAttribute("aria-expanded",String(show));
+    if (!show) return;
+    const event=shownEvent;
+    const title=document.createElement("strong");
+    title.textContent=event.title;
+    const source=document.createElement("a");
+    const url=safeNewsUrl(event.url);
+    if (url) {
+      source.href=url; source.textContent="官方來源"; source.target="_blank"; source.rel="noopener noreferrer";
+    }
+    const detail=document.createElement("p");
+    const direction=event.direction_score==null ? "待確認" : event.direction_score>0 ? "正向" : event.direction_score<0 ? "負向" : "中性";
+    detail.textContent="個股直接相關｜"+(event.event_impact==="financial_release" ? "財務發布" : "重要營運")+
+      "｜方向"+direction+"｜發布 "+(event.published_at ? taipeiTime(event.published_at) : "未提供")+
+      "｜取得 "+taipeiTime(event.received_at);
+    const facts=document.createElement("p");
+    facts.textContent=(event.financial_facts || []).map(fact=>fact.evidence).filter(Boolean).join("、") ||
+      (event.facts?.revenue_thousand_twd ? "營收 "+event.facts.revenue_thousand_twd+" 仟元" : "尚無可核對的結構化數值");
+    const reaction=document.createElement("p");
+    const observed=Object.entries(event.reactions || {}).filter(([,row])=>row?.return_from_receipt!=null)
+      .map(([minutes,row])=>minutes+" 分 "+(Number(row.return_from_receipt)*100).toFixed(2)+"%");
+    reaction.textContent=observed.length ? "取得後價格變動（同期觀測） "+observed.join("、") : "尚無可配對的價格反應";
+    chartEventDetail.replaceChildren(title,detail,facts,reaction,...(url ? [source] : []));
+  });
 
   function newsCategoryLabel(category, relationStatus) {
     if (category === "company_announcement") return "個股重大訊息";

@@ -1,4 +1,5 @@
 """Run the file-backed news collector without an ORM write path."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 from pathlib import Path
@@ -7,8 +8,10 @@ from time import sleep
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from market.services.core_research_windows import TAIPEI, news_window, trading_session
 from market.services.news_intelligence import (
-    SCHEMA, WorkerBusy, connect, heartbeat, quarantine_legacy_directions, sync_source, utc_now, worker_lock,
+    SCHEMA, WorkerBusy, confirm_publications, connect, heartbeat, quarantine_legacy_directions, sync_source,
+    stamp, utc_now, worker_lock,
 )
 from market.services.news_intelligence_sources import SOURCES
 
@@ -25,8 +28,21 @@ class Command(BaseCommand):
             raise CommandError("Use the local read-only site settings")
         path=Path(settings.BASE_DIR)/"work"/"news-intelligence-v1.sqlite3"
         stop=path.with_suffix(".stop")
-        if options["loop"] and stop.exists():
+        now=utc_now()
+        window=news_window(now)
+        if stop.exists() or not window:
+            self.stdout.write('{"status":"outside_news_window_or_disabled","requests":0}')
             return
+        session=trading_session(path.parent/"v3-calendar-observations.sqlite3",now)
+        if session!="open":
+            self.stdout.write(json.dumps({"status":session,"requests":0}))
+            return
+        session_date=now.astimezone(TAIPEI).date()
+
+        def in_active_window(*, margin=0):
+            at=utc_now()
+            return at.astimezone(TAIPEI).date()==session_date and news_window(at,request_margin=margin)==window
+
         try:
             with worker_lock(path.with_suffix(".lock")), closing(connect(path)) as connection:
                 connection.executescript(SCHEMA)
@@ -36,20 +52,59 @@ class Command(BaseCommand):
                         WHERE status='checking'""",(utc_now().isoformat(),))
                     connection.execute("UPDATE source_state SET status='interrupted' WHERE status='checking'")
                 revised=quarantine_legacy_directions(connection,utc_now())
+                confirm_publications(connection)
                 if revised:
                     self.stdout.write(json.dumps({"status":"analysis_revisions","revised_events":revised}))
+                sources=sorted(SOURCES,key=lambda source:source.feed.interval_seconds)
+
+                def check_source(source):
+                    if stop.exists() or not in_active_window(margin=15):
+                        return None
+                    with closing(connect(path)) as source_db:
+                        return sync_source(source_db,source)
+
+                def report(future):
+                    status=future.result()
+                    if status:
+                        self.stdout.write(json.dumps(status)+"\n",ending="")
+
                 try:
-                    while not (options["loop"] and stop.exists()):
-                        for source in SOURCES:
-                            if options["loop"] and stop.exists():
-                                break
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        if not options["loop"]:
+                            batch=[]
+                            for source in sources:
+                                if source.enabled and in_active_window(margin=15) and not stop.exists():
+                                    batch.append(pool.submit(check_source,source))
+                                    if len(batch)==3:
+                                        for future in batch:
+                                            report(future)
+                                        batch.clear()
+                            for future in batch:
+                                report(future)
+                            return
+                        pending={}
+                        while not stop.exists() and in_active_window():
+                            for key,future in list(pending.items()):
+                                if future.done():
+                                    report(future)
+                                    del pending[key]
                             heartbeat(connection,"running",utc_now())
-                            status=sync_source(connection,source)
-                            if status:
-                                self.stdout.write(json.dumps(status)+"\n",ending="")
-                        if not options["loop"] or stop.exists():
-                            break
-                        sleep(20)
+                            cutoff=stamp(utc_now())
+                            state={row["source"]:row for row in connection.execute(
+                                "SELECT source,next_at,status FROM source_state")}
+                            for source in sources:
+                                if len(pending)>=3 or stop.exists() or not in_active_window(margin=15):
+                                    break
+                                key=source.feed.key
+                                known=state.get(key)
+                                if source.enabled and key not in pending and (known is None or
+                                        (known["next_at"]<=cutoff and known["status"]!="permission_blocked")):
+                                    pending[key]=pool.submit(check_source,source)
+                            if stop.exists():
+                                break
+                            sleep(3)
+                        for future in pending.values():
+                            report(future)
                 except KeyboardInterrupt:
                     pass
                 finally:

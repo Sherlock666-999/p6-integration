@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -11,13 +12,16 @@ import sqlite3
 import re
 from types import SimpleNamespace
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, build_opener
 
 from market.providers.global_news import FeedError, USER_AGENT, parse_feed
 from market.providers.open_data import _retry_after_seconds
 from market.providers.research_official import decimal_text, source_date
 from market.services.company_announcements import _announcement_key, event_time, parse_announcements
+from market.services.core_research_windows import news_window
 from market.services.news_evidence import directional_signals, evidence_topics, outlook_period
+from market.services.news_financial_facts import extract_disclosed_facts, monthly_facts
 from market.services.news_intelligence_relationships import disclosed_counterparties
 from market.services.news_intelligence_sources import POLICY_VERSION, REVENUE_SYMBOLS, REVIEWED_DATE, SOURCES
 from market.services.research_announcements import analysis_version, announcement_observation
@@ -48,7 +52,18 @@ CREATE INDEX IF NOT EXISTS news_revision ON event_revision (source,event_id,id D
 CREATE TABLE IF NOT EXISTS worker (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     pid INTEGER NOT NULL, heartbeat TEXT NOT NULL, status TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS source_error (run_id INTEGER PRIMARY KEY, error_code TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS last_analyzed_response (
+    source TEXT PRIMARY KEY, body_hash TEXT NOT NULL, analysis_version TEXT NOT NULL, observed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS publication_receipt (
+    revision_id INTEGER PRIMARY KEY REFERENCES event_revision(id), confirmed_at TEXT
+);
+CREATE TRIGGER IF NOT EXISTS queue_news_publication AFTER INSERT ON event_revision
+BEGIN
+    INSERT INTO publication_receipt(revision_id) VALUES (NEW.id);
+END;
 """
+ANALYSIS_REVISION="core-news-financial-facts-v2"
 
 
 def digest(value):
@@ -106,6 +121,9 @@ def fetch(source, state):
     headers = {"User-Agent":USER_AGENT,
                "Accept":formats.get(source.kind,"application/rss+xml,application/xml")}
     for header, key in (("If-None-Match","etag"), ("If-Modified-Since","modified")):
+        if source.kind=="mops_reader" and key=="modified":
+            # Observed server timestamp precedes entries in the same response.
+            continue
         if state.get(key):
             headers[header] = state[key]
     try:
@@ -154,24 +172,70 @@ def revenue_records(source,body,received):
             raise ValueError("invalid_revenue_report_date")
         yoy=decimal_text(row["營業收入-去年同月增減(%)"],required=True)
         revenue=decimal_text(row["營業收入-當月營收"],required=True)
-        facts={"revenue_thousand_twd":revenue,"month_yoy_pct":yoy,"period_end":period.isoformat()}
+        facts,fact_proof=monthly_facts(row,period)
         records.append(dict(event_id=digest([market,symbol,"revenue",period.isoformat()]),
             market=market,symbol=symbol,published_at=None,title=f"{symbol} {period:%Y 年 %m 月}營收",
             url=source.feed.landing_url,relation="direct",claim_status="reported",
             evidence_strength="strong",direction_score=None,topics=["月營收"],event_impact="financial_release",
             impact_horizon=None,surprise=None,freshness=None,relevance_score=None,source_quality="official",
-            uncertainty="no_expectation_reference",research_eligible=source.research,analysis_version="revenue-facts-v1",
+            uncertainty="no_expectation_reference",research_eligible=source.research,analysis_version="revenue-facts-v2",
             reason=f"官方申報營收 {revenue} 仟元，年增率 {yoy}%。市場事前預期未知。",
-            evidence_hash=digest(facts),facts=facts))
+            evidence_hash=digest(facts),facts=facts,financial_fact_proof=fact_proof))
     if not records:
         raise ValueError("missing_scoped_revenue_rows")
     return records
 
 
+def reader_records(source, body, received):
+    if source.kind=="mops_reader":
+        try:
+            body=re.sub(r"^<\?xml[^?]*\?>","",body.decode("big5"),count=1).encode("utf-8")
+        except UnicodeError as error:
+            raise ValueError("invalid_mops_feed_encoding") from error
+    items=parse_feed(body,source.feed,include_source_text=False)
+    if not items:
+        raise ValueError("empty_or_unrecognized_feed")
+    for entry in items:
+        published=entry.published_at
+        if published is None or published>received:
+            continue
+        market=symbol=None
+        title=entry.title
+        url=entry.original_url
+        if source.kind=="mops_reader":
+            parts=urlsplit(url)
+            attrs=parse_qs(parts.query,encoding="big5",max_num_fields=40)
+            match=re.match(r"^\(([0-9]{4,6})\)",title)
+            row=attrs.get("i",[""])[0]
+            market={"sii":"TWSE","otc":"TPEX"}.get(attrs.get("TYPEK",[""])[0])
+            if not market or not match or parts.path!="/mops/web/t05st02" or not row.isdigit():
+                continue
+            symbol=match[1]
+            if attrs.get(f"h{row}1")!=[symbol]:
+                continue
+            title=attrs.get(f"h{row}4",[title])[0][:240]
+            event_id=_announcement_key(market,symbol,published)
+        else:
+            aliases=("台積電","臺積電","TSMC","Taiwan Semiconductor Manufacturing")
+            if any(re.search(re.escape(alias) if not alias.isascii() else rf"\b{re.escape(alias)}\b",
+                             title,re.I) for alias in aliases):
+                market,symbol="TWSE","2330"
+            event_id=digest(canonical_resource(entry.original_url))
+        yield dict(event_id=event_id,market=market,symbol=symbol,published_at=stamp(published),
+            title=title,url=url,relation=source.kind if source.kind=="supply_chain" or not symbol else "direct",
+            claim_status="reported",
+            evidence_strength=None,direction_score=None,topics=[],event_impact=None,
+            source_quality="official" if source.kind=="mops_reader" else "publisher",
+            uncertainty="reader_metadata_only",impact_horizon=None,surprise=None,
+            research_eligible=False,analysis_version="reader-metadata-v1",reason=source.restriction)
+
+
 def prepare(source, body, received):
     """Store official titles and links; article and bulletin bodies stay transient."""
     records=[]
-    if source.kind=="monthly_revenue":
+    if source.retention=="reader-index":
+        records=list(reader_records(source,body,received))
+    elif source.kind=="monthly_revenue":
         records=revenue_records(source,body,received)
     elif source.kind in {"TWSE","TPEX"}:
         rows=parse_announcements(body)
@@ -194,6 +258,7 @@ def prepare(source, body, received):
             score=observation.baseline_score if not context_needed and claim not in {
                 "corrected","retracted","denied","unknown"} else None
             topics=evidence_topics(title,row["說明"])
+            disclosed=extract_disclosed_facts(row["說明"]) if claim not in {"rumour","denied","retracted"} else []
             positive,negative=directional_signals(title,row["說明"])
             terms=[rule[3][:36] for rule in (positive+negative)[:3]]
             correction_target=explicit_correction_target(market,symbol,row["說明"],published) if claim in {
@@ -210,15 +275,16 @@ def prepare(source, body, received):
                 "unrated" if score is None else "rule_estimate",
                 impact_horizon=outlook_period(row["說明"]) if claim=="outlook" else None,
                 surprise=None, relevance_score=None, research_eligible=source.research,
-                analysis_version=observation.analysis_version,
+                analysis_version=observation.analysis_version+".financial-facts-v2",
                 reason="以官方公告市場與公司代碼配對；方向以公告內文證據評估。",
-                evidence_hash=observation.evidence_sha256, evidence_terms=terms,
+                evidence_hash=observation.evidence_sha256, evidence_terms=terms, financial_facts=disclosed,
                 correction_target=correction_target)
             records.append(item)
             if claim not in {"rumour","denied","retracted","corrected","unknown"}:
                 for related_market,related_symbol,mechanism in disclosed_counterparties(market,symbol,row["說明"]):
                     records.append(dict(item,event_id=digest([event_id,related_market,related_symbol]),
                         story_id=event_id,market=related_market,symbol=related_symbol,relation="supply_chain",
+                        origin_market=market,origin_symbol=symbol,
                         direction_score=None,correction_target=None,uncertainty="direction_not_inferred",
                         reason=f"{market} {symbol} 官方公告於同一子句提到本股與「{mechanism}」。方向待確認。"))
     else:
@@ -249,7 +315,26 @@ def prepare(source, body, received):
 
 def persist_event(connection,key,item,received,available,*,corrected=False):
     item=dict(item,source_policy_version=POLICY_VERSION)
-    fingerprint=digest(item)
+    if item.get("analysis_version")=="revenue-facts-v2":
+        facts=item["facts"]
+        period=datetime.fromisoformat(facts["period_end"]).date()
+        prior_end=period.replace(day=1)-timedelta(days=1)
+        earlier=connection.execute("""SELECT payload FROM event_revision JOIN publication_receipt ON revision_id=id
+            WHERE source=? AND market=? AND symbol=? AND confirmed_at BETWEEN available_at AND ?
+            AND json_extract(payload,'$.facts.period_end')=? AND json_extract(payload,'$.analysis_version')=?
+            ORDER BY id DESC LIMIT 1""",(key,item["market"],item["symbol"],stamp(received),prior_end.isoformat(),
+                                         item["analysis_version"])).fetchone()
+        if earlier and facts.get("month_yoy_pct") is not None:
+            previous=json.loads(earlier[0])
+            before=previous["facts"].get("month_yoy_pct")
+            if before is not None:
+                facts=dict(facts,month_yoy_change_pp=format(Decimal(facts["month_yoy_pct"])-Decimal(before),"f"))
+                proof=dict(item["financial_fact_proof"],month_yoy_change_pp={"unit":"percentage_point",
+                           "calculation":"current_month_yoy_pct_minus_prior_month_yoy_pct",
+                           "prior_input_hash":previous["input_hash"],"prior_period_end":prior_end.isoformat()})
+                item.update(facts=facts,financial_fact_proof=proof)
+    # MOPS reindexes identical notices as new entries arrive at the head.
+    fingerprint=digest({k:v for k,v in item.items() if k!="url"} if key=="mops-live-rss" else item)
     previous=connection.execute("""SELECT input_hash,payload FROM event_revision
         WHERE source=? AND event_id=? ORDER BY id DESC LIMIT 1""",(key,item["event_id"])).fetchone()
     old=json.loads(previous["payload"]) if previous else {}
@@ -273,19 +358,21 @@ def persist_event(connection,key,item,received,available,*,corrected=False):
 def withdraw_referenced_event(connection,key,event,received,available):
     if not event.get("correction_target"):
         return
-    previous=connection.execute("""SELECT payload FROM event_revision
-        WHERE source=? AND event_id=? AND market=? AND symbol=? ORDER BY id DESC LIMIT 1""",
-        (key,event["correction_target"],event["market"],event["symbol"])).fetchone()
-    if not previous:
-        return
-    item=json.loads(previous["payload"])
-    if item.get("superseded_by")==event["event_id"]:
-        return
-    for field in ("input_hash","first_seen_at","received_at","available_at","analyzed_at","corrected_at"):
-        item.pop(field,None)
-    item.update(direction_score=None,claim_status="retracted",superseded_by=event["event_id"],
-                reason="後續官方公告明確指向這則舊公告，原方向評估已撤回。")
-    persist_event(connection,key,item,received,available,corrected=True)
+    previous=connection.execute("""SELECT payload FROM (
+        SELECT payload,ROW_NUMBER() OVER(PARTITION BY event_id ORDER BY id DESC) AS rank
+        FROM event_revision WHERE source=? AND ((event_id=? AND market=? AND symbol=?)
+        OR json_extract(payload,'$.story_id')=?)
+    ) WHERE rank=1""",(key,event["correction_target"],event["market"],event["symbol"],
+                        event["correction_target"])).fetchall()
+    for row in previous:
+        item=json.loads(row["payload"])
+        if item.get("superseded_by")==event["event_id"]:
+            continue
+        for field in ("input_hash","first_seen_at","received_at","available_at","analyzed_at","corrected_at"):
+            item.pop(field,None)
+        item.update(direction_score=None,claim_status="retracted",superseded_by=event["event_id"],
+                    reason="後續官方公告明確指向這則舊公告，原方向評估已撤回。")
+        persist_event(connection,key,item,received,available,corrected=True)
 
 
 def quarantine_legacy_directions(connection,now):
@@ -317,6 +404,18 @@ def heartbeat(connection,status,now):
                            (os.getpid(),stamp(now),status))
 
 
+def confirm_publications(connection, *, clock=utc_now):
+    """Observe durable revisions after their write transaction has committed."""
+    if connection.in_transaction:
+        raise ValueError("Publication requires a committed event transaction")
+    rows=connection.execute("SELECT revision_id FROM publication_receipt WHERE confirmed_at IS NULL").fetchall()
+    if rows:
+        confirmed=stamp(clock())
+        with connection:
+            connection.executemany("UPDATE publication_receipt SET confirmed_at=? WHERE revision_id=? "
+                                   "AND confirmed_at IS NULL",[(confirmed,row[0]) for row in rows])
+
+
 def sync_source(connection,source,*,clock=utc_now,transport=fetch):
     now=clock()
     key=source.feed.key
@@ -335,9 +434,13 @@ def sync_source(connection,source,*,clock=utc_now,transport=fetch):
     try:
         http,body,etag,modified=transport(source,state)
         received=clock()
-        events=list(prepare(source,body,received)) if http==200 else []
         if http not in (200,304):
             raise ValueError("unexpected_status")
+        body_hash=digest(body) if http==200 else None
+        previous=connection.execute("SELECT observed FROM last_analyzed_response WHERE source=? AND body_hash=? "
+                                    "AND analysis_version=?",(key,body_hash,ANALYSIS_REVISION)).fetchone()
+        events=list(prepare(source,body,received)) if http==200 and previous is None else []
+        observed=previous[0] if previous else len(events)
     except (FeedError,OSError,ValueError,TypeError,KeyError) as error:
         if isinstance(error,HTTPError):
             http=error.code
@@ -369,21 +472,69 @@ def sync_source(connection,source,*,clock=utc_now,transport=fetch):
         status="not_modified" if http==304 else "new_events" if added else "checked"
         connection.execute("""UPDATE source_state SET next_at=?,last_success_at=?,status=?,failures=0,http_status=?,
             etag=?,modified=? WHERE source=?""",
-            (stamp(available+timedelta(seconds=source.feed.interval_seconds)),stamp(available),status,http,etag,modified,key))
+            (stamp(now+timedelta(seconds=source.feed.interval_seconds)),stamp(available),status,http,etag,modified,key))
         connection.execute("""UPDATE source_run SET finished_at=?,status=?,http_status=?,observed=?,new_events=?,
             research_events=?,input_hash=? WHERE id=?""",
-            (stamp(available),status,http,len(events),added,research,digest(body) if body else None,run))
-    return dict(source=key,status=status,http_status=http,observed=len(events),new_events=added,research_events=research)
+            (stamp(available),status,http,observed,added,research,body_hash,run))
+        if body_hash and previous is None:
+            connection.execute("INSERT OR REPLACE INTO last_analyzed_response VALUES(?,?,?,?)",
+                               (key,body_hash,ANALYSIS_REVISION,observed))
+    confirm_publications(connection,clock=clock)
+    return dict(source=key,status=status,http_status=http,observed=observed,new_events=added,research_events=research)
 
 
 def current_events(connection, market, symbol, *, as_of, limit, research_only=False):
     filters="market=? AND symbol=?" if research_only else "(market IS NULL OR (market=? AND symbol=?))"
-    rows=connection.execute(f"""SELECT source,payload FROM (
-        SELECT source,payload,published_at,id,market,ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
+    rows=connection.execute(f"""WITH active AS (
+        SELECT source,payload,published_at,id,market,event_id,
+               ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
         FROM event_revision WHERE {filters} AND available_at<=?
-    ) WHERE rank=1 ORDER BY market IS NULL,COALESCE(NULLIF(published_at,''),json_extract(payload,'$.received_at')) DESC,id DESC LIMIT ?""",
+    ), displayed AS (
+        SELECT *, ROW_NUMBER() OVER(PARTITION BY event_id ORDER BY
+            source IN ('mops-live-rss','cna-finance','cna-technology'), id DESC) AS display_rank
+        FROM active WHERE rank=1
+    )
+    SELECT source,payload FROM displayed WHERE display_rank=1
+    ORDER BY market IS NULL,COALESCE(NULLIF(published_at,''),json_extract(payload,'$.received_at')) DESC,id DESC LIMIT ?""",
         (market,symbol,stamp(as_of),limit))
     return [dict(json.loads(row["payload"]),source_key=row["source"]) for row in rows]
+
+
+def chart_events(connection,path,market,symbol,now):
+    if (market,symbol)!=("TWSE","2330") or not connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='publication_receipt'"
+    ).fetchone():
+        return []
+    day=now.astimezone(TAIPEI).date()
+    start=datetime.combine(day,datetime.min.time(),TAIPEI)
+    items=connection.execute("""SELECT source,payload,confirmed_at FROM (
+        SELECT source,payload,confirmed_at,ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
+        FROM event_revision JOIN publication_receipt ON id=revision_id
+        WHERE market=? AND symbol=? AND confirmed_at BETWEEN ? AND ? AND confirmed_at>=available_at
+    ) WHERE rank=1 AND json_extract(payload,'$.relation')='direct'
+      AND json_extract(payload,'$.claim_status') IN ('confirmed','reported')
+      AND json_extract(payload,'$.event_impact') IN ('material_operations','financial_release')
+      AND json_extract(payload,'$.evidence_strength')='strong'
+    ORDER BY confirmed_at DESC LIMIT 20""",(market,symbol,stamp(start),stamp(now))).fetchall()
+    if not items:
+        return []
+    report=Path(path).parent/"core-v2"/"news-reactions"/f"{day.isoformat()}-observed.json"
+    try:
+        reactions={row["input_hash"]:row for row in json.loads(report.read_bytes())["events"] if "input_hash" in row}
+    except (OSError,ValueError,TypeError,KeyError):
+        reactions={}
+    fields=("event_id","title","url","relation","event_impact","direction_score","received_at","published_at",
+            "financial_facts","facts","input_hash")
+    result=[]
+    for item in items:
+        event=json.loads(item["payload"])
+        received=datetime.fromisoformat(event["received_at"])
+        if news_window(received)!="intraday":
+            continue
+        reaction=reactions.get(event["input_hash"],{})
+        result.append(dict({field:event.get(field) for field in fields},source_key=item["source"],
+                           commit_observed_at=item["confirmed_at"],reactions=reaction.get("labels")))
+    return result
 
 
 def read_snapshot(path,market,symbol,limit,*,now=None):
@@ -416,32 +567,50 @@ def read_snapshot(path,market,symbol,limit,*,now=None):
         research=connection.execute("""SELECT count(DISTINCT event_id),max(available_at)
             FROM event_revision WHERE market=? AND symbol=? AND available_at<=?
             AND json_extract(payload,'$.research_eligible')=1""",(market,symbol,stamp(now))).fetchone()
-        return dict(status="running" if worker_ok else "stopped",events=events,
+        status="running" if worker_ok else "scheduled_idle" if not news_window(now) else "stopped"
+        return dict(status=status,events=events,chart_events=chart_events(connection,path,market,symbol,now),
                     sources=sources,research_events=research[0],latest_research_at=research[1],
                     heartbeat=worker["heartbeat"] if worker else None,policy_version=POLICY_VERSION,
                     policy_reviewed_date=REVIEWED_DATE)
 
 
-def research_snapshot(path,market,symbol,as_of,*,days=7):
+def research_snapshot(path,market,symbol,as_of,*,days=7,confirmed=False):
     """Read a bounded PIT window. Lack of observations remains unknown."""
     if as_of.utcoffset() is None or days not in {1,3,7,14,30}:
         raise ValueError("Invalid research clock or window")
     since=as_of-timedelta(days=days)
     with closing(connect(path,readonly=True)) as connection, connection:
         connection.execute("BEGIN")
-        rows=connection.execute("""SELECT source,payload FROM (
-            SELECT source,payload,published_at,received_at,id,
+        has_receipts=connection.execute("SELECT 1 FROM sqlite_master WHERE name='publication_receipt'").fetchone()
+        receipt_join="LEFT JOIN publication_receipt ON revision_id=id" if confirmed and has_receipts else ""
+        receipt_field="confirmed_at" if receipt_join else "NULL AS confirmed_at"
+        receipt_filter="AND confirmed_at BETWEEN available_at AND ?" if receipt_join else "AND 0" if confirmed else ""
+        args=[market,symbol,stamp(as_of)]
+        if receipt_join:
+            args.append(stamp(as_of))
+        args.append(stamp(since))
+        rows=connection.execute(f"""SELECT source,payload,confirmed_at FROM (
+            SELECT source,payload,published_at,received_at,id,{receipt_field},
                 ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
-            FROM event_revision WHERE market=? AND symbol=? AND available_at<=?
+            FROM event_revision {receipt_join} WHERE market=? AND symbol=? AND available_at<=? {receipt_filter}
         ) WHERE rank=1 AND COALESCE(NULLIF(published_at,''),received_at)>=?
           AND json_extract(payload,'$.research_eligible')=1
         ORDER BY COALESCE(NULLIF(published_at,''),received_at),id""",
-            (market,symbol,stamp(as_of),stamp(since))).fetchall()
+            args).fetchall()
         checks=[dict(row) for row in connection.execute("""SELECT source,started_at,finished_at,
             status,http_status,observed,new_events FROM source_run
             WHERE started_at>=? AND finished_at<=? ORDER BY id""",
             (stamp(since),stamp(as_of)))]
-    evidence=[dict(json.loads(row["payload"]),source_key=row["source"]) for row in rows]
+    evidence=[]
+    for row in rows:
+        event=dict(json.loads(row["payload"]),source_key=row["source"])
+        if confirmed:
+            receipt=row["confirmed_at"]
+            event.update(analyzed_at=event["available_at"],available_at=receipt,commit_observed_at=receipt)
+            anchor=datetime.fromisoformat(event["published_at"] or event["first_seen_at"])
+            age=max(0,(as_of-anchor).total_seconds()/3600)
+            event.update(age_hours=age,recency_windows={str(m):age*60<=m for m in (5,15,30,60,1440)})
+        evidence.append(event)
     directions=[row["direction_score"] for row in evidence if row["direction_score"] is not None]
     expected={source.feed.key for source in SOURCES if source.enabled and source.research and
               (source.kind==market or (market=="TWSE" and source.kind=="monthly_revenue"))}
@@ -457,12 +626,13 @@ def research_snapshot(path,market,symbol,as_of,*,days=7):
         day=(final_day-timedelta(days=offset)).isoformat()
         daily_coverage.append({"date":day,"source_statuses":{source:by_day.get(day,{}).get(source,["unobserved"])
                                                            for source in sorted(expected)}})
-    return dict(schema="news-intelligence-pit-v1",market=market,symbol=symbol,as_of=stamp(as_of),
+    return dict(schema="news-intelligence-confirmed-v2" if confirmed else "news-intelligence-pit-v1",
+                market=market,symbol=symbol,as_of=stamp(as_of),
                 window_days=days,events=evidence,source_attempts=checks,
                 daily_coverage=daily_coverage,
                 coverage="partially_observed" if expected & successful else "unobserved",
                 expected_research_sources=sorted(expected),observed_research_sources=sorted(expected & successful),
-                eligible_events=len(evidence) if evidence or expected & successful else None,
+                eligible_events=len(evidence) if evidence or (not confirmed and expected & successful) else None,
                 directional_event_count=len(directions) if evidence else None,
                 direction_mean=sum(directions)/len(directions) if directions else None,
                 weighting="unweighted mean of observed directional events only; research assumption")

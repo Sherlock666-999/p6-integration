@@ -24,3 +24,10 @@ staticfiles/
 *.zip
 node_modules/
 .test_tmp/
+!work/run_core_v2_intraday.py
+!work/run_core_v2_preopen.py
+!work/core_v2_overnight.py
+!work/check_core_v2_browser.py
+!work/run_core_v2_news_reactions.py
+!work/run_core_v2_intraday_live.py
+!work/run_core_v2_npa.py

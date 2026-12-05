@@ -204,6 +204,8 @@ h1, h2, h3, p { margin-top: 0; }
 .chart-stage { position: relative; width: 100%; aspect-ratio: 12 / 5; min-height: 360px; max-height: 460px; }
 .chart-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: pan-y; }
 .chart-stage canvas:focus-visible { outline-offset: -2px; }
+.chart-event-marker { position: absolute; top: 0; min-width: 44px; min-height: 44px; transform: translateX(-50%); font-size: .75rem; }
+[data-chart-event-detail] p { margin: .35rem 0; }
 .chart-readout { min-height: 34px; padding: 8px 0 0; border-top: 1px solid var(--divider); color: #d6d6d6; font-size: .7rem; line-height: 1.5; }
 .chart-key-help { margin: 5px 0 0; color: var(--muted); font-size: .67rem; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; color: var(--muted); font-size: .65rem; }
@@ -401,6 +403,8 @@ h1, h2, h3, p { margin-top: 0; }
 .forecast-open { background: linear-gradient(135deg,var(--surface-raised),var(--surface) 47%); }
 .forecast-intraday { border-inline-start: 1px solid var(--divider); }
 .forecast-board h3 { font-size: 1.06rem; font-weight: 670; }
+.forecast-opening-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; }
+.forecast-opening-head select { max-width: 100%; min-height: 44px; font-size: .8rem; }
 .forecast-board [data-prob-label] { margin: .3rem 0 1.15rem; overflow-wrap: anywhere; min-height: 1.5em; }
 .forecast-hero { color: var(--secondary); font-size: .83rem; min-height: 8.1rem; }
 .forecast-hero > div { display: flex; align-items: baseline; gap: .55rem; margin: .15rem 0 .2rem; }

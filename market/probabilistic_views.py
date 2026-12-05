@@ -49,6 +49,56 @@ def settlement_status(row):
     return "partial" if results else "pending"
 
 
+def preopen_research(symbol,market):
+    if (symbol,market)!=("2330","TWSE"):
+        return {"status":"instrument_unavailable"}
+    path=Path(settings.BASE_DIR)/"work"/"core-v2"/"preopen.sqlite3"
+    try:
+        row=next(iter(ForecastRegistry(path).list(symbol,market,"opening",limit=1)),None)
+    except (OSError,ValueError,sqlite3.Error):
+        return {"status":"source_unavailable"}
+    if not row:
+        return {"status":"not_observed"}
+    fields=("forecast_id","target_session","forecast","data_cutoff","generated_at","model_version",
+            "blocked_reason","publication_mode","settlements","overnight_status","confirmed_news")
+    return {"status":"available" if row["forecast"] else "blocked",
+            "record":{field:row.get(field) for field in fields}}
+
+
+def cadence_research(symbol,market):
+    if (symbol,market)!=("2330","TWSE"):
+        return None
+    root=Path(settings.BASE_DIR)/"work"/"core-v2"
+    path=root/"intraday-cadence-auction-result.json"
+    latest=None
+    status="waiting_for_first_session"
+    try:
+        registry=ForecastRegistry(root/"intraday-live"/"forecasts.sqlite3")
+        latest=next(iter(registry.list(symbol,market,"intraday",limit=1)),None)
+        if latest:
+            status="recorded" if latest.get("forecast") else "inputs_unavailable"
+    except (OSError,ValueError,sqlite3.Error):
+        status="source_unavailable"
+    try:
+        result=json.loads(path.read_text(encoding="utf-8"))
+        return {"track":"historical_reconstructed_development","slots":result["nominal_slots"],
+                "metrics":result["aggregate"],"live_status":status,
+                "latest_research":{field:latest.get(field) for field in
+                                   ("nominal_slot","data_cutoff","generated_at","blocked_reason")} if latest else None}
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
+def npa_research(symbol,market):
+    if (symbol,market)!=("2330","TWSE"):
+        return None
+    from market.services.core_v2_npa import store_path,study_status
+    try:
+        return study_status(store_path(Path(settings.BASE_DIR)/"work"))
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+        return {"status":"source_unavailable"}
+
+
 @require_GET
 def forecasts(request,symbol):
     symbol=symbol.upper()
@@ -93,12 +143,15 @@ def forecasts(request,symbol):
         "symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
             else "forecast_not_generated" if not history else "available",
         "as_of":now.isoformat(),"forecasts":slots,"history":output,
+        "preopen_research":preopen_research(symbol,market),
         "prospective_quality_scope":{"model_version":version,"calibration_version":calibration,
                                      "intraday_slot":intraday_slot},
     }
     if not summary:
         response.update({
             "historical_validation":metadata,"quality_chart":quality,
+            "cadence_research":cadence_research(symbol,market),
+            "npa_research":npa_research(symbol,market),
             "prospective_counts":cumulative,"capture_health":capture_health,
             "prospective_quality":prospective_quality,
             "pending_prospective_forecasts_in_history":sum(row["settlement_status"] in ("pending","partial")

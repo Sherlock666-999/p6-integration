@@ -41,3 +41,21 @@ if($exitCode -ne 0){
     throw "Research cycle failed with exit code $exitCode."
 }
 Write-CycleEvent 'process_completed' $exitCode
+if ($Phase -in @('opening','intraday')) {
+    try {
+        $result=$lines[-1] | ConvertFrom-Json
+        if ($result.forecast_id -match '^[a-f0-9]{64}$') {
+            $env:DJANGO_SETTINGS_MODULE='config.readonly_acceptance_settings'
+            $researchPython=Join-Path $work 'v3-qa312-env/Scripts/python.exe'
+            $researchRunner=Join-Path $work 'run_core_v2_npa.py'
+            $research=@(& $researchPython $researchRunner --capture-core $result.forecast_id)
+            if ($LASTEXITCODE -eq 0 -and $research) {
+                $npa=$research[-1] | ConvertFrom-Json
+                if ($npa.status -match '^[a-z_]{1,80}$') { Write-CycleEvent $npa.status }
+            } else { Write-CycleEvent 'npa_sidecar_unavailable' }
+        }
+    } catch {
+        Write-CycleEvent 'npa_sidecar_unavailable'
+    }
+}
+exit 0

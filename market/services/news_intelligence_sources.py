@@ -16,7 +16,7 @@ class Source:
     restriction: str = ""
 
 
-POLICY_VERSION = "news-intelligence-rights-20261205-v1"
+POLICY_VERSION = "news-intelligence-rights-20261205-v2"
 REVIEWED_DATE = "2026-12-05"
 # Market and code are a pair. Add reviewed symbols here for monthly-revenue
 # capture, rather than extending the shared classifier's vocabulary.
@@ -24,10 +24,10 @@ REVENUE_SYMBOLS = {"TWSE": frozenset({"2330"})}
 COMPANY_ALIASES = {("TWSE","2330"): ("台積電", "臺積電", "TSMC", "Taiwan Semiconductor Manufacturing")}
 
 
-def rss(key, kind, *, enabled=True, reason=""):
+def rss(key, kind, *, enabled=True, reason="", interval=1800):
     original = FEED_BY_KEY[key]
     feed = FeedSpec(original.key, original.name, original.feed_url, original.landing_url,
-                    original.terms_url, original.hosts, 1800)
+                    original.terms_url, original.hosts, interval)
     return Source(feed, kind, "title-link" if enabled else "existing-cache-only",
                   False, False, "title-link" if enabled else "none", enabled, reason)
 
@@ -45,17 +45,34 @@ def bulletin(market, suffix, dataset):
 SOURCES = (
     bulletin("TWSE", "L", 18415),
     bulletin("TPEX", "O", 18418),
+    Source(FeedSpec("mops-live-rss","公開資訊觀測站重大訊息 RSS",
+        "https://mopsov.twse.com.tw/nas/rss/mopsrss201001.xml",
+        "https://mopsov.twse.com.tw/","https://www.twse.com.tw/zh/terms/rss.html",
+        ("mopsov.twse.com.tw",),300), "mops_reader","title-link",False,False,"reader-index",
+        restriction="本機 RSS 閱讀用，保留標題與官方連結，排除於模型研究。每 5 分鐘檢查，發布端未承諾更新頻率。"),
     Source(FeedSpec("twse-monthly-revenue", "上市公司每月營業收入",
         "https://openapi.twse.com.tw/v1/opendata/t187ap05_L", "https://data.gov.tw/dataset/18420",
         "https://data.gov.tw/license", ("openapi.twse.com.tw",), 86400),
         "monthly_revenue", "derived-facts-link", True, True, "derived-facts-link"),
-    rss("federal-reserve", "macro"),
+    rss("federal-reserve", "macro", interval=900),
     rss("ecb", "macro"),
     Source(FeedSpec("bls", "美國勞工統計局", "https://www.bls.gov/feed/bls_latest.rss",
         "https://www.bls.gov/feed/", "https://www.bls.gov/bls/linksite.htm",
-        ("bls.gov",), 1800), "macro", "title-link", False, False, "title-link"),
+        ("bls.gov",), 900), "macro", "title-link", False, False, "title-link"),
+    *(
+        Source(FeedSpec(f"cna-{key}",f"中央通訊社 · {name}",
+            f"https://feeds.feedburner.com/rsscna/{key}","https://www.cna.com.tw/about/rss.aspx",
+            "https://www.cna.com.tw/about/rss.aspx",("cna.com.tw",),900),
+            kind,"title-link",False,False,"reader-index",
+            restriction="中央通訊社授權個人非商業 RSS 使用。僅本機標題、連結及署名；依 feed TTL 每 15 分鐘檢查。")
+        for key,name,kind in (("finance","產經證券","company_news"),("technology","科技","supply_chain"))
+    ),
     rss("boj", "macro", enabled=False, reason="尚未核對逐篇保存及再顯示範圍"),
-    rss("nvidia", "supply_chain", enabled=False, reason="RSS 個人資訊用途未延伸為持續保存及研究權限"),
+    Source(FeedSpec("nvidia-reader","NVIDIA 新聞室",
+        "https://nvidianews.nvidia.com/cats/press_release.xml","https://nvidianews.nvidia.com/rss",
+        "https://www.nvidia.com/en-us/about-nvidia/rss/",("nvidianews.nvidia.com","investor.nvidia.com"),600),
+        "supply_chain","title-link",False,False,"reader-index",
+        restriction="NVIDIA 允許個人非商業 RSS 閱讀。本機僅保留標題、來源與連結，每 10 分鐘檢查；排除於模型研究。"),
     Source(FeedSpec("yahoo-stock-rss", "Yahoo 奇摩股市", "https://tw.stock.yahoo.com/rss?s=2330",
         "https://tw.stock.yahoo.com/rss-help", "https://legal.yahoo.com/tw/zh-hant/yahoo/terms/otos/index.html",
         ("tw.stock.yahoo.com",)), "media", "existing-cache-only", False, False, "none",

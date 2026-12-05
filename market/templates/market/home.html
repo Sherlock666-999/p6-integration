@@ -77,7 +77,10 @@
         <div id="chart-wrap" class="chart-wrap" hidden>
           <div class="chart-stage" id="chart-stage">
             <canvas id="history-chart" role="img" aria-label="已保存的日線或分鐘價格與成交量。用方向鍵移動，空白鍵固定，Escape 清除。" tabindex="0"></canvas>
+            <button type="button" id="chart-event-marker" class="chart-event-marker" aria-controls="chart-event-detail"
+                    aria-expanded="false" hidden>公告</button>
           </div>
+          <div id="chart-event-detail" class="chart-readout" data-chart-event-detail hidden></div>
           <div id="chart-readout" class="chart-readout" role="status" aria-live="polite">選取圖表資料以檢視 OHLC 與成交量。</div>
           <button id="chart-unpin" class="chart-unpin" type="button" hidden>解除鎖定</button>
         </div>
@@ -257,7 +260,7 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script defer src="{% static 'market/js/news-intelligence.js' %}?v=fc815a55265f3e1c"></script>
-<script defer src="{% static 'market/js/probabilistic.js' %}?v=28af185e2a61243b"></script>
-<script defer src="{% static 'market/js/app.js' %}?v=b4bd6b84be69c711"></script>
+<script defer src="{% static 'market/js/news-intelligence.js' %}?v=adb623747456873b"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=458b5e46917c3860"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=fc6e881fc5a6da52"></script>
 {% endblock %}

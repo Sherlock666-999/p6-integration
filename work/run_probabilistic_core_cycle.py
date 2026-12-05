@@ -265,6 +265,11 @@ def settle(config,now):
                 (kind,datetime.combine(day,slot,TW)) for day in sessions for kind,slot in scheduled
             ),now))
         first=last+timedelta(days=1)
+    return dict(settle_registry(config,now,registry),new_unobserved_slots=gaps)
+
+
+def settle_registry(config,now,registry):
+    """Reuse the validated fee, session and corporate-action policy in research."""
     result_count=0
     action_errors=0
     pending_evidence=Counter()
@@ -336,7 +341,7 @@ def settle(config,now):
                              corporate_actions=[list(a.row()) for a in actions] if h in ("3","5") else [])
                 registry.settle(record["forecast_id"],h,dict(outcome,settled_at=now.isoformat(),sources_sha256=digest(sources)))
                 result_count+=1
-    return {"new_settlements":result_count,"new_unobserved_slots":gaps,"action_evidence_errors":action_errors,
+    return {"new_settlements":result_count,"action_evidence_errors":action_errors,
             "pending_evidence_checks":dict(pending_evidence)}
 
 
