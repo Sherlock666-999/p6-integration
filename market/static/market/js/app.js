@@ -700,11 +700,6 @@
   }
 
   function renderDailyOverview(rows) {
-    const date = $("daily-overview-date");
-    if (!date) return;
-    const latest = rows.at(-1);
-    date.textContent = latest ? "日線日期 " + (latest.trade_date || "未提供") : "目前沒有可用日線";
-    $("daily-overview-close").textContent = priceText(latest?.close);
     for (const length of [5, 20]) {
       const closes = rows.slice(-length).map((row) => numberValue(row.close));
       const average = closes.length === length && closes.every((value) => value !== null)
@@ -760,24 +755,38 @@
     ui.historyTable.hidden = rows.length === 0;
   }
 
+  function chartContext(canvas, width, height) {
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    return ctx;
+  }
+
+  function chartPlot(width, height) {
+    const top = 12, gap = 10, volumeBottom = height - 24;
+    const plotHeight = volumeBottom - top - gap;
+    const priceBottom = top + plotHeight * .75;
+    return {left:10, right:width-52, top, priceBottom, volumeTop:priceBottom+gap, volumeBottom};
+  }
+
   function drawChart() {
     if (state.period === "intraday") return drawIntradayChart();
     const canvas = ui.chart;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height || ui.chartWrap.hidden) return;
     const rows = state.chartRows;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    const ctx = canvas.getContext("2d");
+    const w = rect.width, h = rect.height;
+    const ctx = chartContext(canvas,w,h);
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
     if (!rows.length) return;
 
-    const w = rect.width, h = rect.height;
-    const left = 10, right = w - 52, top = 12, priceBottom = h * .66;
-    const volumeTop = h * .76, volumeBottom = h - 22;
+    const {left,right,top,priceBottom,volumeTop,volumeBottom} = chartPlot(w,h);
     const candles = rows.map((row) => ({
       row, o: numberValue(row.open), h: numberValue(row.high), l: numberValue(row.low),
       c: numberValue(row.close), v: numberValue(row.volume_shares),
@@ -842,7 +851,7 @@
     line(left, volumeBottom, right, volumeBottom, "#454545");
     ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText("張", right + 8, (volumeTop + volumeBottom) / 2);
     ctx.textAlign = "center";
-    [0, Math.floor((candles.length - 1) / 2), candles.length - 1].forEach((i) => {
+    new Set([0, Math.floor((candles.length - 1) / 2), candles.length - 1]).forEach((i) => {
       const label = String(candles[i].row.trade_date || "").slice(5);
       ctx.fillStyle = "#aaa"; ctx.fillText(label, Math.max(18, Math.min(right - 12, xs[i])), h - 8);
     });
@@ -889,23 +898,15 @@
     const valid = candles.filter((item) => !item.row.gap && item.c !== null && [item.o, item.h, item.l].every((n) => n !== null));
     if (!valid.length) return;
     state.point = Math.max(0, Math.min(state.point, rows.length - 1));
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
     const w = rect.width, h = rect.height;
-    const left = 10, right = w - 52, top = 12, priceBottom = h * .66;
-    const volumeTop = h * .76, volumeBottom = h - 22;
+    const ctx = chartContext(canvas,w,h);
+    if (!ctx) return;
+    const {left,right,top,priceBottom,volumeTop,volumeBottom} = chartPlot(w,h);
     let min = Math.min(...valid.map((item) => item.l));
     let max = Math.max(...valid.map((item) => item.h));
     const target = state.probabilisticForecast;
     const sameSession = target && state.intraday?.trade_date === target.target_session;
     const observedReference = sameSession ? numberValue(target.forecast?.reference_buy) : null;
-    const bounds = sameSession && target.forecast?.remaining_low_quantiles;
-    const hasBand = Number.isFinite(bounds?.p10) && Number.isFinite(bounds?.p90);
     const marks = sameSession ? forecastChartPoints(rows,target) : [];
     const trajectory = marks.filter(({record})=>Number.isFinite(record.forecast?.reference_buy) &&
       (!target.selectedHistorical || record.data_cutoff<=target.data_cutoff));
@@ -913,7 +914,6 @@
       min = Math.min(min, observedReference);
       max = Math.max(max, observedReference);
     }
-    if (hasBand) { min = Math.min(min,bounds.p10); max = Math.max(max,bounds.p90); }
     for (const {record} of trajectory) {
       min = Math.min(min,record.forecast.reference_buy);
       max = Math.max(max,record.forecast.reference_buy);
@@ -940,11 +940,6 @@
       ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText(value.toFixed(2), right + 5, yy);
     }
     const selectedMark = marks.find(mark=>mark.record.forecast_id===target?.forecast_id);
-    if (hasBand && selectedMark) {
-      const start = xs[selectedMark.index];
-      ctx.fillStyle = "#aaaaaa20";
-      ctx.fillRect(start,y(bounds.p90),right-start,Math.max(1,y(bounds.p10)-y(bounds.p90)));
-    }
     for (const mark of marks) {
       ctx.setLineDash([2,3]);
       line(xs[mark.index],top,xs[mark.index],priceBottom,mark===selectedMark ? "#b5b5b5" : "#616161");
@@ -997,7 +992,7 @@
     line(left, volumeBottom, right, volumeBottom, "#454545");
     ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText("張", right + 8, (volumeTop + volumeBottom) / 2);
     ctx.textAlign = "center";
-    [0, Math.floor((rows.length - 1) / 2), rows.length - 1].forEach((i) => {
+    new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1]).forEach((i) => {
       const value = rows[i]?.started_at;
       const label = value ? new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value)) : "";
       ctx.fillStyle = "#aaa"; ctx.fillText(label, Math.max(18, Math.min(right - 12, xs[i])), h - 8);
@@ -1030,9 +1025,9 @@
   function nearestPoint(event) {
     const rows = state.chartRows;
     if (!rows.length) return -1;
-    const x = event.clientX - ui.chart.getBoundingClientRect().left;
-    const width = ui.chart.getBoundingClientRect().width;
-    const left = 10, right = width - 52;
+    const rect = ui.chart.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const {left,right} = chartPlot(rect.width,rect.height);
     return Math.max(0, Math.min(rows.length - 1, Math.round((x - left) / (right - left) * rows.length - .5)));
   }
 
@@ -1188,6 +1183,8 @@
   }
 
   function renderNews(payload) {
+    document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:payload.news_intelligence ?
+      {...payload.news_intelligence,symbol:payload.symbol,instrumentName:payload.instrument_name} : null}));
     const evaluation = payload.evaluation || {};
     const newsEvaluation = evaluation.news || {};
     const entryResult = (evaluation.entry || {}).result || {};
@@ -1211,13 +1208,21 @@
     ui.newsOverviewReason.textContent = `${stockContext}｜${payload.overall_explanation || "尚無可追溯的個股新聞判讀。"}｜${evaluationStamp}${staleText}`;
     ui.newsOverviewEvidenceLabel.textContent = `新聞證據：${evidenceMeta.level || evidence}｜點開查看理由`;
     ui.newsOverviewEvidenceReason.textContent = evidenceMeta.reason || "近七日沒有與本股有明確關聯且含原文支持句的事件；資料不足不代表中性。";
+    const currentNews=(payload.news_intelligence?.events || [])
+      .filter(item=>item.relation==="direct" || item.relation==="supply_chain");
+    const directNews=currentNews.find(item=>item.relation==="direct");
+    if (payload.news_intelligence?.sources?.length) {
+      ui.newsOverviewSentiment.textContent = currentNews.length ? `已保存 ${currentNews.length} 件關聯事件` : "本股方向待確認";
+      ui.newsOverviewReason.textContent = directNews?.title || "目前無可顯示的本股官方事件。";
+      ui.newsOverviewEvidenceLabel.textContent = "查閱前期判讀依據";
+    }
     ui.newsEvidenceLabel.textContent = `新聞證據：${evidenceMeta.level || evidence}｜直接 ${directCount} 件、產業間接 ${industryCount} 件｜查看判定方式`;
     ui.newsEvidenceReason.textContent = evidenceMeta.reason || "近七日沒有與本股有明確關聯且含原文支持句的事件；資料不足不代表中性。";
     ui.newsSyncStatus.textContent = payload.latest_successful_sync_at
       ? `最近成功同步時間：${taipeiTime(payload.latest_successful_sync_at)}（台北時間）`
       : "最近成功同步時間：尚未同步";
     if (payload.readonly_acceptance) {
-      ui.newsSyncStatus.textContent += " · 唯讀驗收：未啟動同步";
+      ui.newsSyncStatus.textContent += " · 原有 MySQL 快取";
     } else if (payload.yahoo_sync_status === "queued" || payload.yahoo_sync_status === "running") {
       ui.newsSyncStatus.textContent += " · Yahoo 個股新聞背景更新中";
     } else if (payload.yahoo_sync_status === "failed") {
@@ -1276,7 +1281,10 @@
         }
       }, 2500);
     }
-    const articles = payload.results || [];
+    const fingerprints=new Set((payload.news_intelligence?.events || []).filter(item=>item.published_at)
+      .map(item=>`${item.title.trim()}|${Date.parse(item.published_at)}`));
+    const articles=(payload.results || []).filter(item=>!fingerprints.has(
+      `${(item.title || "").trim()}|${Date.parse(item.published_at)}`));
     if (!articles.length) {
       const empty = document.createElement("p");
       empty.className = "news-empty";
@@ -1390,8 +1398,9 @@
     const controller = new AbortController();
     state.newsController = controller;
     if (!silent) {
+    document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:null}));
     ui.newsOverallLabel.textContent = "載入中";
-    ui.newsOverallReason.textContent = "正在讀取已保存新聞並排入目前選股的 Yahoo RSS 更新。";
+    ui.newsOverallReason.textContent = "正在讀取已保存的新聞與分析。";
     ui.newsOverviewSentiment.textContent = "載入中";
     ui.newsOverviewReason.textContent = "正依所選股票更新新聞情緒。";
     ui.newsSyncStatus.textContent = "最近成功同步時間：讀取中";
@@ -1399,7 +1408,7 @@
     ui.newsFeed.replaceChildren();
     const loading = document.createElement("p");
     loading.className = "news-empty";
-    loading.textContent = "正在載入新聞；若個股 RSS 已過更新間隔，會自動排入背景擷取。";
+    loading.textContent = "正在載入已保存新聞。";
     ui.newsFeed.append(loading);
     }
     try {
@@ -1705,7 +1714,7 @@
   }
 
   function loadMarketAnalysis({ silent = false } = {}) {
-    if (state.activeTab !== "market" || !state.selected || document.hidden) return;
+    if (!isAnalysisTab(state.activeTab) || !state.selected || document.hidden) return;
     const { symbol, exchange } = state.selected;
     if (!silent) {
       renderEntry({});
@@ -1713,11 +1722,13 @@
       renderNextRange(null);
     }
     loadEntry(symbol, exchange, { silent });
-    loadNextRange(symbol, exchange, { silent });
+    if (state.activeTab === "legacy") loadNextRange(symbol, exchange, { silent });
   }
 
+  function isAnalysisTab(tab) { return tab === "market" || tab === "legacy"; }
+
   async function loadNextRange(symbol, market, { silent = false } = {}) {
-    if (state.activeTab !== "market") return;
+    if (state.activeTab !== "legacy") return;
     if (state.rangePollTimer) {
       window.clearTimeout(state.rangePollTimer);
       state.rangePollTimer = null;
@@ -1748,7 +1759,7 @@
   }
 
   async function loadEntry(symbol, market, { silent = false } = {}) {
-    if (state.activeTab !== "market") return;
+    if (!isAnalysisTab(state.activeTab)) return;
     if (state.entryPollTimer) {
       window.clearTimeout(state.entryPollTimer);
       state.entryPollTimer = null;
@@ -1821,8 +1832,11 @@
       panels.forEach((panel) => { panel.hidden = panel !== selected; });
       const previousTab = state.activeTab;
       state.activeTab = selected.dataset.panel;
-      if (state.activeTab === "market" && previousTab !== "market") loadMarketAnalysis();
-      if (previousTab === "market" && state.activeTab !== "market") stopMarketAnalysis();
+      app.dataset.activeTab=state.activeTab;
+      if (state.activeTab !== previousTab) {
+        if (isAnalysisTab(previousTab)) stopMarketAnalysis();
+        if (isAnalysisTab(state.activeTab)) loadMarketAnalysis();
+      }
       document.querySelectorAll("[data-tab]").forEach((button) => {
         const active = button.dataset.tab === selected.dataset.panel;
         button.setAttribute("aria-selected", String(active));
@@ -1865,7 +1879,7 @@
 
   function panelsTabFromHash(hash) {
     const value = hash.replace(/^#/, "");
-    return ["overview", "market", "news", "holdings"].includes(value) ? value : "";
+    return ["overview", "market", "news", "holdings", "legacy"].includes(value) ? value : "";
   }
 
   function initChart() {
@@ -1915,7 +1929,8 @@
       ui.chart.focus();
     });
     window.addEventListener("resize", drawChart);
-    if ("ResizeObserver" in window) new ResizeObserver(drawChart).observe(ui.chart);
+    const stage = $("chart-stage");
+    if (stage && "ResizeObserver" in window) new ResizeObserver(drawChart).observe(stage);
   }
 
   ui.search.addEventListener("input", onSearchInput);

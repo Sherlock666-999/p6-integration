@@ -13,6 +13,7 @@
   const horizonData = {opening:null,intraday:null};
   const historyControl = root.querySelector("[data-intraday-history]");
   const qualitySlot = root.querySelector("[data-prob-quality-slot]");
+  const overview = Boolean(historyControl);
   const find = name => root.querySelector(`[data-prob="${name}"]`);
   const status = text => { root.querySelector("[data-prob-status]").textContent = text; };
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -28,9 +29,10 @@
   }
   const value = (name,text) => setText(find(name),text,{highlight:["open","limit","touch"].includes(name)});
   const finite = n => typeof n === "number" && Number.isFinite(n);
-  const number = n => finite(n) ? n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}) : "—";
-  const percent = n => finite(n) ? `${(n * 100).toFixed(2)}%` : "—";
-  const signed = n => finite(n) ? `${n > 0 ? "+" : ""}${percent(n)}` : "—";
+  const number = n => finite(n) ? n.toLocaleString("en-US",{maximumFractionDigits:2}) : "—";
+  const metric = n => finite(n) ? n.toFixed(4) : "—";
+  const percent = (n, digits=overview ? 1 : 2) => finite(n) ? `${(n * 100).toFixed(digits)}%` : "—";
+  const signed = n => finite(n) ? `${n > 0 ? "+" : ""}${percent(n,2)}` : "—";
   const taipeiTime = value => new Date(value).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false});
   const rangeText = (q, suffix="") => finite(q?.p10) && finite(q?.p90)
     ? `${number(q.p10)}–${number(q.p90)}${suffix}` : "—";
@@ -113,11 +115,20 @@
     const forecast = row?.forecast;
     renderLabel("intraday",row,Boolean(historical));
     const priceTime = row?.current_market_price_at;
-    value("current", `${number(row?.current_market_price)}${priceTime ? ` ／ ${taipeiTime(priceTime)}` : ""}`);
-    value("limit",number(forecast?.reference_buy));
+    const market=row?.current_market_price, reference=forecast?.reference_buy;
+    const delta=finite(market) && market>0 && finite(reference) ? reference-market : null;
+    value("current",finite(market) ? `${number(market)} 元` : "—");
+    value("marketTime",priceTime ? taipeiTime(priceTime) : "—");
+    value("limit",finite(reference) ? `${number(reference)} 元` : "—");
+    value("priceDelta",delta===null ? "—" : delta===0 ? "同價" :
+      `${delta>0 ? "+" : ""}${number(delta)} 元（${signed(delta/market)}）`);
     value("touch",percent(forecast?.touch_probability));
     value("penetration",percent(forecast?.strict_penetration_probability));
-    value("remainingLow",rangeText(forecast?.remaining_low_quantiles," 元"));
+    const range=forecast?.remaining_low_quantiles;
+    const hasRange=finite(range?.p10) && finite(range?.p90);
+    root.querySelector(".minimum-range").classList.toggle("is-missing",!hasRange);
+    value("remainingLowStart",hasRange ? `${number(range.p10)} 元` : "—");
+    value("remainingLowEnd",hasRange ? `${number(range.p90)} 元` : "—");
     horizonData.intraday=forecast;
     updateHorizon("intraday");
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:row ? {
@@ -127,10 +138,13 @@
   const blank = () => {
     root.querySelectorAll("[data-prob]").forEach(el => { el.textContent = "—"; });
     root.querySelectorAll("[data-prob-label]").forEach(el => { el.textContent = "等待有效紀錄"; });
-    root.querySelector("[data-prob-validation]").replaceChildren();
-    root.querySelector("[data-prob-evidence]").textContent = "等待驗證資料";
+    root.querySelector("[data-prob-validation]")?.replaceChildren();
+    setText(root.querySelector("[data-prob-evidence]"),"等待驗證資料");
     if (root.querySelector("[data-prob-prospective]")) root.querySelector("[data-prob-prospective]").textContent = "等待前瞻結算資料";
     root.querySelector("[data-prob-forward-calibration]")?.replaceChildren();
+    lastQuality = null;
+    updateCharts();
+    if (!overview) return;
     historyControl.replaceChildren(new Option("最新預測",""));
     historyControl.disabled=true;
     latestIntraday=null;
@@ -140,9 +154,8 @@
       updateHorizon(kind);
     }
     root.querySelector("[data-open-direction]").hidden=true;
+    root.querySelector(".minimum-range").classList.add("is-missing");
     updateOpeningRail(null);
-    lastQuality = null;
-    updateCharts();
   };
 
   function updateCharts() {
@@ -155,7 +168,7 @@
     charts.forEach(chart => chart.destroy());
     charts = [];
     chartKey=nextKey;
-    if (!opening.length || !window.Chart || !area.closest("details").open) return;
+    if (!opening.length || !window.Chart) return;
     const options = {responsive:true,maintainAspectRatio:false,animation:false,color:"#dddddd",
       scales:{x:{ticks:{color:"#b5b5b5"},grid:{color:"#303030"}},
               y:{ticks:{color:"#b5b5b5"},grid:{color:"#303030"}}}};
@@ -194,10 +207,7 @@
       (f.wins?.[horizon]?.calibration||[]).map(c=>({x:c.predicted,y:c.observed,n:c.n})));
   }
 
-  function render(payload) {
-    lastQuality=payload;
-    status(({model_unavailable:"此股票尚無模型",forecast_not_generated:"尚待首筆預測",
-      source_unavailable:"暫時無法讀取預測",available:""})[payload.status] ?? "狀態待確認");
+  function renderOverview(payload) {
     const opening = payload.forecasts?.opening;
     const o = opening?.forecast;
     renderLabel("opening",opening);
@@ -230,6 +240,16 @@
     historyControl.disabled=options.length===1;
     historyControl.value=options.some(option=>option.value===oldChoice) ? oldChoice : "";
     renderIntraday();
+  }
+
+  function render(payload) {
+    lastQuality=payload;
+    status(({model_unavailable:"此股票尚無模型",forecast_not_generated:"尚待首筆預測",
+      source_unavailable:"暫時無法讀取預測",available:""})[payload.status] ?? "狀態待確認");
+    if (overview) {
+      renderOverview(payload);
+      return;
+    }
     const metadata = payload.historical_validation;
     const quality = payload.prospective_quality;
     const forward = root.querySelector("[data-prob-prospective]");
@@ -242,7 +262,7 @@
       const penetration = quality.intraday_penetration;
       const openingAccuracy = `MAE ${number(open.mae)} 元，相對 MAE ${percent(open.relative_mae)}，絕對誤差中位數 ${number(open.median_absolute_error)} 元，區間覆蓋 ${percent(open.coverage80)}／平均寬度 ${number(open.average_interval_width)} 元`;
       const coverage = item => item ? `${item.samples} 筆／${item.unique_target_sessions ?? "—"} 日` : "—";
-      const probabilityScores = item => `Brier ${number(item?.brier)}，相對固定 50% 的 Brier Skill ${percent(item?.brier_skill_vs_fixed_50)}，Log Loss ${number(item?.log_loss)}，AUC ${number(item?.auc)}`;
+      const probabilityScores = item => `Brier ${metric(item?.brier)}，相對固定 50% 的 Brier Skill ${percent(item?.brier_skill_vs_fixed_50)}，Log Loss ${metric(item?.log_loss)}，AUC ${metric(item?.auc)}`;
       const holds = ["opening","intraday"].map(kind => ["3","5"].map(h => {
         const item = quality[`${kind}_win_${h}d`];
         return `${coverage(item)}，${probabilityScores(item)}`;
@@ -290,7 +310,7 @@
       const openingTask = fold.task === "opening";
       item.textContent = `第 ${fold.fold} 段 · ${openingTask ? "開盤" : fold.task} · 驗證 ${fold.validation_dates} 日 · `
         + `MAE ${openingTask ? percent(fold.price.mae) : number(fold.price.mae)} · 80% 區間覆蓋 ${percent(fold.price.coverage80)} · `
-        + `觸價 Brier ${number(fold.touch?.brier)} · 3／5 日獲利 Brier ${number(fold.wins?.["3"]?.brier)}／${number(fold.wins?.["5"]?.brier)}`;
+        + `觸價 Brier ${metric(fold.touch?.brier)} · 3／5 日獲利 Brier ${metric(fold.wins?.["3"]?.brier)}／${metric(fold.wins?.["5"]?.brier)}`;
       if (metadata.comparison_baseline) {
         item.textContent += ` · 相對固定 50% 的 Brier Skill，觸價 ${percent(fold.touch?.brier_skill_vs_fixed_50)}、3／5 日 ${percent(fold.wins?.["3"]?.brier_skill_vs_fixed_50)}／${percent(fold.wins?.["5"]?.brier_skill_vs_fixed_50)}`;
       }
@@ -312,7 +332,10 @@
       status("讀取預測紀錄");
     }
     try {
-      const response = await fetch(`/api/v4/forecasts/${encodeURIComponent(selection.symbol)}/?${new URLSearchParams({market:selection.market,intraday_slot:qualitySlot?.value || "10:30"})}`,
+      const query=new URLSearchParams({market:selection.market});
+      if (overview) query.set("view","summary");
+      else query.set("intraday_slot",qualitySlot?.value || "10:30");
+      const response = await fetch(`/api/v4/forecasts/${encodeURIComponent(selection.symbol)}/?${query}`,
         {signal:controller.signal,headers:{Accept:"application/json"}});
       if (!response.ok) throw new Error("unavailable");
       const payload = await response.json();
@@ -332,13 +355,6 @@
   document.addEventListener("core:instrument", event => {
     if (event.detail?.symbol === selection?.symbol && event.detail?.market === selection?.market) return;
     selection = event.detail;
-    const qualityLink=document.querySelector("[data-quality-link]");
-    if (qualityLink && selection?.symbol) {
-      const url=new URL(qualityLink.href);
-      url.searchParams.set("symbol",selection.symbol);
-      url.searchParams.set("market",selection.market);
-      qualityLink.href=url.href;
-    }
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:null}));
     load();
   });
@@ -354,15 +370,14 @@
     const read=()=>{ root.querySelector("[data-open-marker-readout]").textContent=marker.dataset.readout; };
     for (const type of ["focus","pointerenter","click"]) marker.addEventListener(type,read);
   }
-  historyControl.addEventListener("change",renderIntraday);
+  historyControl?.addEventListener("change",renderIntraday);
   document.addEventListener("core:forecast-select",event=>{
     const id=event.detail===latestIntraday?.forecast_id ? "" : event.detail;
-    if (!Array.from(historyControl.options).some(option=>option.value===id)) return;
+    if (!historyControl || !Array.from(historyControl.options).some(option=>option.value===id)) return;
     historyControl.value=id;
     renderIntraday();
   });
   root.querySelector("[data-open-forecast-chart]")?.addEventListener("click",()=>{
-    document.querySelector('[data-tab="overview"]')?.click();
     const intradayButton=document.querySelector('[data-period="intraday"]');
     if (intradayButton?.getAttribute("aria-pressed")!=="true") intradayButton?.click();
     document.querySelector("#chart-title")?.scrollIntoView({block:"start"});
@@ -377,7 +392,9 @@
     chart.update("none");
   });
   root.querySelector(".probability-quality")?.addEventListener("toggle", updateCharts);
-  if (document.querySelector("#market-app")) {
-    window.setInterval(() => { if (!document.hidden && selection?.symbol) load({refresh:true}); },60000);
+  if (overview) {
+    window.setInterval(() => {
+      if (!document.hidden && !root.closest("[hidden]") && selection?.symbol) load({refresh:true});
+    },60000);
   }
 })();

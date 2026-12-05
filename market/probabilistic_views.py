@@ -58,22 +58,24 @@ def forecasts(request,symbol):
         return JsonResponse({"status":"invalid_instrument"},status=400)
     if intraday_slot not in ("09:05","10:30","12:00","13:00"):
         return JsonResponse({"status":"invalid_intraday_slot"},status=400)
+    summary=request.GET.get("view")=="summary"
     root=store_root()
     try:
         metadata=selected_model(root,symbol,market)
         registry=ForecastRegistry(root/"forecasts.sqlite3")
         history=registry.list(symbol,market,limit=40)
-        cumulative=registry.prospective_counts(symbol,market)
-        capture_health=registry.capture_health(symbol,market)
         version=(metadata or {}).get("model_sha256")
         calibration=MAPPED_CALIBRATION if (metadata or {}).get("evaluation_version")==MAPPED_EVALUATION else None
-        prospective_quality=(registry.prospective_quality(symbol,market,model_version=version,
-                             calibration_version=calibration,intraday_slot=intraday_slot) if version and calibration else None)
-        view_path=root/f"{symbol}-quality-v1.json"
-        quality=json.loads(view_path.read_text(encoding="utf-8")) if metadata and view_path.is_file() else None
-        if quality and (quality["symbol"]!=symbol or quality["market"]!=market
-                        or quality["model_sha256"]!=metadata["model_sha256"]):
-            quality=None
+        if not summary:
+            cumulative=registry.prospective_counts(symbol,market)
+            capture_health=registry.capture_health(symbol,market)
+            prospective_quality=(registry.prospective_quality(symbol,market,model_version=version,
+                                 calibration_version=calibration,intraday_slot=intraday_slot) if version and calibration else None)
+            view_path=root/f"{symbol}-quality-v1.json"
+            quality=json.loads(view_path.read_text(encoding="utf-8")) if metadata and view_path.is_file() else None
+            if quality and (quality["symbol"]!=symbol or quality["market"]!=market
+                            or quality["model_sha256"]!=metadata["model_sha256"]):
+                quality=None
     except (OSError,ValueError,sqlite3.Error):
         return JsonResponse({"symbol":symbol,"market":market,"status":"source_unavailable"},status=503)
     # Publish view fields only. Capture evidence may contain private receipt details.
@@ -87,15 +89,21 @@ def forecasts(request,symbol):
     slots={kind:next((row for row in output if row["forecast_type"]==kind),None)
            for kind in ("opening","intraday")}
     now=datetime.now(timezone.utc)
-    return JsonResponse({"symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
-                         else "forecast_not_generated" if not history else "available",
-                         "as_of":now.isoformat(),"forecasts":slots,"history":output,
-                         "historical_validation":metadata,"quality_chart":quality,
-                         "prospective_counts":cumulative,
-                         "capture_health":capture_health,
-                         "prospective_quality":prospective_quality,
-                         "prospective_quality_scope":{"model_version":version,"calibration_version":calibration,
-                                                      "intraday_slot":intraday_slot},
-                         "pending_prospective_forecasts_in_history":sum(row["settlement_status"] in ("pending","partial")
-                                                                        for row in output),
-                         "mature_prospective_forecasts_in_history":sum(row["settlement_status"]=="settled" for row in output)})
+    response={
+        "symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
+            else "forecast_not_generated" if not history else "available",
+        "as_of":now.isoformat(),"forecasts":slots,"history":output,
+        "prospective_quality_scope":{"model_version":version,"calibration_version":calibration,
+                                     "intraday_slot":intraday_slot},
+    }
+    if not summary:
+        response.update({
+            "historical_validation":metadata,"quality_chart":quality,
+            "prospective_counts":cumulative,"capture_health":capture_health,
+            "prospective_quality":prospective_quality,
+            "pending_prospective_forecasts_in_history":sum(row["settlement_status"] in ("pending","partial")
+                                                          for row in output),
+            "mature_prospective_forecasts_in_history":sum(row["settlement_status"]=="settled"
+                                                         for row in output),
+        })
+    return JsonResponse(response)

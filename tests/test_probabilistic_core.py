@@ -187,6 +187,11 @@ def test_versioned_api_keeps_scope_and_private_snapshot(tmp_path):
         assert visible["forecasts"]["opening"]["settlement_status"]=="pending"
         assert visible["forecasts"]["opening"]["forecast"]["predicted_open"] is None
         assert "input_snapshot" not in visible["forecasts"]["opening"]
+        summary=client.get("/api/v4/forecasts/2330/?market=TWSE&view=summary",secure=True).json()
+        assert summary["forecasts"]==visible["forecasts"]
+        assert summary["history"]==visible["history"]
+        assert summary["prospective_quality_scope"]==visible["prospective_quality_scope"]
+        assert not {"historical_validation","quality_chart","prospective_quality","capture_health"} & summary.keys()
         assert client.get("/api/v4/forecasts/2330/?market=TPEX",secure=True).json()["status"]=="model_unavailable"
         assert client.get("/api/v4/forecasts/5347/?market=TPEX",secure=True).json()["forecasts"]["opening"] is None
         assert client.get("/api/v4/forecasts/2330/?market=invalid",secure=True).status_code==400

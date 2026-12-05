@@ -1,7 +1,8 @@
 import re
+import sqlite3
 from datetime import timezone as datetime_timezone
 from decimal import Decimal
-
+from django.conf import settings
 from django.db import DatabaseError, connection
 from django.db.models import Case, IntegerField, Max, Min, Q, When
 from django.http import JsonResponse
@@ -448,6 +449,13 @@ def global_news(request):
     except DatabaseError:
         return _db_error()
     payload["instrument_name"] = instrument.name
+    cache=getattr(settings,"NEWS_INTELLIGENCE_CACHE",None)
+    if cache is not None:
+        from market.services.news_intelligence import read_snapshot
+        try:
+            payload["news_intelligence"]=read_snapshot(cache,instrument.exchange,instrument.symbol,int(raw_limit))
+        except (OSError,ValueError,sqlite3.Error):
+            payload["news_intelligence"]={"status":"cache_unavailable","events":[]}
     return _json(payload)
 
 

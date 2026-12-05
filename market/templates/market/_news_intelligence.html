@@ -1,0 +1,34 @@
+<section class="section-block news-intelligence" data-news-intelligence aria-labelledby="intelligence-title">
+  <header class="news-intelligence-heading">
+    <div><h2 id="intelligence-title">新聞情報</h2><p data-news-sentiment>等待個股新聞證據</p></div>
+    <p data-news-health-summary role="status">等待同步紀錄</p>
+  </header>
+  <details class="news-health">
+    <summary>來源健康與使用範圍</summary>
+    <p data-news-health-detail></p>
+    <ul data-news-health-sources></ul>
+  </details>
+  <div class="news-intelligence-filters" aria-label="新聞篩選">
+    <label>類別
+      <select data-news-filter="relation">
+        <option value="">全部</option><option value="direct">公司直接相關</option>
+        <option value="industry">產業與供應鏈</option><option value="macro">全球經濟</option>
+      </select>
+    </label>
+    <label>方向
+      <select data-news-filter="direction">
+        <option value="">全部</option><option value="positive">正向</option><option value="negative">負向</option>
+        <option value="neutral">中性</option><option value="unknown">待確認</option>
+      </select>
+    </label>
+    <label>期間
+      <select data-news-filter="days">
+        <option value="1">今日</option><option value="7" selected>近 7 日</option>
+        <option value="30">近 30 日</option><option value="">全部已載入</option>
+      </select>
+    </label>
+    <label>來源<select data-news-filter="source"><option value="">全部</option></select></label>
+  </div>
+  <p data-news-result-count role="status"></p>
+  <div data-news-intelligence-events></div>
+</section>

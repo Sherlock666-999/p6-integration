@@ -1,9 +1,10 @@
 <section class="probability-desk" aria-label="價格與機率預測"
          data-probabilistic data-symbol="{{ forecast_symbol }}" data-market="{{ forecast_market }}">
   <div class="section-heading">
-    <h2>價格與機率預測</h2>
+    <h2>{% if forecast_show_charts %}校準與驗證{% else %}價格與機率預測{% endif %}</h2>
     <span class="status-line" data-prob-status role="status">讀取預測紀錄</span>
   </div>
+  {% if not forecast_show_charts %}
   <div class="forecast-board">
     <article class="probability-panel forecast-open">
       <h3>T+1 開盤</h3>
@@ -43,21 +44,27 @@
     <article class="probability-panel forecast-intraday">
       <h3>盤中評估</h3>
       <p class="status-line" data-prob-label="intraday">等待資料</p>
-      <div class="forecast-hero">
-        <span>參考買入價</span>
-        <div><strong data-prob="limit">—</strong><small>元</small></div>
-        <span>剩餘時段觸價 <b data-prob="touch">—</b></span>
-      </div>
+      <dl class="forecast-comparison">
+        <div><dt>預測時市價</dt><dd data-prob="current">—</dd></div>
+        <div><dt>參考買入價</dt><dd data-prob="limit">—</dd></div>
+        <div><dt title="參考買入價減去預測時的市價">價差</dt><dd data-prob="priceDelta">—</dd></div>
+        <div><dt title="剩餘時段觸及參考價的機率">觸價機率</dt><dd data-prob="touch">—</dd></div>
+      </dl>
       <div class="forecast-timeline">
-        <label>盤中預測時點 <select data-intraday-history disabled><option value="">最新預測</option></select></label>
-        {% if not forecast_show_charts %}<button type="button" data-open-forecast-chart>查看分時圖</button>{% endif %}
+        <label>預測時點 <select data-intraday-history disabled><option value="">最新預測</option></select></label>
+        <button type="button" data-open-forecast-chart>查看分時圖</button>
       </div>
       <details class="forecast-details">
-        <summary>行情、穿價與更新時段</summary>
+        <summary>最低價區間與資料依據</summary>
+        <figure class="minimum-range">
+          <figcaption>剩餘時段最低價的中央 80% 區間</figcaption>
+          <div class="minimum-range-axis" aria-hidden="true"></div>
+          <div class="minimum-range-values"><span data-prob="remainingLowStart">—</span><span data-prob="remainingLowEnd">—</span></div>
+          <p class="status-line">橫軸為價格。區間描述剩餘時段的最低價。</p>
+        </figure>
         <dl class="forecast-facts">
-        <div><dt>已完成分鐘市價</dt><dd data-prob="current">—</dd></div>
+        <div><dt>市價資料時間</dt><dd data-prob="marketTime">—</dd></div>
         <div><dt>剩餘時段嚴格穿價機率</dt><dd data-prob="penetration">—</dd></div>
-        <div><dt>最低價中央 80% 區間</dt><dd data-prob="remainingLow">—</dd></div>
         <div><dt>模型版本</dt><dd data-prob="intradayModel">—</dd></div>
         <div><dt>資料截止</dt><dd data-prob="intradayCutoff">—</dd></div>
         </dl>
@@ -66,8 +73,8 @@
       {% include "market/_forecast_horizon.html" with kind="intraday" entry_caption="假設嚴格穿價後進場" %}
     </article>
   </div>
-  <details class="section-block probability-quality"{% if forecast_show_charts %} open{% endif %}>
-    <summary>預測品質與驗證樣本</summary>
+  {% else %}
+  <section class="section-block probability-quality" aria-label="預測品質與驗證樣本">
     <h3>前瞻驗證</h3>
     <p class="status-line" data-prob-evidence>等待驗證資料</p>
     <label>前瞻盤中驗證時點
@@ -78,7 +85,6 @@
     <p class="status-line" data-prob-prospective>等待前瞻結算資料</p>
     <div data-prob-forward-calibration></div>
     <h3>歷史開發</h3>
-    {% if forecast_show_charts %}
     <div class="probability-panels" data-prob-charts hidden>
       <figure class="probability-figure"><figcaption>歷史重建開盤預測與官方開盤</figcaption><div><canvas data-prob-chart="opening" role="img" aria-label="歷史開盤實際值、預測及區間"></canvas></div></figure>
       <figure class="probability-figure"><figcaption>歷史開盤預測誤差（實際減預測，元）</figcaption><div><canvas data-prob-chart="error" role="img" aria-label="每日實際開盤價減預測價"></canvas></div></figure>
@@ -90,9 +96,11 @@
       </figure>
       <figure class="probability-figure"><figcaption>歷史區間實際覆蓋率</figcaption><div><canvas data-prob-chart="coverage" role="img" aria-label="各時點各段歷史實際覆蓋率與名目 80% 對照"></canvas></div></figure>
     </div>
-    {% endif %}
-    <div data-prob-validation></div>
-    {% if forecast_show_charts %}<a data-prob-api href="/api/v4/forecasts/{{ forecast_symbol|urlencode }}/?market={{ forecast_market|urlencode }}">查閱完整統計資料</a>{% endif %}
-    <p class="status-line">獲利機率按指定進場方式與扣費後報酬計算。盤中機率只包含假設嚴格穿價的歷史情境。</p>
-  </details>
+    <details class="chart-help">
+      <summary>分段統計與基準比較</summary>
+      <div data-prob-validation></div>
+      <a data-prob-api href="/api/v4/forecasts/{{ forecast_symbol|urlencode }}/?market={{ forecast_market|urlencode }}">查閱完整統計資料</a>
+    </details>
+  </section>
+  {% endif %}
 </section>

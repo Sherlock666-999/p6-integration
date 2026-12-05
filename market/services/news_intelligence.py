@@ -1,0 +1,468 @@
+"""Independent local news cache and point-in-time observation journal."""
+from contextlib import closing, contextmanager
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+import errno
+from pathlib import Path
+import sqlite3
+import re
+from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener
+
+from market.providers.global_news import FeedError, USER_AGENT, parse_feed
+from market.providers.open_data import _retry_after_seconds
+from market.providers.research_official import decimal_text, source_date
+from market.services.company_announcements import _announcement_key, event_time, parse_announcements
+from market.services.news_evidence import directional_signals, evidence_topics, outlook_period
+from market.services.news_intelligence_relationships import disclosed_counterparties
+from market.services.news_intelligence_sources import POLICY_VERSION, REVENUE_SYMBOLS, REVIEWED_DATE, SOURCES
+from market.services.research_announcements import analysis_version, announcement_observation
+from market.services.research_news_capture import NoRedirect
+from market.services.research_news_import import canonical_resource
+from market.services.research_snapshot_import import _period_end
+from market.services.research_total_return import TAIPEI
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS source_state (
+    source TEXT PRIMARY KEY, next_at TEXT NOT NULL, last_success_at TEXT,
+    status TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0, http_status INTEGER,
+    etag TEXT NOT NULL DEFAULT '', modified TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS source_run (
+    id INTEGER PRIMARY KEY, source TEXT NOT NULL, started_at TEXT NOT NULL,
+    finished_at TEXT, status TEXT NOT NULL, http_status INTEGER,
+    observed INTEGER, new_events INTEGER, research_events INTEGER, input_hash TEXT
+);
+CREATE TABLE IF NOT EXISTS event_revision (
+    id INTEGER PRIMARY KEY, source TEXT NOT NULL, event_id TEXT NOT NULL,
+    market TEXT, symbol TEXT, published_at TEXT NOT NULL, received_at TEXT NOT NULL,
+    available_at TEXT NOT NULL, input_hash TEXT NOT NULL, payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS news_scope ON event_revision (market,symbol,available_at,event_id);
+CREATE INDEX IF NOT EXISTS news_revision ON event_revision (source,event_id,id DESC);
+CREATE TABLE IF NOT EXISTS worker (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    pid INTEGER NOT NULL, heartbeat TEXT NOT NULL, status TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS source_error (run_id INTEGER PRIMARY KEY, error_code TEXT NOT NULL);
+"""
+
+
+def digest(value):
+    if not isinstance(value, bytes):
+        value = json.dumps(value,sort_keys=True,ensure_ascii=False).encode()
+    return hashlib.sha256(value).hexdigest()
+
+
+def stamp(value):
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def connect(path, *, readonly=False):
+    path = Path(path)
+    if path.is_symlink():
+        raise ValueError("Invalid local cache path")
+    connection = sqlite3.connect(path.resolve().as_uri()+("?mode=ro" if readonly else "?mode=rwc"),
+                                 uri=True,timeout=5)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+class WorkerBusy(Exception):
+    """Another process owns the collector lock."""
+
+
+@contextmanager
+def worker_lock(path):
+    """Single process lease released by the OS on an abnormal exit."""
+    with Path(path).open("a+b") as handle:
+        if handle.tell() == 0:
+            handle.write(b"1")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(handle,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno not in {errno.EACCES,errno.EAGAIN,errno.EDEADLK}:
+                raise
+            raise WorkerBusy from error
+        yield
+
+
+def fetch(source, state):
+    formats={"TWSE":"text/csv","TPEX":"text/csv","monthly_revenue":"application/json"}
+    headers = {"User-Agent":USER_AGENT,
+               "Accept":formats.get(source.kind,"application/rss+xml,application/xml")}
+    for header, key in (("If-None-Match","etag"), ("If-Modified-Since","modified")):
+        if state.get(key):
+            headers[header] = state[key]
+    try:
+        with build_opener(NoRedirect).open(Request(source.feed.feed_url,headers=headers),timeout=12) as response:
+            body=response.read(2_000_001)
+            if response.status != 200 or len(body)>2_000_000:
+                raise ValueError("invalid_response")
+            return response.status, body, response.headers.get("ETag","")[:500], response.headers.get("Last-Modified","")[:200]
+    except HTTPError as error:
+        if error.code == 304:
+            return 304,b"",state.get("etag",""),state.get("modified","")
+        raise
+
+
+def explicit_correction_target(market,symbol,body,published):
+    # Link only a single quoted original announcement date AND time. A month
+    # or topic mentioned in both announcements does not establish identity.
+    dates=re.findall(r"原公告(?:發言)?日期\s*[：:]\s*(\d{7})(?!\d)",body)
+    times=re.findall(r"原公告(?:發言)?時間\s*[：:]\s*(\d{2}:?\d{2}:?\d{2})(?!\d)",body)
+    if len(set(dates))!=1 or len(set(times))!=1:
+        return None
+    original=event_time({"發言日期":dates[0],"發言時間":times[0].replace(":","")})
+    return _announcement_key(market,symbol,original) if original and original<published else None
+
+
+def direction_requires_review(title,body=""):
+    """Disclosures can contain positive facts alongside a contrary statement."""
+    title_gate=r"澄清|否認|更正|撤回|補充公告|媒體報導|營收|財務報告|自結損益"
+    body_gate=r"低於預期|低於市場預期|高於市場預期|資本支出|below expectations|capital expenditure"
+    return bool(re.search(title_gate,title) or re.search(body_gate,body,re.I))
+
+
+def revenue_records(source,body,received):
+    market="TWSE"
+    rows=json.loads(body)
+    if not isinstance(rows,list) or len(rows)>10_000:
+        raise ValueError("invalid_revenue_snapshot")
+    records=[]
+    for row in rows:
+        symbol=row["公司代號"]
+        if symbol not in REVENUE_SYMBOLS.get(market,()):
+            continue
+        period=_period_end(row["資料年月"],False)
+        report_date=source_date(row["出表日期"])
+        if not period<report_date<=received.astimezone(TAIPEI).date():
+            raise ValueError("invalid_revenue_report_date")
+        yoy=decimal_text(row["營業收入-去年同月增減(%)"],required=True)
+        revenue=decimal_text(row["營業收入-當月營收"],required=True)
+        facts={"revenue_thousand_twd":revenue,"month_yoy_pct":yoy,"period_end":period.isoformat()}
+        records.append(dict(event_id=digest([market,symbol,"revenue",period.isoformat()]),
+            market=market,symbol=symbol,published_at=None,title=f"{symbol} {period:%Y 年 %m 月}營收",
+            url=source.feed.landing_url,relation="direct",claim_status="reported",
+            evidence_strength="strong",direction_score=None,topics=["月營收"],event_impact="financial_release",
+            impact_horizon=None,surprise=None,freshness=None,relevance_score=None,source_quality="official",
+            uncertainty="no_expectation_reference",research_eligible=source.research,analysis_version="revenue-facts-v1",
+            reason=f"官方申報營收 {revenue} 仟元，年增率 {yoy}%。市場事前預期未知。",
+            evidence_hash=digest(facts),facts=facts))
+    if not records:
+        raise ValueError("missing_scoped_revenue_rows")
+    return records
+
+
+def prepare(source, body, received):
+    """Store official titles and links; article and bulletin bodies stay transient."""
+    records=[]
+    if source.kind=="monthly_revenue":
+        records=revenue_records(source,body,received)
+    elif source.kind in {"TWSE","TPEX"}:
+        rows=parse_announcements(body)
+        if len(rows)>10_000:
+            raise ValueError("invalid_row_count")
+        for row in rows:
+            market=source.kind
+            symbol=(row["公司代號"] or "").strip()
+            title=(row["主旨"] or "").strip()
+            published=event_time(row)
+            if not symbol or not title or published is None or published>received or row["說明"] is None:
+                raise ValueError("invalid_bulletin_record")
+            event_id=_announcement_key(market,symbol,published)
+            announcement=SimpleNamespace(exchange=market,symbol=symbol,event_key=event_id,
+                source_url=source.feed.feed_url,published_at=published,title=title,description=row["說明"])
+            observation=announcement_observation(announcement,observed_at=received,
+                version=analysis_version()+".news-intelligence-v1")
+            claim=observation.claim_status
+            context_needed=direction_requires_review(title,row["說明"])
+            score=observation.baseline_score if not context_needed and claim not in {
+                "corrected","retracted","denied","unknown"} else None
+            topics=evidence_topics(title,row["說明"])
+            positive,negative=directional_signals(title,row["說明"])
+            terms=[rule[3][:36] for rule in (positive+negative)[:3]]
+            correction_target=explicit_correction_target(market,symbol,row["說明"],published) if claim in {
+                "corrected","retracted","denied"} else None
+            impact="material_operations" if any(topic in {"訂單","產能","營收","財報","公司治理"}
+                                                  for topic in topics) else "official_disclosure"
+            item=dict(event_id=event_id,market=market,symbol=symbol,title=title,
+                url=source.feed.feed_url,published_at=stamp(published),relation="direct",
+                claim_status=claim,evidence_strength=observation.evidence_level,
+                direction_score=score/2 if score is not None else None,
+                topics=list(topics), event_impact=impact,
+                freshness="published_within_24h_of_receipt" if received-published<=timedelta(days=1) else "previous_publication",
+                source_quality="official",uncertainty="context_review" if context_needed else
+                "unrated" if score is None else "rule_estimate",
+                impact_horizon=outlook_period(row["說明"]) if claim=="outlook" else None,
+                surprise=None, relevance_score=None, research_eligible=source.research,
+                analysis_version=observation.analysis_version,
+                reason="以官方公告市場與公司代碼配對；方向以公告內文證據評估。",
+                evidence_hash=observation.evidence_sha256, evidence_terms=terms,
+                correction_target=correction_target)
+            records.append(item)
+            if claim not in {"rumour","denied","retracted","corrected","unknown"}:
+                for related_market,related_symbol,mechanism in disclosed_counterparties(market,symbol,row["說明"]):
+                    records.append(dict(item,event_id=digest([event_id,related_market,related_symbol]),
+                        story_id=event_id,market=related_market,symbol=related_symbol,relation="supply_chain",
+                        direction_score=None,correction_target=None,uncertainty="direction_not_inferred",
+                        reason=f"{market} {symbol} 官方公告於同一子句提到本股與「{mechanism}」。方向待確認。"))
+    else:
+        items=parse_feed(body,source.feed)
+        if not items:
+            raise ValueError("empty_or_unrecognized_feed")
+        for item in items:
+            if item.published_at is None or item.published_at>received:
+                continue
+            url=canonical_resource(item.original_url)
+            if source.feed.key=="ecb" and "/press/pr/date/" not in url:
+                continue
+            records.append(dict(event_id=digest(url),market=None,symbol=None,title=item.title,
+                url=url,published_at=stamp(item.published_at),relation=source.kind,
+                claim_status="reported", evidence_strength=None,direction_score=None,
+                topics=[],event_impact=None,freshness=None,source_quality="official",
+                uncertainty="metadata_only",impact_horizon=None,surprise=None,relevance_score=None,
+                research_eligible=False,analysis_version="metadata-v1",
+                reason="官方發布標題與連結；個股傳導及方向尚無足夠證據。"))
+    by_key={}
+    for item in records:
+        old=by_key.get(item["event_id"])
+        if old is not None and source.analysis and old!=item:
+            raise ValueError("conflicting_records_for_official_identity")
+        by_key.setdefault(item["event_id"],item)
+    return by_key.values()
+
+
+def persist_event(connection,key,item,received,available,*,corrected=False):
+    item=dict(item,source_policy_version=POLICY_VERSION)
+    fingerprint=digest(item)
+    previous=connection.execute("""SELECT input_hash,payload FROM event_revision
+        WHERE source=? AND event_id=? ORDER BY id DESC LIMIT 1""",(key,item["event_id"])).fetchone()
+    old=json.loads(previous["payload"]) if previous else {}
+    if previous and (previous["input_hash"]==fingerprint or (not corrected and old.get("superseded_by"))):
+        return False,False
+    provider_changed=previous and any(old.get(field)!=item.get(field)
+                                      for field in ("title","evidence_hash","published_at"))
+    if corrected or provider_changed:
+        item["corrected_at"]=stamp(available)
+    item.update(first_seen_at=old.get("first_seen_at",old.get("received_at",stamp(received))),
+                received_at=stamp(received),available_at=stamp(available),analyzed_at=stamp(available),
+                input_hash=fingerprint)
+    connection.execute("""INSERT INTO event_revision
+        (source,event_id,market,symbol,published_at,received_at,available_at,input_hash,payload)
+        VALUES(?,?,?,?,?,?,?,?,?)""",(key,item["event_id"],item["market"],item["symbol"],
+            item["published_at"] or "",item["received_at"],item["available_at"],fingerprint,
+            json.dumps(item,ensure_ascii=False)))
+    return previous is None,bool(item["research_eligible"])
+
+
+def withdraw_referenced_event(connection,key,event,received,available):
+    if not event.get("correction_target"):
+        return
+    previous=connection.execute("""SELECT payload FROM event_revision
+        WHERE source=? AND event_id=? AND market=? AND symbol=? ORDER BY id DESC LIMIT 1""",
+        (key,event["correction_target"],event["market"],event["symbol"])).fetchone()
+    if not previous:
+        return
+    item=json.loads(previous["payload"])
+    if item.get("superseded_by")==event["event_id"]:
+        return
+    for field in ("input_hash","first_seen_at","received_at","available_at","analyzed_at","corrected_at"):
+        item.pop(field,None)
+    item.update(direction_score=None,claim_status="retracted",superseded_by=event["event_id"],
+                reason="後續官方公告明確指向這則舊公告，原方向評估已撤回。")
+    persist_event(connection,key,item,received,available,corrected=True)
+
+
+def quarantine_legacy_directions(connection,now):
+    """Append the stricter rule without changing previously visible records."""
+    rows=connection.execute("""SELECT source,payload FROM (
+        SELECT source,payload,ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
+        FROM event_revision WHERE market IS NOT NULL
+    ) WHERE rank=1 AND json_type(payload,'$.direction_score') IN ('integer','real')""").fetchall()
+    revised=0
+    with connection:
+        for row in rows:
+            item=json.loads(row["payload"])
+            if not direction_requires_review(item["title"]):
+                continue
+            received=datetime.fromisoformat(item["received_at"])
+            for field in ("input_hash","first_seen_at","received_at","available_at","analyzed_at","corrected_at"):
+                item.pop(field,None)
+            item.update(direction_score=None,uncertainty="context_review",
+                analysis_version=item["analysis_version"]+".context-gate-v1",
+                reason="公告涉及媒體澄清、修正或定期財務資訊；缺少足夠的方向證據，列為待確認。")
+            _,eligible=persist_event(connection,row["source"],item,received,now)
+            revised+=eligible
+    return revised
+
+
+def heartbeat(connection,status,now):
+    with connection:
+        connection.execute("INSERT OR REPLACE INTO worker VALUES (1,?,?,?)",
+                           (os.getpid(),stamp(now),status))
+
+
+def sync_source(connection,source,*,clock=utc_now,transport=fetch):
+    now=clock()
+    key=source.feed.key
+    state=dict(connection.execute("SELECT * FROM source_state WHERE source=?",(key,)).fetchone() or {})
+    if not source.enabled or state.get("status")=="permission_blocked" or state.get("next_at","")>stamp(now):
+        return None
+    with connection:
+        # A crash after dispatch consumes this attempt's minimum interval.
+        connection.execute("""INSERT INTO source_state(source,next_at,status) VALUES(?,?,'checking')
+            ON CONFLICT(source) DO UPDATE SET next_at=excluded.next_at,status='checking'""",
+            (key,stamp(now+timedelta(seconds=source.feed.interval_seconds))))
+        run=connection.execute("INSERT INTO source_run(source,started_at,status) VALUES(?,?,'checking')",
+                               (key,stamp(now))).lastrowid
+    http=None
+    retry=None
+    try:
+        http,body,etag,modified=transport(source,state)
+        received=clock()
+        events=list(prepare(source,body,received)) if http==200 else []
+        if http not in (200,304):
+            raise ValueError("unexpected_status")
+    except (FeedError,OSError,ValueError,TypeError,KeyError) as error:
+        if isinstance(error,HTTPError):
+            http=error.code
+            retry=_retry_after_seconds(error.headers.get("Retry-After"),now=now) if error.headers else None
+        failures=state.get("failures",0)+1
+        status="permission_blocked" if http in (401,403) else "failed"
+        next_at=now+timedelta(seconds=max(source.feed.interval_seconds,min(86400,300*2**min(failures,8))))
+        if retry:
+            next_at=max(next_at,now+timedelta(seconds=retry))
+        with connection:
+            connection.execute("UPDATE source_state SET next_at=?,status=?,failures=?,http_status=? WHERE source=?",
+                               (stamp(next_at),status,failures,http,key))
+            connection.execute("UPDATE source_run SET finished_at=?,status=?,http_status=? WHERE id=?",
+                               (stamp(clock()),status,http,run))
+            code=error.code if isinstance(error,FeedError) else str(error) if (
+                isinstance(error,ValueError) and re.fullmatch(r"[a-z_]{2,80}",str(error))) else type(error).__name__
+            connection.execute("INSERT INTO source_error VALUES(?,?)",(run,code))
+        return dict(source=key,status=status,http_status=http)
+
+    added=0
+    research=0
+    available=clock()
+    with connection:
+        for item in sorted(events,key=lambda event:event["published_at"] or ""):
+            new,research_revision=persist_event(connection,key,item,received,available)
+            added+=bool(new and not item.get("story_id"))
+            research+=research_revision
+            withdraw_referenced_event(connection,key,item,received,available)
+        status="not_modified" if http==304 else "new_events" if added else "checked"
+        connection.execute("""UPDATE source_state SET next_at=?,last_success_at=?,status=?,failures=0,http_status=?,
+            etag=?,modified=? WHERE source=?""",
+            (stamp(available+timedelta(seconds=source.feed.interval_seconds)),stamp(available),status,http,etag,modified,key))
+        connection.execute("""UPDATE source_run SET finished_at=?,status=?,http_status=?,observed=?,new_events=?,
+            research_events=?,input_hash=? WHERE id=?""",
+            (stamp(available),status,http,len(events),added,research,digest(body) if body else None,run))
+    return dict(source=key,status=status,http_status=http,observed=len(events),new_events=added,research_events=research)
+
+
+def current_events(connection, market, symbol, *, as_of, limit, research_only=False):
+    filters="market=? AND symbol=?" if research_only else "(market IS NULL OR (market=? AND symbol=?))"
+    rows=connection.execute(f"""SELECT source,payload FROM (
+        SELECT source,payload,published_at,id,market,ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
+        FROM event_revision WHERE {filters} AND available_at<=?
+    ) WHERE rank=1 ORDER BY market IS NULL,COALESCE(NULLIF(published_at,''),json_extract(payload,'$.received_at')) DESC,id DESC LIMIT ?""",
+        (market,symbol,stamp(as_of),limit))
+    return [dict(json.loads(row["payload"]),source_key=row["source"]) for row in rows]
+
+
+def read_snapshot(path,market,symbol,limit,*,now=None):
+    now=now or utc_now()
+    if not Path(path).is_file():
+        return {"status":"not_started","events":[]}
+    with closing(connect(path,readonly=True)) as connection, connection:
+        connection.execute("BEGIN")
+        worker=connection.execute("SELECT heartbeat,status FROM worker WHERE singleton=1").fetchone()
+        states={row["source"]:dict(row) for row in connection.execute("SELECT * FROM source_state")}
+        runs={row["source"]:dict(row) for row in connection.execute("""
+            SELECT source,finished_at,observed,new_events,research_events,error_code FROM source_run
+            LEFT JOIN source_error ON source_run.id=source_error.run_id
+            WHERE source_run.id IN (SELECT max(id) FROM source_run GROUP BY source)""")}
+        sources=[]
+        for source in SOURCES:
+            public=asdict(source)
+            state=states.get(source.feed.key,{})
+            public.update({key:state.get(key) for key in ("last_success_at","next_at","status","http_status")})
+            public["latest_run"]=runs.get(source.feed.key)
+            public["stale"]=bool(state.get("last_success_at") and
+                now-datetime.fromisoformat(state["last_success_at"])>timedelta(seconds=source.feed.interval_seconds*2))
+            if not source.enabled:
+                public["status"]="rights_limited"
+            elif not state:
+                public["status"]="not_observed"
+            sources.append(public)
+        worker_ok=worker and worker["status"]=="running" and now-datetime.fromisoformat(worker["heartbeat"])<timedelta(seconds=120)
+        events=current_events(connection,market,symbol,as_of=now,limit=limit)
+        research=connection.execute("""SELECT count(DISTINCT event_id),max(available_at)
+            FROM event_revision WHERE market=? AND symbol=? AND available_at<=?
+            AND json_extract(payload,'$.research_eligible')=1""",(market,symbol,stamp(now))).fetchone()
+        return dict(status="running" if worker_ok else "stopped",events=events,
+                    sources=sources,research_events=research[0],latest_research_at=research[1],
+                    heartbeat=worker["heartbeat"] if worker else None,policy_version=POLICY_VERSION,
+                    policy_reviewed_date=REVIEWED_DATE)
+
+
+def research_snapshot(path,market,symbol,as_of,*,days=7):
+    """Read a bounded PIT window. Lack of observations remains unknown."""
+    if as_of.utcoffset() is None or days not in {1,3,7,14,30}:
+        raise ValueError("Invalid research clock or window")
+    since=as_of-timedelta(days=days)
+    with closing(connect(path,readonly=True)) as connection, connection:
+        connection.execute("BEGIN")
+        rows=connection.execute("""SELECT source,payload FROM (
+            SELECT source,payload,published_at,received_at,id,
+                ROW_NUMBER() OVER(PARTITION BY source,event_id ORDER BY id DESC) AS rank
+            FROM event_revision WHERE market=? AND symbol=? AND available_at<=?
+        ) WHERE rank=1 AND COALESCE(NULLIF(published_at,''),received_at)>=?
+          AND json_extract(payload,'$.research_eligible')=1
+        ORDER BY COALESCE(NULLIF(published_at,''),received_at),id""",
+            (market,symbol,stamp(as_of),stamp(since))).fetchall()
+        checks=[dict(row) for row in connection.execute("""SELECT source,started_at,finished_at,
+            status,http_status,observed,new_events FROM source_run
+            WHERE started_at>=? AND finished_at<=? ORDER BY id""",
+            (stamp(since),stamp(as_of)))]
+    evidence=[dict(json.loads(row["payload"]),source_key=row["source"]) for row in rows]
+    directions=[row["direction_score"] for row in evidence if row["direction_score"] is not None]
+    expected={source.feed.key for source in SOURCES if source.enabled and source.research and
+              (source.kind==market or (market=="TWSE" and source.kind=="monthly_revenue"))}
+    successful={row["source"] for row in checks if row["status"] in {"checked","new_events","not_modified"}}
+    by_day={}
+    for check in checks:
+        if check["source"] in expected:
+            day=datetime.fromisoformat(check["finished_at"]).astimezone(TAIPEI).date().isoformat()
+            by_day.setdefault(day,{}).setdefault(check["source"],[]).append(check["status"])
+    final_day=as_of.astimezone(TAIPEI).date()
+    daily_coverage=[]
+    for offset in range(days-1,-1,-1):
+        day=(final_day-timedelta(days=offset)).isoformat()
+        daily_coverage.append({"date":day,"source_statuses":{source:by_day.get(day,{}).get(source,["unobserved"])
+                                                           for source in sorted(expected)}})
+    return dict(schema="news-intelligence-pit-v1",market=market,symbol=symbol,as_of=stamp(as_of),
+                window_days=days,events=evidence,source_attempts=checks,
+                daily_coverage=daily_coverage,
+                coverage="partially_observed" if expected & successful else "unobserved",
+                expected_research_sources=sorted(expected),observed_research_sources=sorted(expected & successful),
+                eligible_events=len(evidence) if evidence or expected & successful else None,
+                directional_event_count=len(directions) if evidence else None,
+                direction_mean=sum(directions)/len(directions) if directions else None,
+                weighting="unweighted mean of observed directional events only; research assumption")

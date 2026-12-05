@@ -142,10 +142,10 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
   element("refresh-history", "button");
   const sourceIndicator = element("provider-indicator", "span");
   Object.defineProperty(element("provider-label"), "previousElementSibling", { value: sourceIndicator, configurable: true });
-  const tabs = ["overview", "market", "news", "holdings"].map((name) => {
+  const tabs = ["overview", "market", "news", "holdings", "legacy"].map((name) => {
     const node = element(`tab-${name}`, "button"); node.dataset = { tab: name }; return node;
   });
-  const panels = ["overview", "market", "news", "holdings"].map((name) => {
+  const panels = ["overview", "market", "news", "holdings", "legacy"].map((name) => {
     const node = element(`panel-${name}`, "section"); node.dataset = { panel: name }; node.hidden = name !== "overview"; return node;
   });
   const openTab = ["market", "news", "holdings"].map((name) => {
@@ -654,7 +654,7 @@ async function testNextSessionRangeShowsDateAssumptionsAndSwitchesWithStock() {
   const runtime = makeRuntime();
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
-  await elements.get("tab-market").click(); await flush();
+  await elements.get("tab-legacy").click(); await flush();
   assert.equal(elements.get("next-range-value").textContent, "99 – 100 元");
   assert.equal(elements.get("next-range-title").textContent, "本日買入區間");
   assert.ok(elements.get("next-range-status").textContent.includes("2026-11-19"));
@@ -671,7 +671,7 @@ async function testDelayedOldRangeCannotOverwriteNewSelectedStock() {
   const runtime = makeRuntime({ delayedRangeSymbols: new Set(["2330"]) });
   const { clock, elements, delayedRange } = runtime;
   await flush(); await clock.advance(0); await flush();
-  await elements.get("tab-market").click(); await flush();
+  await elements.get("tab-legacy").click(); await flush();
   const search = elements.get("stock-search");
   search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
   await elements.get("search-results").children[0].click(); await flush();

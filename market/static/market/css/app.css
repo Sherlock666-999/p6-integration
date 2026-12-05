@@ -200,8 +200,10 @@ h1, h2, h3, p { margin-top: 0; }
 .segmented { display: flex; gap: 2px; padding: 2px; background: #111; border: 1px solid var(--divider); }
 .segmented button { min-height: 30px; padding: 4px 9px; border: 0; color: var(--muted); background: transparent; font-size: .72rem; }
 .segmented button[aria-pressed="true"] { color: var(--text); background: #343434; }
-.chart-wrap { width: 100%; min-height: 330px; margin-top: 12px; }
-.chart-wrap canvas { display: block; width: 100%; height: 265px; touch-action: pan-y; }
+.chart-wrap { min-width: 0; margin-top: 12px; }
+.chart-stage { position: relative; width: 100%; aspect-ratio: 12 / 5; min-height: 360px; max-height: 460px; }
+.chart-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: pan-y; }
+.chart-stage canvas:focus-visible { outline-offset: -2px; }
 .chart-readout { min-height: 34px; padding: 8px 0 0; border-top: 1px solid var(--divider); color: #d6d6d6; font-size: .7rem; line-height: 1.5; }
 .chart-key-help { margin: 5px 0 0; color: var(--muted); font-size: .67rem; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; color: var(--muted); font-size: .65rem; }
@@ -346,8 +348,6 @@ h1, h2, h3, p { margin-top: 0; }
   .chart-controls { width: 100%; grid-template-columns: 1fr 1fr; justify-items: stretch; }
   .segmented { justify-content: center; }
   .segmented button { flex: 1; padding-inline: 6px; }
-  .chart-wrap { min-height: 290px; }
-  .chart-wrap canvas { height: 226px; }
   .summary-strip { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 12px; }
   .summary-strip article, .summary-strip article:first-child { padding: 0; }
   .summary-strip article + article { padding-top: 12px; border-top: 1px solid var(--divider); border-left: 0; }
@@ -530,4 +530,93 @@ h1, h2, h3, p { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .probability-desk *, .probability-desk *::after { animation: none !important; transition: none !important; }
+}
+
+#market-app > .lookup { margin-block: 1rem .5rem; }
+#market-app > .tabs { margin-bottom: .5rem; gap: clamp(.25rem,2vw,1.5rem); }
+#market-app > .tabs button { min-height: 44px; white-space: nowrap; }
+#market-app > .quote-hero { padding-bottom: .6rem; }
+#market-app > #panel-overview { padding-top: .65rem; }
+.market-layout.trading-workspace {
+  grid-template-columns: minmax(0,1.8fr) minmax(19.5rem,1fr);
+  grid-template-areas: "chart forecast" "summary forecast";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: clamp(.75rem,1.8vw,1.5rem);
+}
+.trading-workspace .chart-section {
+  grid-area: chart;
+  margin: 0;
+  min-width: 0;
+  background: var(--base);
+}
+.trading-workspace .overview-bars { grid-area: summary; }
+.trading-workspace .overview-bars .ohlc-summary { margin-block: .8rem; }
+.supplementary-workspace { margin-top: 1rem; align-items: start; }
+.supplementary-workspace .summary-strip { grid-template-columns: minmax(0,1fr); margin: 0; }
+.trading-workspace .probability-desk { grid-area: forecast; margin: 0; }
+.trading-workspace .probability-desk > .section-heading { margin-bottom: .65rem; }
+.trading-workspace .probability-desk > .section-heading h2 { font-size: 1rem; }
+.trading-workspace .forecast-board { grid-template-columns: minmax(0,1fr); border-radius: 6px; }
+.trading-workspace .forecast-board > .probability-panel { padding: .8rem clamp(.7rem,1.4vw,1.15rem); }
+.trading-workspace .forecast-intraday { border-inline-start: 0; border-top: 1px solid var(--divider); }
+.trading-workspace .forecast-board [data-prob-label] { margin-block: .2rem .5rem; }
+.trading-workspace .forecast-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .7rem; min-height: 0; margin-bottom: .45rem; }
+.trading-workspace .forecast-hero strong { font-size: clamp(2rem,3vw,2.85rem); }
+.trading-workspace .forecast-interval { min-height: 0; margin-bottom: .55rem; }
+.trading-workspace .forecast-horizon { margin-top: .15rem; padding-top: .35rem; }
+.trading-workspace .forecast-metrics { margin-block: .4rem .35rem; }
+.trading-workspace .forecast-metrics dd { font-size: clamp(.95rem,1.65vw,1.35rem); }
+.trading-workspace .forecast-timeline { min-height: 0; align-items: center; margin-block: .4rem; }
+.trading-workspace .forecast-timeline label { display: flex; flex-wrap: wrap; align-items: center; }
+.trading-workspace .forecast-timeline button { margin: 0; }
+.forecast-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem .8rem; margin: 0; }
+.forecast-comparison dt { font-size: .75rem; color: var(--secondary); }
+.forecast-comparison dd { color: var(--numeric); margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.forecast-comparison > :nth-child(-n+2) dd { font-size: 1.15rem; }
+.minimum-range { margin: .25rem 0 .65rem; font-size: .77rem; }
+.minimum-range-axis { height: .4rem; margin-block: .4rem; background: var(--muted); border-radius: 2px; }
+.minimum-range.is-missing .minimum-range-axis { visibility: hidden; }
+.minimum-range-values { display: flex; justify-content: space-between; gap: .4rem; color: var(--numeric); }
+.chart-help > summary { min-height: 36px; padding-block: .4rem; color: var(--secondary); cursor: pointer; }
+.chart-help > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.trading-workspace .chart-controls button { min-height: 44px; white-space: nowrap; }
+@media (min-width: 740px) {
+  .trading-workspace .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+}
+.research-page .probability-quality { margin-block: .4rem 1rem; }
+.research-page .probability-figure { padding: .7rem; border-top: 1px solid var(--divider); }
+@media (max-width: 960px) {
+  .market-layout.trading-workspace {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "chart" "forecast" "summary";
+    grid-template-rows: auto;
+  }
+  .chart-stage { aspect-ratio: 1.85; min-height: 240px; max-height: 420px; }
+}
+@media (max-width: 600px) {
+  .chart-stage { aspect-ratio: 1.4; min-height: 205px; max-height: 300px; }
+}
+
+.news-intelligence { color: var(--text); padding: clamp(1rem, 2.5vw, 2rem); }
+.news-intelligence-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; }
+.news-intelligence-heading h2 { margin-bottom: .4rem; font-size: 1.45rem; }
+.news-intelligence-heading p, [data-news-health-detail], [data-news-result-count] { color: var(--secondary); font-size: .84rem; }
+.news-health { border-block: 1px solid var(--divider); margin-bottom: 1rem; }
+.news-health summary, .news-history > summary, .intelligence-item summary { cursor: pointer; min-height: 44px; padding-block: .65rem; color: var(--secondary); }
+.news-health ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 240px),1fr)); gap: .8rem 1.2rem; padding: 0; list-style: none; }
+.news-health li { border-top: 1px solid var(--divider); padding-top: .55rem; font-size: .8rem; }
+.news-health li p { color: var(--secondary); margin: .25rem 0; }
+.news-intelligence-filters { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1rem; }
+.news-intelligence-filters label { display: grid; gap: .25rem; min-width: min(100%,8.5rem); color: var(--secondary); font-size: .82rem; }
+.news-intelligence-filters select { min-height: 44px; padding: .4rem; border: 1px solid var(--edge); background: var(--base); color: var(--text); }
+.intelligence-item { padding-block: .9rem; border-top: 1px solid var(--divider); overflow-wrap: anywhere; }
+.intelligence-item h3 { margin: .2rem 0; font-size: 1.05rem; text-wrap: balance; }
+.intelligence-meta, .intelligence-classification, .intelligence-reason, .intelligence-item details { margin: .3rem 0; color: var(--secondary); font-size: .83rem; }
+.intelligence-item h3 a { color: var(--numeric); text-decoration-thickness: 1px; text-underline-offset: .16em; }
+.news-history { margin-top: 1rem; }
+#market-app[data-active-tab="news"] > .quote-hero { display: none; }
+@media (max-width: 450px) {
+  #market-app > .tabs { flex-wrap: wrap; }
+  #market-app > .tabs button { font-size: .76rem; }
 }

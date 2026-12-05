@@ -7,7 +7,7 @@
     </div>
   </header>
   <dl class="forecast-metrics" aria-live="polite">
-    <div><dt>獲利機率</dt><dd data-metric="win">—</dd></div>
+    <div><dt>{% if kind == "intraday" %}條件獲利機率{% else %}獲利機率{% endif %}</dt><dd data-metric="win">—</dd></div>
     <div><dt>預估淨報酬</dt><dd data-metric="net">—</dd></div>
     <div><dt>不利情境 P10</dt><dd data-metric="tail">—</dd></div>
   </dl>
