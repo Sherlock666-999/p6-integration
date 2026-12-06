@@ -197,6 +197,65 @@ def test_official_release_plan_advances_a_due_check_once_without_bypassing_backo
         assert len(calls)==2
 
 
+def test_twse_outage_still_retains_independent_fed_research_and_core_probability(tmp_path):
+    path=tmp_path/"news.sqlite"
+    source_observation(path,failed=True)
+    received=CUTOFF-timedelta(minutes=5)
+    published=received-timedelta(minutes=10)
+    with connect(path) as db:
+        sync_source(db,SOURCES_BY_KEY[SOURCE_KEY],clock=lambda:received,
+                    transport=lambda *_:(200,fed_body(published,-25),"",""))
+    record=dict(market="TWSE",symbol="2330",data_cutoff=CUTOFF.isoformat(),forecast_type="intraday",
+                forecast={"reference_buy":2260,"returns":{"3":{"win_probability":.41}}})
+    snapshot=evidence_snapshot(path,record)
+    assert snapshot["coverage"]=="usable"
+    assert snapshot["source_health"]["twse-announcements"] is False
+    assert snapshot["events"]==[] and [item["metric"] for item in snapshot["macro"]]==[METRIC]
+    original=dict(record["forecast"])
+    assert npa.research_preview(record,snapshot,3)["win_probability"]==.41
+    assert record["forecast"]==original
+
+
+def test_preopen_collector_commits_fed_during_edgar_outage_and_stops_at_boundary(tmp_path,monkeypatch):
+    from io import StringIO
+    from django.test import override_settings
+    from market.management.commands import run_news_intelligence as collector
+    from market.services.research_calendar import ResearchCalendarStore
+
+    at=CUTOFF.replace(hour=0,minute=37)
+    work=tmp_path/"work"
+    work.mkdir()
+    calendar=ResearchCalendarStore(work/"v3-calendar-observations.sqlite3")
+    calendar.initialize()
+    calendar.append_calendar({"exchange":"TWSE","year":2026,"closed_dates":[],
+        "source_url":"https://www.twse.com.tw/calendar","fetched_at":at.isoformat()},observed_at=at)
+    (work/"sec-edgar-contact.json").write_text(json.dumps(dict(client_name="Fixture",
+        contact_email="fixture@example.invalid",authorized_for_sec=True)))
+    selected=("edgar-tsm","edgar-nvda",SOURCE_KEY)
+    called=[]
+
+    def transport(source,state,*,edgar_agent):
+        called.append(source.feed.key)
+        if source.kind=="edgar_submissions":
+            raise HTTPError(source.feed.feed_url,429,"fixture",{"Retry-After":"900"},None)
+        return 200,fed_body(at-timedelta(minutes=5),-25),"",""
+
+    monkeypatch.setattr(collector,"SOURCES",tuple(SOURCES_BY_KEY[key] for key in selected))
+    monkeypatch.setattr(collector,"utc_now",lambda:at)
+    monkeypatch.setattr(collector,"fetch",transport)
+    monkeypatch.setattr(collector,"sync_source",lambda *args,**kwargs:sync_source(*args,clock=lambda:at,**kwargs))
+    with override_settings(BASE_DIR=tmp_path,INTRADAY_READ_ONLY_CACHE=True):
+        collector.Command(stdout=StringIO()).handle(loop=False)
+        at=at.replace(minute=45)
+        out=StringIO()
+        collector.Command(stdout=out).handle(loop=False)
+    assert called==[SOURCE_KEY,"edgar-tsm"]
+    assert json.loads(out.getvalue())=={"status":"outside_news_window_or_disabled","requests":0}
+    snapshot=evidence_snapshot(work/"news-intelligence-v1.sqlite3",
+                               dict(market="TWSE",symbol="2330",data_cutoff=at.isoformat()))
+    assert snapshot["macro"][0]["confirmed_at"]==at.replace(minute=37).isoformat()
+
+
 def test_latency_audit_separates_commit_first_use_and_sec_acceptance(tmp_path):
     from contextlib import closing
     import sqlite3

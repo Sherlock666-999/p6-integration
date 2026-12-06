@@ -169,8 +169,6 @@ def evidence_snapshot(path,record):
             return base
         health=_source_health(permitted,source["source_attempts"],cutoff)
         base["source_health"]=health
-        if not health.get("twse-announcements"):
-            return base
         events=[item for event in source["events"] if (item:=_npa_event(event,cutoff,health)) is not None]
         macro=[]
         for event in source["events"]:
@@ -229,6 +227,11 @@ def evidence_snapshot(path,record):
                 story_id=event["event_id"],received_at=received.isoformat(),confirmed_at=confirmed.isoformat(),
                 input_hash=event["input_hash"],source_key=key))
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+        return base
+    # Preserve the baseline fallback when there is no trustworthy source.
+    # An unrelated outage must not erase a confirmed observation from another
+    # rights-reviewed source in this research-only snapshot.
+    if not health.get("twse-announcements") and not (events or macro):
         return base
     return dict(base,coverage="usable",events=events,macro=macro)
 
