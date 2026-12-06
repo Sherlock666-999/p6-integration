@@ -99,12 +99,24 @@ def news_signal(record, snapshot):
             or snapshot["market"] != record["market"] or snapshot["symbol"] != record["symbol"]
             or clock(snapshot["as_of"]) != cutoff):
         raise ValueError("incompatible evidence snapshot")
+    return _aggregate_signal(record,snapshot,cutoff,historical=False)
+
+
+def historical_signal(record,snapshot):
+    cutoff=clock(record["data_cutoff"])
+    if (snapshot["schema"]!="npa-historical-evidence-v2" or snapshot["feature_contract"]!=STRUCTURED_FEATURE_CONTRACT
+            or (snapshot["market"],snapshot["symbol"])!=(record["market"],record["symbol"])):
+        raise ValueError("invalid historical evidence")
+    return _aggregate_signal(record,snapshot,cutoff,historical=True)
+
+
+def _aggregate_signal(record,snapshot,cutoff,*,historical):
     half_life = HALF_LIFE_MINUTES[record["forecast_type"]]
     latest = {}
     for event in snapshot["events"]:
         if (event["market"], event["symbol"]) != (record["market"], record["symbol"]):
             raise ValueError("cross-instrument evidence")
-        received, available, confirmed = (clock(event[k]) for k in ("received_at", "available_at", "confirmed_at"))
+        received,available,confirmed=event_clocks(event,historical)
         if not received <= available <= confirmed <= cutoff:
             raise ValueError("evidence not available at cutoff")
         key = (event["source_key"], event["event_id"])
@@ -134,7 +146,7 @@ def news_signal(record, snapshot):
                     or not finite(score) or not -1 <= score <= 1 or not e.get("published_at")):
                 continue
             published = clock(e["published_at"])
-            if published > clock(e["received_at"]):
+            if published > event_clocks(e,historical)[0]:
                 raise ValueError("future publication")
             age = (cutoff - published).total_seconds() / 60
             if age > MAX_NEWS_AGE_MINUTES or score == 0:
@@ -151,7 +163,7 @@ def news_signal(record, snapshot):
     scales=STRUCTURED_RELEASE_SCALES if snapshot.get("feature_contract")==STRUCTURED_FEATURE_CONTRACT else MACRO_SCALE
     for event in snapshot.get("macro",[]):
         metric=event["metric"]
-        seen,confirmed=clock(event["received_at"]),clock(event["confirmed_at"])
+        seen,_,confirmed=event_clocks(event,historical,macro=True)
         if not seen<=confirmed<=cutoff or metric not in scales or not finite(event["value"]):
             raise ValueError("Invalid government series observation")
         anchor=clock(event["published_at"]) if metric==FED_METRIC else seen
@@ -166,6 +178,15 @@ def news_signal(record, snapshot):
     active.extend(value[2] for value in macro.values() if value[1])
     return Signal(math.log1p(positive),math.log1p(negative),tuple(sorted(set(active))),fingerprint(snapshot),
                   tuple(macro.get(metric,(None,0))[1] for metric in scales))
+
+
+def event_clocks(event,historical,*,macro=False):
+    if historical:
+        observed=clock(event["historical_simulated_available_at"])
+        return observed,observed,observed
+    received=clock(event["received_at"])
+    confirmed=clock(event["confirmed_at"])
+    return received,received if macro else clock(event["available_at"]),confirmed
 
 
 def release_value(metric,value,anchor,cutoff,scales):

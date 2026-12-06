@@ -256,4 +256,10 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    if sys.argv[1:]==["--multisource"]:
+        from npa_historical_multisource import main as evaluate_multisource
+        evaluate_multisource()
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("Usage: run_npa_historical_bootstrap.py [--multisource]")

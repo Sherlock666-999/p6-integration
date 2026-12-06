@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -112,9 +113,12 @@ def npa_research(symbol,market):
 def npa_historical_summary(symbol,market):
     if (symbol,market)!=("2330","TWSE"):
         return None
-    path=Path(settings.BASE_DIR)/"work"/"npa-historical-bootstrap"/"evaluation-v1.json"
+    root=Path(settings.BASE_DIR)/"work"/"npa-historical-bootstrap"
+    path=root/"evaluation-v2.json"
+    if not path.exists():
+        path=root/"evaluation-v1.json"
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size>1_000_000:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>10_000_000:
             return None
         data=json.loads(path.read_bytes())
         if data.get("track")!="historical_reconstructed":
@@ -123,9 +127,15 @@ def npa_historical_summary(symbol,market):
         for group,value in data["groups"].items():
             if not re.fullmatch(r"(?:evening|preopen|5m|09:05|10:30|12:00|13:00)/H[35]",group):
                 continue
-            counts=value["blocks"][-1]["counts"]["validation"]
+            block=value["blocks"][-1]
+            counts=block["counts"]["validation"]
+            metrics={}
+            for model in ("A","B","D","E"):
+                score=(block.get("models",{}).get(model,{}).get("all") or {}).get("brier")
+                if type(score) in {int,float} and math.isfinite(score) and 0<=score<=1:
+                    metrics[model]=score
             result[group]={"status":value["status"],"days":int(counts["days"]),"news_days":int(counts["news_days"]),
-                           "stories":len(counts["stories"])}
+                           "stories":len(counts["stories"]),"brier":metrics}
         return {"track":"historical_reconstructed","serving":False,"groups":result}
     except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
         return None

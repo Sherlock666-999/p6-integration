@@ -308,7 +308,10 @@
         const groups=Object.entries(historical?.groups || {}).map(([group,result])=>{
           const [kind,horizon]=group.split("/H");
           const item=document.createElement("li");
-          item.textContent=`${labels[kind] || kind}／${horizon} 日 · 成熟 ${result.days} 日，新聞 ${result.news_days} 日，${result.stories} 則獨立事件`;
+          const scores=result.brier || {};
+          const comparison=Number.isFinite(scores.D) ?
+            ` · Brier（CORE／純校準／結構化） ${metric(scores.A)}／${metric(scores.B)}／${metric(scores.D)}` : "";
+          item.textContent=`${labels[kind] || kind}／${horizon} 日 · 成熟 ${result.days} 日，新聞 ${result.news_days} 日，${result.stories} 則獨立事件${comparison}`;
           return item;
         });
         historicalPanel.querySelector("[data-npa-historical-groups]").replaceChildren(...groups);
