@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 from market.providers.global_news import FEED_BY_KEY, FeedSpec
 from market.services.bls_research_facts import SERIES
+from market.services.fed_policy_facts import SOURCE_KEY as FOMC_KEY
+from market.services.sec_edgar_facts import ISSUERS
 
 
 @dataclass(frozen=True)
@@ -18,8 +20,8 @@ class Source:
     windows: tuple[str,...] = ()
 
 
-POLICY_VERSION = "news-intelligence-rights-v3"
-REVIEWED_DATE = "2026-12-05"
+POLICY_VERSION = "news-intelligence-rights-v4"
+REVIEWED_DATE = "2026-12-06"
 # Market and code are a pair. Add reviewed symbols here for monthly-revenue
 # capture, rather than extending the shared classifier's vocabulary.
 REVENUE_SYMBOLS = {"TWSE": frozenset({"2330"})}
@@ -57,6 +59,19 @@ SOURCES = (
         "https://data.gov.tw/license", ("openapi.twse.com.tw",), 86400),
         "monthly_revenue", "derived-facts-link", True, True, "derived-facts-link"),
     rss("federal-reserve", "macro", interval=900),
+    Source(FeedSpec(FOMC_KEY, "Federal Reserve · FOMC target range",
+        "https://www.federalreserve.gov/feeds/press_monetary.xml",
+        "https://www.federalreserve.gov/feeds/feeds.htm", "https://www.federalreserve.gov/disclaimer.htm",
+        ("www.federalreserve.gov",), 900), "fed_fomc", "derived-facts-link", True, True, "derived-facts-link",
+        restriction="聯準會官方貨幣政策聲明，僅保留公布利率、變動、來源與時點。",windows=("preopen","evening")),
+    *(Source(FeedSpec(f"edgar-{ticker}", f"SEC EDGAR · {issuer.name}",
+        f"https://data.sec.gov/submissions/CIK{issuer.cik}.json",
+        "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
+        "https://www.sec.gov/about/webmaster-frequently-asked-questions",
+        ("data.sec.gov",),300 if ticker=="tsm" else 600),"edgar_submissions","derived-facts-link",
+        True,True,"derived-facts-link",
+        restriction="需核准真實聯絡身分。僅保留 SEC 結構化申報事實，不留附件內容。",
+        windows=("preopen","evening")) for ticker,issuer in ISSUERS.items()),
     rss("ecb", "macro"),
     Source(FeedSpec("bls", "美國勞工統計局", "https://www.bls.gov/feed/bls_latest.rss",
         "https://www.bls.gov/feed/", "https://www.bls.gov/bls/linksite.htm",

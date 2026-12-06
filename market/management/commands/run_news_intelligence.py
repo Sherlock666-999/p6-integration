@@ -1,6 +1,7 @@
 """Run the file-backed news collector without an ORM write path."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from functools import partial
 import json
 from pathlib import Path
 from time import sleep
@@ -10,10 +11,11 @@ from django.core.management.base import BaseCommand, CommandError
 
 from market.services.core_research_windows import TAIPEI, news_window, trading_session
 from market.services.news_intelligence import (
-    SCHEMA, WorkerBusy, confirm_publications, connect, heartbeat, quarantine_legacy_directions, sync_source,
+    SCHEMA, WorkerBusy, confirm_publications, connect, fetch, heartbeat, quarantine_legacy_directions, sync_source,
     stamp, utc_now, worker_lock,
 )
 from market.services.news_intelligence_sources import SOURCES
+from market.services.sec_edgar_facts import EdgarAccess, approved_agent
 
 
 class Command(BaseCommand):
@@ -55,14 +57,22 @@ class Command(BaseCommand):
                 confirm_publications(connection)
                 if revised:
                     self.stdout.write(json.dumps({"status":"analysis_revisions","revised_events":revised}))
-                sources=sorted((source for source in SOURCES if not source.windows or window in source.windows),
+                edgar_agent=approved_agent(path.parent/"sec-edgar-contact.json")
+                if edgar_agent is None:
+                    self.stdout.write(json.dumps({"source":"sec-edgar","status":"local_contact_not_configured",
+                                                  "requests":0}))
+                transport=partial(fetch,edgar_agent=edgar_agent)
+                edgar=EdgarAccess()
+                sources=sorted((source for source in SOURCES if (not source.windows or window in source.windows)
+                                and (source.kind!="edgar_submissions" or edgar_agent)),
                                key=lambda source:source.feed.interval_seconds)
 
                 def check_source(source):
                     if stop.exists() or not in_active_window(margin=15):
                         return None
+                    adapter=partial(edgar.request,transport) if source.kind=="edgar_submissions" else transport
                     with closing(connect(path)) as source_db:
-                        return sync_source(source_db,source)
+                        return sync_source(source_db,source,transport=adapter)
 
                 def report(future):
                     status=future.result()
@@ -72,16 +82,15 @@ class Command(BaseCommand):
                 try:
                     with ThreadPoolExecutor(max_workers=3) as pool:
                         if not options["loop"]:
-                            batch=[]
+                            pending=[]
                             for source in sources:
-                                if source.enabled and in_active_window(margin=15) and not stop.exists():
-                                    batch.append(pool.submit(check_source,source))
-                                    if len(batch)==3:
-                                        for future in batch:
-                                            report(future)
-                                        batch.clear()
-                            for future in batch:
+                                if source.enabled and source.kind!="edgar_submissions" and in_active_window(margin=15):
+                                    pending.append(pool.submit(check_source,source))
+                            for future in pending:
                                 report(future)
+                            for source in sources:
+                                if source.kind=="edgar_submissions" and edgar.ready():
+                                    report(pool.submit(check_source,source))
                             return
                         pending={}
                         while not stop.exists() and in_active_window():
@@ -98,6 +107,9 @@ class Command(BaseCommand):
                                     break
                                 key=source.feed.key
                                 known=state.get(key)
+                                if source.kind=="edgar_submissions" and (not edgar.ready()
+                                        or any(k.startswith("edgar-") for k in pending)):
+                                    continue
                                 if source.enabled and key not in pending and (known is None or
                                         (known["next_at"]<=cutoff and known["status"]!="permission_blocked")):
                                     pending[key]=pool.submit(check_source,source)

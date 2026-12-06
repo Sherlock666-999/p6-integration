@@ -24,6 +24,7 @@ def fit_once(pairs, *, as_of, fitted_clock, calendar_proof):
     scope=rows[0].scope
     if any(row.scope!=scope for row in rows):
         raise ValueError("Mixed prospective training scope")
+    scales=npa.STRUCTURED_RELEASE_SCALES if scope[-1]==npa.STRUCTURED_FEATURE_CONTRACT else npa.MACRO_SCALE
     active=[row for row in rows if row.signal.active]
     candidate=npa.estimate(active,news=True,include_macro=True)
     calibration=npa.estimate(active,news=False)
@@ -36,7 +37,7 @@ def fit_once(pairs, *, as_of, fitted_clock, calendar_proof):
                 last_train_settled=max(row.settled_at for row in rows).isoformat(),
                 features=dict(relation=npa.RELATION,materiality=npa.MATERIALITY,half_life=npa.HALF_LIFE_MINUTES,
                               maximum_age=npa.MAX_NEWS_AGE_MINUTES,l2=npa.L2_PENALTY,steps=npa.FIT_STEPS,
-                              macro_scales=npa.MACRO_SCALE,macro_maximum_age=npa.MACRO_MAX_AGE_MINUTES,
+                              macro_scales=scales,macro_maximum_age=npa.MACRO_MAX_AGE_MINUTES,
                               macro_half_life_minutes=1440),
                 train_sha256=npa.fingerprint([(row.forecast_id,row.base,row.signal.input_hash,row.outcome,
                     row.cutoff.isoformat(),row.session.isoformat(),row.exit_session.isoformat(),row.settled_at.isoformat())

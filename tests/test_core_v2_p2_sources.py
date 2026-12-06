@@ -1,0 +1,164 @@
+from datetime import timedelta
+import json
+from urllib.error import HTTPError
+
+import pytest
+
+from market.services import news_probability_adjustment as npa
+from market.services.core_v2_npa import evidence_snapshot
+from market.services.fed_policy_facts import METRIC, SOURCE_KEY, decisions, parse_statement
+from market.services.news_intelligence import fetch, prepare, sync_source, connect
+from market.services.news_intelligence_sources import SOURCES
+from market.services.sec_edgar_facts import ISSUERS, EdgarAccess, approved_agent, parse_submissions
+from test_core_v2_npa import CUTOFF, source_observation
+
+SOURCES_BY_KEY = {s.feed.key: s for s in SOURCES}
+FED_URL = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261207a.htm"
+
+
+def fed_body(published, change):
+    row = dict(published_at=published.isoformat(),period="20261207",url=FED_URL,
+               statement_hash="a"*64,facts=dict(source=SOURCE_KEY,metric=METRIC,value=change))
+    return json.dumps([row]).encode()
+
+
+def test_fomc_requires_official_fresh_article_and_extracts_stated_move():
+    spec=SOURCES_BY_KEY[SOURCE_KEY].feed
+    feed=(f"<rss><channel><item><title>Federal Reserve issues FOMC statement</title>"
+          f"<link>{FED_URL}</link><pubDate>{CUTOFF:%a, %d %b %Y %H:%M:%S GMT}</pubDate>"
+          "</item></channel></rss>").encode()
+    assert list(decisions(feed,spec,CUTOFF))[0][1]=="20261207"
+    assert list(decisions(feed,spec,CUTOFF-timedelta(seconds=1)))==[]
+    assert list(decisions(feed.replace(b"www.federalreserve.gov",b"example.org"),spec,CUTOFF))==[]
+    statement=(b"<p>The Committee decided to lower the target range for the federal funds rate "
+               b"by 1/4 percentage point to 3-3/4 to 4 percent.</p>")
+    result=parse_statement(statement)
+    assert result["value"]==-25 and result["target_lower_pct"]==3.75 and result["expectation"] is None
+    assert parse_statement(b"Maintain the target range for the federal funds rate at 3.75 to 4 percent.")["value"]==0
+    with pytest.raises(ValueError,match="unverified_fomc"):
+        parse_statement(b"Other non-Board content or unrelated statement")
+
+
+def test_fed_feature_requires_commit_deduplicates_and_quarantines_changed_statement(tmp_path):
+    path=tmp_path/"news.sqlite"
+    source_observation(path)
+    source=SOURCES_BY_KEY[SOURCE_KEY]
+    start=CUTOFF-timedelta(minutes=5)
+    published=start-timedelta(minutes=40)
+    signal_record=dict(market="TWSE",symbol="2330",data_cutoff=CUTOFF.isoformat(),forecast_type="intraday",
+                       publication_mode="scheduled",model_version="core",calibration_version="raw")
+    with connect(path) as db:
+        clock=iter([start,start,start,CUTOFF+timedelta(seconds=1)])
+        first=sync_source(db,source,clock=lambda:next(clock),transport=lambda *_:(200,fed_body(published,-25),"",""))
+        assert first["new_events"]==1
+        before=evidence_snapshot(path,signal_record)
+        assert before["macro"]==[]
+        later=CUTOFF+timedelta(minutes=16)
+        signal_record["data_cutoff"]=later.isoformat()
+        snap=evidence_snapshot(path,signal_record)
+        assert snap["macro"][0]["value"]==-25 and snap["macro"][0]["published_at"]==published.isoformat()
+        assert npa.news_signal(signal_record,snap).macro[-2]<0
+        legacy={**snap,"macro":[]}
+        del legacy["feature_contract"]
+        assert npa.evidence_scope(signal_record,3,snap)!=npa.evidence_scope(signal_record,3,legacy)
+        same=sync_source(db,source,clock=lambda:later,transport=lambda *_:(200,fed_body(published,-25),"",""))
+        assert same["new_events"]==same["research_events"]==0
+        changed=later+timedelta(minutes=16)
+        correction=sync_source(db,source,clock=lambda:changed,transport=lambda *_:(200,fed_body(published,25),"",""))
+        assert correction["new_events"]==0 and correction["research_events"]==1
+        assert evidence_snapshot(path,{**signal_record,"data_cutoff":changed.isoformat()})["macro"]==[]
+        assert evidence_snapshot(path,signal_record)["macro"][0]["value"]==-25
+        assert evidence_snapshot(path,{**signal_record,"symbol":"5347"})["macro"]==[]
+
+
+def edgar_body(when, *, issuer="tsm", form="6-K"):
+    recent=dict(accessionNumber=["0001046179-26-000001"],form=[form],
+                acceptanceDateTime=[when.isoformat()],reportDate=["2026-12-06"],items=[""],
+                primaryDocument=["tsm-revenue20261207.htm"],primaryDocDescription=["6-K"])
+    return json.dumps(dict(cik=ISSUERS[issuer].cik,filings={"recent":recent})).encode()
+
+
+def test_edgar_identity_pit_scoping_and_metadata_only(tmp_path,monkeypatch):
+    path=tmp_path/"contact.json"
+    assert approved_agent(path) is None
+    payload=dict(client_name="Fixture",contact_email="fixture@example.invalid",authorized_for_sec=False)
+    path.write_text(json.dumps(payload))
+    assert approved_agent(path) is None
+    payload["authorized_for_sec"]=True
+    path.write_text(json.dumps(payload))
+    agent=approved_agent(path)
+    source=SOURCES_BY_KEY["edgar-tsm"]
+    monkeypatch.setattr("market.services.news_intelligence._request",
+                        lambda *args,**kwargs:pytest.fail("Unauthorized contact reached transport"))
+    with pytest.raises(ValueError,match="edgar_identity_not_authorized"):
+        fetch(source,{})
+    body=edgar_body(CUTOFF-timedelta(days=1))
+    calls=[]
+    def answer(url,headers,*,timeout):
+        calls.append((url,headers,timeout))
+        return 200,body,"",""
+    monkeypatch.setattr("market.services.news_intelligence._request",answer)
+    assert fetch(source,{"etag":"test-etag"},edgar_agent=agent)[0]==200
+    assert calls[0][0].startswith("https://data.sec.gov/") and calls[0][1]["User-Agent"]==agent
+    assert calls[0][1]["If-None-Match"]=="test-etag"
+    row,=prepare(source,body,CUTOFF)
+    assert row["published_at"] is None and row["direction_score"] is None
+    assert row["facts"]["categories"]==["issuer_revenue_release"]
+    assert list(parse_submissions("edgar-tsm",edgar_body(CUTOFF+timedelta(minutes=1)),CUTOFF))==[]
+    with pytest.raises(ValueError,match="unexpected_edgar_issuer"):
+        list(parse_submissions("edgar-aapl",body,CUTOFF))
+    amendment,=prepare(source,edgar_body(CUTOFF,form="6-K/A"),CUTOFF)
+    assert amendment["claim_status"]=="amended" and amendment["direction_score"] is None
+
+
+def test_sec_throttle_is_shared_across_issuers_without_blocking_other_hosts(monkeypatch):
+    edgar=EdgarAccess()
+    monkeypatch.setattr("market.services.sec_edgar_facts.monotonic",lambda:1000)
+    def limited(source,state):
+        raise HTTPError(source.feed.feed_url,429,"fixture",{},None)
+    with pytest.raises(HTTPError):
+        edgar.request(limited,SOURCES_BY_KEY["edgar-tsm"],{})
+    assert not edgar.ready()
+    with pytest.raises(ValueError,match="edgar_host_backoff"):
+        edgar.request(lambda *_:pytest.fail("Another SEC issuer was requested"),SOURCES_BY_KEY["edgar-nvda"],{})
+    assert SOURCES_BY_KEY[SOURCE_KEY].kind=="fed_fomc"
+
+
+def test_tsmc_monthly_fact_keeps_unknown_release_clock_and_ignores_edgar_titles(tmp_path):
+    path=tmp_path/"news.sqlite"
+    source_observation(path)
+    received=CUTOFF-timedelta(minutes=2)
+    official=[{"公司代號":"2330","資料年月":"11511","出表日期":"1151207",
+               "營業收入-當月營收":"500000000","營業收入-去年同月增減(%)":"25"}]
+    with connect(path) as db:
+        for key,body in (("twse-monthly-revenue",json.dumps(official).encode()),
+                         ("edgar-tsm",edgar_body(received))):
+            outcome=sync_source(db,SOURCES_BY_KEY[key],clock=lambda:received,
+                                transport=lambda *_:(200,body,"",""))
+            assert outcome["new_events"]==1
+    record=dict(market="TWSE",symbol="2330",data_cutoff=CUTOFF.isoformat(),forecast_type="intraday",
+                forecast={"reference_buy":2260,"returns":{"3":{"win_probability":.41}}})
+    snapshot=evidence_snapshot(path,record)
+    assert len(snapshot["events"])==1
+    assert [e["metric"] for e in snapshot["macro"]]==[npa.TSMC_REVENUE_METRIC]
+    assert "published_at" not in snapshot["macro"][0]
+    assert npa.news_signal(record,snapshot).macro[-1]>0
+    assert npa.research_preview(record,snapshot,3)["win_probability"]==.41
+    assert record["forecast"]["reference_buy"]==2260
+
+
+def test_fed_timeout_leaves_twse_available_and_unverified_model_returns_core(tmp_path):
+    path=tmp_path/"news.sqlite"
+    source_observation(path)
+    at=CUTOFF-timedelta(minutes=2)
+    def timeout(*args):
+        raise TimeoutError
+    with connect(path) as db:
+        outcome=sync_source(db,SOURCES_BY_KEY[SOURCE_KEY],clock=lambda:at,transport=timeout)
+        assert outcome["status"]=="failed" and outcome["http_status"] is None
+    record=dict(market="TWSE",symbol="2330",data_cutoff=CUTOFF.isoformat(),forecast_type="intraday",
+                forecast={"reference_buy":2260,"returns":{"3":{"win_probability":.41}}})
+    snapshot=evidence_snapshot(path,record)
+    assert snapshot["coverage"]=="usable" and not snapshot["source_health"][SOURCE_KEY]
+    assert snapshot["macro"]==[]
+    assert npa.research_preview(record,snapshot,3)["win_probability"]==.41

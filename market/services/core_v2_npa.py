@@ -10,10 +10,12 @@ import sqlite3
 from market.services.company_announcements import _announcement_key
 from market.services.bls_research_facts import SERIES
 from market.services.core_research_windows import TAIPEI
+from market.services.fed_policy_facts import METRIC as FED_METRIC, SOURCE_KEY as FOMC_KEY
 from market.services.news_intelligence import digest as news_digest, research_snapshot
 from market.services.news_intelligence_sources import SOURCES
 from market.services.news_probability_adjustment import (
-    clock, evaluate, fingerprint, matched_pair, news_signal, probability, research_preview, scope,
+    STRUCTURED_FEATURE_CONTRACT, TSMC_REVENUE_METRIC, clock, evaluate, evidence_scope,
+    finite, fingerprint, matched_pair, news_signal, probability, research_preview,
 )
 from market.services.probabilistic_registry import ForecastRegistry, canonical, verified_payload
 from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
@@ -153,12 +155,14 @@ def _npa_event(event, cutoff, health):
 def evidence_snapshot(path,record):
     cutoff=clock(record["data_cutoff"])
     market,symbol=record["market"],record["symbol"]
-    base=dict(schema="npa-evidence-v1",market=market,symbol=symbol,as_of=cutoff.isoformat(),
+    base=dict(schema="npa-evidence-v1",feature_contract=STRUCTURED_FEATURE_CONTRACT,
+              market=market,symbol=symbol,as_of=cutoff.isoformat(),
               coverage="unavailable",events=[],macro=[],source_health={})
     if not path.is_file() or (market,symbol)!=("TWSE","2330"):
         return base
     permitted={key for key,source in SOURCE_BY_KEY.items()
-               if source.enabled and source.research and source.kind in {"TWSE","TPEX","bls_public_series"}}
+               if source.enabled and source.research and source.kind in {
+                   "TWSE","TPEX","bls_public_series","fed_fomc","monthly_revenue"}}
     try:
         source=research_snapshot(path,market,symbol,cutoff,days=7,confirmed=True)
         if source["schema"]!="news-intelligence-confirmed-v2":
@@ -171,6 +175,45 @@ def evidence_snapshot(path,record):
         macro=[]
         for event in source["events"]:
             key=event["source_key"]
+            if key=="twse-monthly-revenue" and health.get(key):
+                facts=event.get("facts") or {}
+                proof=event.get("financial_fact_proof") or {}
+                period=facts.get("period_end")
+                raw=facts.get("month_yoy_pct")
+                if raw is None or not period or event.get("corrected_at") or event.get("superseded_by"):
+                    continue
+                observed=clock(event["first_seen_at"])
+                analyzed=clock(event["analyzed_at"])
+                confirmed=clock(event["commit_observed_at"])
+                value=float(raw)
+                if (event.get("published_at") is None and (event["market"],event["symbol"])==("TWSE","2330")
+                        and event.get("claim_status")=="reported" and event["research_eligible"] is True
+                        and proof.get("month_yoy_pct")=={
+                            "source_field":"營業收入-去年同月增減(%)","unit":"percent_yoy"}
+                        and event["event_id"]==news_digest([market,symbol,"revenue",period])
+                        and 0<(observed.astimezone(TAIPEI).date()-date.fromisoformat(period)).days<=15
+                        and observed<=analyzed<=confirmed<=cutoff and finite(value) and -100<=value<=500):
+                    macro.append(dict(metric=TSMC_REVENUE_METRIC,value=value,reference_period=period,
+                        story_id=event["event_id"],received_at=observed.isoformat(),confirmed_at=confirmed.isoformat(),
+                        input_hash=event["input_hash"],source_key=key))
+                continue
+            if key==FOMC_KEY and health.get(key):
+                facts=event.get("facts") or {}
+                period=facts.get("reference_period")
+                released=clock(event["published_at"])
+                received=clock(event["received_at"])
+                analyzed=clock(event["analyzed_at"])
+                confirmed=clock(event["commit_observed_at"])
+                if (facts.get("metric")==FED_METRIC and facts.get("source")==FOMC_KEY
+                        and period==released.strftime("%Y%m%d") and finite(facts.get("value"))
+                        and -200<=facts["value"]<=200 and event["research_eligible"] is True
+                        and released<=received<=analyzed<=confirmed<=cutoff
+                        and event["event_id"]==news_digest([key,period])
+                        and event.get("claim_status")=="reported" and not event.get("corrected_at")):
+                    macro.append(dict(metric=FED_METRIC,value=facts["value"],reference_period=period,
+                        story_id=event["event_id"],published_at=released.isoformat(),received_at=received.isoformat(),
+                        confirmed_at=confirmed.isoformat(),input_hash=event["input_hash"],source_key=key))
+                continue
             if key not in SERIES or not health.get(key):
                 continue
             facts=event.get("facts") or {}
@@ -215,7 +258,7 @@ def capture_forecast(work,ledger,record,*,now=None):
         db.executescript(SCHEMA)
         previews={}
         for h in HORIZONS:
-            key=fingerprint(scope(normalized,h))
+            key=fingerprint(evidence_scope(normalized,h,snapshot))
             fitted=db.execute("SELECT payload,sha256 FROM prospective_freeze WHERE scope_key=?",(key,)).fetchone()
             try:
                 report=_checked(*fitted) if fitted else None
@@ -229,7 +272,7 @@ def capture_forecast(work,ledger,record,*,now=None):
             features=None
         payload=dict(evidence=snapshot,evidence_sha256=fingerprint(snapshot),features=features,previews=previews,
                      forecast_id=original["forecast_id"],target_session=original["target_session"],
-                     scopes={h:scope(normalized,h) for h in HORIZONS},captured_at=captured.isoformat())
+                     scopes={h:evidence_scope(normalized,h,snapshot) for h in HORIZONS},captured_at=captured.isoformat())
         db.execute("INSERT OR IGNORE INTO capture VALUES(?,?,?,?,?)",
                    (original["forecast_id"],ledger,captured.isoformat(),canonical(payload),fingerprint(payload)))
     return "npa_recorded"
@@ -338,13 +381,14 @@ def reconcile(work, *, now, fitted_clock=None):
                 raise ValueError("NPA settlement evidence mismatch")
         for h in HORIZONS:
             base=probability(record,h)
-            key=fingerprint(scope(record,h))
-            if base!=capture["previews"][h]["win_probability"] or tuple(capture["scopes"][h])!=scope(record,h):
+            scoped=evidence_scope(record,h,snapshot)
+            key=fingerprint(scoped)
+            if base!=capture["previews"][h]["win_probability"] or tuple(capture["scopes"][h])!=scoped:
                 raise ValueError("Original probability or scope changed")
             if base is None or record["data_quality_status"]!="inputs_verified":
                 continue
             sessions[key].add(date.fromisoformat(record["target_session"]))
-            scope_labels[key]=scope(record,h)
+            scope_labels[key]=scoped
             if h not in observed or not _mature_outcome(observed[h],now):
                 continue
             try:

@@ -21,6 +21,7 @@ from market.providers.research_official import decimal_text, source_date
 from market.services.company_announcements import _announcement_key, event_time, parse_announcements
 from market.services.bls_research_facts import public_series_facts
 from market.services.core_research_windows import news_window
+from market.services.fed_policy_facts import decisions, parse_statement
 from market.services.news_evidence import directional_signals, evidence_topics, outlook_period
 from market.services.news_financial_facts import extract_disclosed_facts, monthly_facts
 from market.services.news_intelligence_relationships import disclosed_counterparties
@@ -30,6 +31,7 @@ from market.services.research_news_capture import NoRedirect
 from market.services.research_news_import import canonical_resource
 from market.services.research_snapshot_import import _period_end
 from market.services.research_total_return import TAIPEI
+from market.services.sec_edgar_facts import parse_submissions
 
 
 SCHEMA = """
@@ -117,27 +119,49 @@ def worker_lock(path):
         yield
 
 
-def fetch(source, state):
+def _request(url, headers, *, timeout):
+    with build_opener(NoRedirect).open(Request(url,headers=headers),timeout=timeout) as response:
+        body=response.read(2_000_001)
+        if response.status != 200 or len(body)>2_000_000:
+            raise ValueError("invalid_response")
+        return response.status, body, response.headers.get("ETag","")[:500], response.headers.get("Last-Modified","")[:200]
+
+
+def fetch(source, state, *, edgar_agent=None, clock=utc_now):
     formats={"TWSE":"text/csv","TPEX":"text/csv","monthly_revenue":"application/json",
-             "bls_public_series":"application/json"}
+             "bls_public_series":"application/json","edgar_submissions":"application/json"}
     headers = {"User-Agent":USER_AGENT,
                "Accept":formats.get(source.kind,"application/rss+xml,application/xml")}
+    if source.kind=="edgar_submissions":
+        endpoint=urlsplit(source.feed.feed_url)
+        if not edgar_agent or endpoint.scheme!="https" or endpoint.netloc!="data.sec.gov":
+            raise ValueError("edgar_identity_not_authorized")
+        headers["User-Agent"]=edgar_agent
     for header, key in (("If-None-Match","etag"), ("If-Modified-Since","modified")):
-        if source.kind=="mops_reader" and key=="modified":
-            # Observed server timestamp precedes entries in the same response.
+        if source.kind=="fed_fomc" or (source.kind=="mops_reader" and key=="modified"):
+            # The Fed may amend a release at the same URL. MOPS can return a
+            # Last-Modified time earlier than the entries in the response.
             continue
         if state.get(key):
             headers[header] = state[key]
     try:
-        with build_opener(NoRedirect).open(Request(source.feed.feed_url,headers=headers),timeout=12) as response:
-            body=response.read(2_000_001)
-            if response.status != 200 or len(body)>2_000_000:
-                raise ValueError("invalid_response")
-            return response.status, body, response.headers.get("ETag","")[:500], response.headers.get("Last-Modified","")[:200]
+        response=_request(source.feed.feed_url,headers,timeout=6 if source.kind=="fed_fomc" else 12)
     except HTTPError as error:
         if error.code == 304:
             return 304,b"",state.get("etag",""),state.get("modified","")
         raise
+    if source.kind!="fed_fomc":
+        return response
+    observed=clock()
+    selected=next(decisions(response[1],source.feed,observed),None)
+    if selected is None:
+        return 200,b"[]","",""
+    item,period=selected
+    _,article,_,_=_request(item.original_url,{"User-Agent":USER_AGENT,"Accept":"text/html"},timeout=6)
+    facts=parse_statement(article)
+    evidence=dict(published_at=stamp(item.published_at),period=period,url=item.original_url,
+                  statement_hash=digest(article),facts=facts)
+    return 200,json.dumps([evidence]).encode(),"",""
 
 
 def explicit_correction_target(market,symbol,body,published):
@@ -237,6 +261,26 @@ def prepare(source, body, received):
     records=[]
     if source.retention=="reader-index":
         records=list(reader_records(source,body,received))
+    elif source.kind=="edgar_submissions":
+        records=[dict(event_id=digest(["edgar",facts["cik"],facts["accession"]]),
+                      market="TWSE",symbol="2330",published_at=None,
+                      title=f'{facts["issuer"]} · SEC {facts["form"]}',url=facts["url"],
+                      relation="direct" if facts["relationship"]=="adr_same_issuer" else "supply_chain",
+                      claim_status="amended" if facts["amendment"] else "reported",evidence_strength="strong",
+                      direction_score=None,event_impact="filing_metadata",source_quality="official",
+                      research_eligible=True,analysis_version="sec-filing-facts-v1",surprise=None,
+                      facts=facts,evidence_hash=digest(facts),
+                      reason="官方申報分類及公司關係；申報受理時間與實際對外公布時間分離。")
+                 for facts in parse_submissions(source.feed.key,body,received)]
+    elif source.kind=="fed_fomc":
+        records=[dict(event_id=digest([source.feed.key,row["period"]]),market="TWSE",symbol="2330",
+                      published_at=row["published_at"],title="Federal Reserve · FOMC target range",url=row["url"],
+                      relation="macro",claim_status="reported",evidence_strength="strong",
+                      direction_score=None,event_impact="macro_release",source_quality="official",
+                      research_eligible=True,analysis_version="fed-fomc-target-v1",surprise=None,
+                      facts=dict(row["facts"],reference_period=row["period"]),evidence_hash=digest(row["facts"]),
+                      reason="聯準會官方公布目標區間與利率調整，以本機提交確認時間為準。")
+                 for row in json.loads(body)]
     elif source.kind=="bls_public_series":
         facts=public_series_facts(source,body,received)
         # A stable reference-period identity prevents repeated market context
@@ -326,7 +370,8 @@ def prepare(source, body, received):
 
 
 def persist_event(connection,key,item,received,available,*,corrected=False):
-    item=dict(item,source_policy_version=POLICY_VERSION)
+    source_policy=POLICY_VERSION if key=="fed-fomc-target" or key.startswith("edgar-") else "news-intelligence-rights-v3"
+    item=dict(item,source_policy_version=source_policy)
     if item.get("analysis_version")=="revenue-facts-v2":
         facts=item["facts"]
         period=datetime.fromisoformat(facts["period_end"]).date()

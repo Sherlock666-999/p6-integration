@@ -5,6 +5,7 @@ from datetime import date, datetime
 from hashlib import sha256
 import json
 import math
+from market.services.fed_policy_facts import METRIC as FED_METRIC
 
 VERSION = "npa-v1"
 # Predeclared research hypotheses, not estimated impact probabilities.
@@ -15,6 +16,9 @@ MAX_NEWS_AGE_MINUTES = 7 * 1440
 L2_PENALTY = 0.05
 FIT_STEPS = 300
 MACRO_SCALE = {"cpi_mom_pct":1.0,"payroll_change_thousand":200.0}
+STRUCTURED_FEATURE_CONTRACT = "npa-structured-releases-v1"
+TSMC_REVENUE_METRIC = "tsmc_revenue_yoy_pct"
+STRUCTURED_RELEASE_SCALES = {**MACRO_SCALE,FED_METRIC:25.0,TSMC_REVENUE_METRIC:30.0}
 MACRO_MAX_AGE_MINUTES = 3 * 1440
 WITHDRAWN = {"denied", "retracted", "corrected", "rumour", "negotiating", "unknown"}
 
@@ -54,6 +58,16 @@ def scope(record, horizon):
     if not all(isinstance(v, str) and v for v in fields):
         raise ValueError("missing model scope")
     return fields
+
+
+def evidence_scope(record, horizon, snapshot):
+    original=scope(record,horizon)
+    contract=snapshot.get("feature_contract")
+    if contract is None:
+        return original
+    if contract!=STRUCTURED_FEATURE_CONTRACT:
+        raise ValueError("unknown evidence feature contract")
+    return original+(contract,)
 
 
 @dataclass(frozen=True)
@@ -134,21 +148,25 @@ def news_signal(record, snapshot):
         negative += max(-selected, 0)
         active.append(story)
     macro={}
+    scales=STRUCTURED_RELEASE_SCALES if snapshot.get("feature_contract")==STRUCTURED_FEATURE_CONTRACT else MACRO_SCALE
     for event in snapshot.get("macro",[]):
         metric=event["metric"]
         seen,confirmed=clock(event["received_at"]),clock(event["confirmed_at"])
-        if not seen<=confirmed<=cutoff or metric not in MACRO_SCALE or not finite(event["value"]):
+        if not seen<=confirmed<=cutoff or metric not in scales or not finite(event["value"]):
             raise ValueError("Invalid government series observation")
-        age=(cutoff-seen).total_seconds()/60
+        anchor=clock(event["published_at"]) if metric==FED_METRIC else seen
+        if anchor>seen:
+            raise ValueError("future macro publication")
+        age=(cutoff-anchor).total_seconds()/60
         if age>MACRO_MAX_AGE_MINUTES:
             continue
         old=macro.get(metric)
         if old is None or confirmed>old[0]:
-            scaled=max(-3.0,min(3.0,event["value"]/MACRO_SCALE[metric]))
+            scaled=max(-3.0,min(3.0,event["value"]/scales[metric]))
             macro[metric]=(confirmed,scaled*2**(-age/1440),event["story_id"])
     active.extend(value[2] for value in macro.values() if value[1])
     return Signal(math.log1p(positive),math.log1p(negative),tuple(sorted(set(active))),fingerprint(snapshot),
-                  tuple(macro.get(metric,(None,0))[1] for metric in MACRO_SCALE))
+                  tuple(macro.get(metric,(None,0))[1] for metric in scales))
 
 
 @dataclass(frozen=True)
@@ -191,7 +209,7 @@ def matched_pair(record, snapshot, horizon, *, as_of):
         entry = settlements["opening"]["actual_open"]
     if not finite(entry) or entry <= 0 or result["assumed_entry"] != entry:
         raise ValueError("entry price mismatch")
-    return Pair(scope(record, horizon), record["forecast_id"], cutoff, session, exit_session,
+    return Pair(evidence_scope(record, horizon, snapshot), record["forecast_id"], cutoff, session, exit_session,
                 settled, p, news_signal(record, snapshot), int(result["win"]))
 
 
@@ -237,7 +255,9 @@ def estimate(rows, *, news, include_macro=False):
 def candidate_probability(base, signal, coefficients):
     if not signal.active or (len(coefficients)==3 and not signal.directional):
         return base
-    features=vector(signal,len(coefficients)>1,include_macro=len(coefficients)==5)
+    features=vector(signal,len(coefficients)>1,include_macro=len(coefficients)>3)
+    if len(features)!=len(coefficients):
+        raise ValueError("coefficient feature contract mismatch")
     return sigmoid(logit(base) + sum(a * b for a, b in zip(coefficients,features)))
 
 
@@ -303,9 +323,10 @@ def research_preview(record, snapshot, horizon, *, report=None):
     try:
         coefficients = report["coefficients"]
         if (report["version"] != VERSION or report["status"] != "research_only"
-                or tuple(report["scope"]) != scope(record, horizon)
+                or tuple(report["scope"]) != evidence_scope(record, horizon, snapshot)
                 or clock(report["as_of"]) >= clock(record["data_cutoff"])
-                or len(coefficients) not in {3,5} or not all(finite(c) for c in coefficients)):
+                or len(coefficients) not in ({7} if snapshot.get("feature_contract")==STRUCTURED_FEATURE_CONTRACT else {3,5})
+                or not all(finite(c) for c in coefficients)):
             raise ValueError("unusable candidate")
         return dict(result, status="research_only", candidate_win_probability=candidate_probability(p, signal, coefficients),
                     candidate_hash=fingerprint(report))
