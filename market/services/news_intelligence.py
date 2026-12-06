@@ -26,6 +26,7 @@ from market.services.news_evidence import directional_signals, evidence_topics, 
 from market.services.news_financial_facts import extract_disclosed_facts, monthly_facts
 from market.services.news_intelligence_relationships import disclosed_counterparties
 from market.services.news_intelligence_sources import POLICY_VERSION, REVENUE_SYMBOLS, REVIEWED_DATE, SOURCES
+from market.services.news_release_calendar import earlier_check
 from market.services.research_announcements import analysis_version, announcement_observation
 from market.services.research_news_capture import NoRedirect
 from market.services.research_news_import import canonical_resource
@@ -473,11 +474,12 @@ def confirm_publications(connection, *, clock=utc_now):
                                    "AND confirmed_at IS NULL",[(confirmed,row[0]) for row in rows])
 
 
-def sync_source(connection,source,*,clock=utc_now,transport=fetch):
+def sync_source(connection,source,*,clock=utc_now,transport=fetch,scheduled=()):
     now=clock()
     key=source.feed.key
     state=dict(connection.execute("SELECT * FROM source_state WHERE source=?",(key,)).fetchone() or {})
-    if not source.enabled or state.get("status")=="permission_blocked" or state.get("next_at","")>stamp(now):
+    if (not source.enabled or state.get("status")=="permission_blocked"
+            or (state.get("next_at","")>stamp(now) and not earlier_check(state,scheduled,now))):
         return None
     with connection:
         # A crash after dispatch consumes this attempt's minimum interval.

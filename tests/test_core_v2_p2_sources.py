@@ -9,6 +9,7 @@ from market.services.core_v2_npa import evidence_snapshot
 from market.services.fed_policy_facts import METRIC, SOURCE_KEY, decisions, parse_statement
 from market.services.news_intelligence import fetch, prepare, sync_source, connect
 from market.services.news_intelligence_sources import SOURCES
+from market.services.news_release_calendar import release_plan
 from market.services.sec_edgar_facts import ISSUERS, EdgarAccess, approved_agent, parse_submissions
 from test_core_v2_npa import CUTOFF, source_observation
 
@@ -162,3 +163,35 @@ def test_fed_timeout_leaves_twse_available_and_unverified_model_returns_core(tmp
     assert snapshot["coverage"]=="usable" and not snapshot["source_health"][SOURCE_KEY]
     assert snapshot["macro"]==[]
     assert npa.research_preview(record,snapshot,3)["win_probability"]==.41
+
+
+def test_official_release_plan_advances_a_due_check_once_without_bypassing_backoff(tmp_path):
+    path=tmp_path/"calendar.json"
+    released=CUTOFF+timedelta(hours=3)
+    path.write_text(json.dumps(dict(schema="core-v2-financial-calendar-v1",release_actuals=None,
+        observed_no_later_than=(CUTOFF-timedelta(days=1)).isoformat(),
+        entries=[dict(type="monthly_revenue",scope="2330",scheduled_at=released.isoformat(),
+                      source="https://investor.tsmc.com/english/financial-calendar"),
+                 dict(type="monthly_revenue",scope="2330",scheduled_at=released.isoformat(),
+                      source="https://unapproved.example/calendar")])))
+    source=SOURCES_BY_KEY["twse-monthly-revenue"]
+    assert not release_plan(path,CUTOFF-timedelta(days=2))
+    plan=release_plan(path,CUTOFF)
+    assert plan[source.feed.key]==[released]
+    calls=[]
+    def cached(*args):
+        calls.append(1)
+        return 304,b"","",""
+    with connect(tmp_path/"news.sqlite") as db:
+        from market.services.news_intelligence import SCHEMA
+        db.executescript(SCHEMA)
+        sync_source(db,source,clock=lambda:CUTOFF,transport=cached,scheduled=plan[source.feed.key])
+        sync_source(db,source,clock=lambda:released-timedelta(seconds=1),transport=cached,scheduled=plan[source.feed.key])
+        assert len(calls)==1
+        check=released+timedelta(hours=6)
+        sync_source(db,source,clock=lambda:check,transport=cached,scheduled=plan[source.feed.key])
+        sync_source(db,source,clock=lambda:check+timedelta(seconds=1),transport=cached,scheduled=plan[source.feed.key])
+        assert len(calls)==2
+        db.execute("UPDATE source_state SET status='failed',last_success_at=?",(CUTOFF.isoformat(),))
+        sync_source(db,source,clock=lambda:check+timedelta(seconds=2),transport=cached,scheduled=plan[source.feed.key])
+        assert len(calls)==2

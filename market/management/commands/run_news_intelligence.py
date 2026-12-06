@@ -15,6 +15,7 @@ from market.services.news_intelligence import (
     stamp, utc_now, worker_lock,
 )
 from market.services.news_intelligence_sources import SOURCES
+from market.services.news_release_calendar import earlier_check, release_plan
 from market.services.sec_edgar_facts import EdgarAccess, approved_agent
 
 
@@ -63,6 +64,7 @@ class Command(BaseCommand):
                                                   "requests":0}))
                 transport=partial(fetch,edgar_agent=edgar_agent)
                 edgar=EdgarAccess()
+                releases=release_plan(path.parent/"core-v2"/"event-calendar-reviewed.json",now)
                 sources=sorted((source for source in SOURCES if (not source.windows or window in source.windows)
                                 and (source.kind!="edgar_submissions" or edgar_agent)),
                                key=lambda source:source.feed.interval_seconds)
@@ -72,7 +74,7 @@ class Command(BaseCommand):
                         return None
                     adapter=partial(edgar.request,transport) if source.kind=="edgar_submissions" else transport
                     with closing(connect(path)) as source_db:
-                        return sync_source(source_db,source,transport=adapter)
+                        return sync_source(source_db,source,transport=adapter,scheduled=releases.get(source.feed.key,()))
 
                 def report(future):
                     status=future.result()
@@ -99,9 +101,10 @@ class Command(BaseCommand):
                                     report(future)
                                     del pending[key]
                             heartbeat(connection,"running",utc_now())
-                            cutoff=stamp(utc_now())
-                            state={row["source"]:row for row in connection.execute(
-                                "SELECT source,next_at,status FROM source_state")}
+                            observed=utc_now()
+                            cutoff=stamp(observed)
+                            state={row["source"]:dict(row) for row in connection.execute(
+                                "SELECT source,next_at,status,last_success_at FROM source_state")}
                             for source in sources:
                                 if len(pending)>=3 or stop.exists() or not in_active_window(margin=15):
                                     break
@@ -110,8 +113,9 @@ class Command(BaseCommand):
                                 if source.kind=="edgar_submissions" and (not edgar.ready()
                                         or any(k.startswith("edgar-") for k in pending)):
                                     continue
-                                if source.enabled and key not in pending and (known is None or
-                                        (known["next_at"]<=cutoff and known["status"]!="permission_blocked")):
+                                due=(known is None or (known["status"]!="permission_blocked" and
+                                    (known["next_at"]<=cutoff or earlier_check(known,releases.get(key,()),observed))))
+                                if source.enabled and key not in pending and due:
                                     pending[key]=pool.submit(check_source,source)
                             if stop.exists():
                                 break
