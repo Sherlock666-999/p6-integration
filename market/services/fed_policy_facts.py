@@ -20,6 +20,11 @@ _CHANGE = re.compile(
     re.IGNORECASE,
 )
 _UNCHANGED = re.compile(r"\bmaintain the target range for the federal funds rate\b", re.IGNORECASE)
+_DECISION = re.compile(
+    r"\b(?:the )?committee decided to (?:raise|lower|increase|reduce|maintain) the target range "
+    r"for the federal funds rate(?:[^.!?]|\.(?=\d)){0,160}\bpercent(?:age points?)?",
+    re.IGNORECASE,
+)
 
 
 def _quantity(raw):
@@ -44,15 +49,19 @@ def decisions(feed, spec, received):
 def parse_statement(page):
     """Extract actual levels and the stated move, with no inferred surprise."""
     article = _text(page.decode("utf-8"))
+    # FOMC vote summaries can report different preferred rates. Where the
+    # operative decision is explicit, analyze only its own clause.
+    decision = _DECISION.findall(article)
+    decision_text = " ".join(decision) if decision else article
     try:
-        ranges = {tuple(_quantity(value) for value in match.groups()) for match in _RANGE.finditer(article)}
+        ranges = {tuple(_quantity(value) for value in match.groups()) for match in _RANGE.finditer(decision_text)}
         changes = {
             _quantity(amount) * (100 if verb.lower() in {"raise", "increase"} else -100)
-            for verb, amount in _CHANGE.findall(article)
+            for verb, amount in _CHANGE.findall(decision_text)
         }
     except DecimalException as error:
         raise ValueError("invalid_fomc_amount") from error
-    if _UNCHANGED.search(article):
+    if _UNCHANGED.search(decision_text):
         changes.add(Decimal(0))
     if len(ranges) != 1 or len(changes) > 1:
         raise ValueError("unverified_fomc_target_range")

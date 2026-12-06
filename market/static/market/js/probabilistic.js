@@ -275,7 +275,8 @@
     const npa=root.querySelector("[data-npa-study]");
     const study=payload.npa_research;
     if (npa) {
-      npa.hidden=!study;
+      const historical=payload.npa_historical_bootstrap;
+      npa.hidden=!study && !historical;
       const note=study?.status==="source_unavailable" ? "研究帳本暫不可讀" :
         `已記錄 ${study?.forecasts ?? 0} 筆，3／5 日已結算 ${study?.settled_3 ?? 0}／${study?.settled_5 ?? 0} 筆`;
       npa.querySelector("[data-npa-status]").textContent=
@@ -298,6 +299,20 @@
         items.push(item);
       }
       npa.querySelector("[data-npa-models]").replaceChildren(...items);
+      const historicalPanel=npa.querySelector("[data-npa-historical]");
+      if (historicalPanel) {
+        historicalPanel.hidden=!historical;
+        historicalPanel.querySelector("[data-npa-historical-status]").textContent=
+          historical ? "歷史重建，試用未啟用。以下為最終歷史測試段的樣本數。" : "";
+        const labels={evening:"20:00 開盤",preopen:"08:45 開盤","5m":"五分鐘研究"};
+        const groups=Object.entries(historical?.groups || {}).map(([group,result])=>{
+          const [kind,horizon]=group.split("/H");
+          const item=document.createElement("li");
+          item.textContent=`${labels[kind] || kind}／${horizon} 日 · 成熟 ${result.days} 日，新聞 ${result.news_days} 日，${result.stories} 則獨立事件`;
+          return item;
+        });
+        historicalPanel.querySelector("[data-npa-historical-groups]").replaceChildren(...groups);
+      }
     }
     const cadence=root.querySelector("[data-cadence-block]");
     if (cadence) {

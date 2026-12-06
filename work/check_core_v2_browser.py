@@ -70,7 +70,7 @@ with sync_playwright() as p:
             assert panel.locator("[data-cadence-conditional] li").count()==3
             npa=page.locator("[data-npa-study]")
             npa.wait_for(state="visible")
-            npa.locator("summary").press("Enter")
+            npa.locator(":scope > summary").press("Enter")
             assert npa.get_attribute("open") is not None
             assert "正式獲利機率沿用 CORE" in npa.locator("[data-npa-status]").inner_text()
             assert "已記錄 0 筆" in npa.locator("[data-npa-status]").inner_text()

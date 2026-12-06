@@ -109,6 +109,28 @@ def npa_research(symbol,market):
         return {"status":"source_unavailable"}
 
 
+def npa_historical_summary(symbol,market):
+    if (symbol,market)!=("2330","TWSE"):
+        return None
+    path=Path(settings.BASE_DIR)/"work"/"npa-historical-bootstrap"/"evaluation-v1.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>1_000_000:
+            return None
+        data=json.loads(path.read_bytes())
+        if data.get("track")!="historical_reconstructed":
+            return None
+        result={}
+        for group,value in data["groups"].items():
+            if not re.fullmatch(r"(?:evening|preopen|5m|09:05|10:30|12:00|13:00)/H[35]",group):
+                continue
+            counts=value["blocks"][-1]["counts"]["validation"]
+            result[group]={"status":value["status"],"days":int(counts["days"]),"news_days":int(counts["news_days"]),
+                           "stories":len(counts["stories"])}
+        return {"track":"historical_reconstructed","serving":False,"groups":result}
+    except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
+        return None
+
+
 @require_GET
 def forecasts(request,symbol):
     symbol=symbol.upper()
@@ -162,6 +184,7 @@ def forecasts(request,symbol):
             "historical_validation":metadata,"quality_chart":quality,
             "cadence_research":cadence_research(symbol,market),
             "npa_research":npa_research(symbol,market),
+            "npa_historical_bootstrap":npa_historical_summary(symbol,market),
             "prospective_counts":cumulative,"capture_health":capture_health,
             "prospective_quality":prospective_quality,
             "pending_prospective_forecasts_in_history":sum(row["settlement_status"] in ("pending","partial")

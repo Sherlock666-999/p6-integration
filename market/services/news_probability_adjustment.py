@@ -157,16 +157,22 @@ def news_signal(record, snapshot):
         anchor=clock(event["published_at"]) if metric==FED_METRIC else seen
         if anchor>seen:
             raise ValueError("future macro publication")
-        age=(cutoff-anchor).total_seconds()/60
-        if age>MACRO_MAX_AGE_MINUTES:
+        scaled=release_value(metric,event["value"],anchor,cutoff,scales)
+        if scaled is None:
             continue
         old=macro.get(metric)
         if old is None or confirmed>old[0]:
-            scaled=max(-3.0,min(3.0,event["value"]/scales[metric]))
-            macro[metric]=(confirmed,scaled*2**(-age/1440),event["story_id"])
+            macro[metric]=(confirmed,scaled,event["story_id"])
     active.extend(value[2] for value in macro.values() if value[1])
     return Signal(math.log1p(positive),math.log1p(negative),tuple(sorted(set(active))),fingerprint(snapshot),
                   tuple(macro.get(metric,(None,0))[1] for metric in scales))
+
+
+def release_value(metric,value,anchor,cutoff,scales):
+    age=(cutoff-anchor).total_seconds()/60
+    if not 0<=age<=MACRO_MAX_AGE_MINUTES:
+        return None
+    return max(-3.0,min(3.0,value/scales[metric]))*2**(-age/1440)
 
 
 @dataclass(frozen=True)
@@ -253,7 +259,7 @@ def estimate(rows, *, news, include_macro=False):
 
 
 def candidate_probability(base, signal, coefficients):
-    if not signal.active or (len(coefficients)==3 and not signal.directional):
+    if base is None or not signal.active or (len(coefficients)==3 and not signal.directional):
         return base
     features=vector(signal,len(coefficients)>1,include_macro=len(coefficients)>3)
     if len(features)!=len(coefficients):
