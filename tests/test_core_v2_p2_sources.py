@@ -195,3 +195,44 @@ def test_official_release_plan_advances_a_due_check_once_without_bypassing_backo
         db.execute("UPDATE source_state SET status='failed',last_success_at=?",(CUTOFF.isoformat(),))
         sync_source(db,source,clock=lambda:check+timedelta(seconds=2),transport=cached,scheduled=plan[source.feed.key])
         assert len(calls)==2
+
+
+def test_latency_audit_separates_commit_first_use_and_sec_acceptance(tmp_path):
+    from contextlib import closing
+    import sqlite3
+    from work.audit_core_v2_news_latency import audit
+    from market.services.news_intelligence import SCHEMA, confirm_publications, persist_event
+    from market.services.core_v2_npa import SCHEMA as NPA_SCHEMA
+
+    day=CUTOFF.date()
+    published=CUTOFF-timedelta(hours=12)
+    received=published+timedelta(minutes=5)
+    confirmed=received+timedelta(seconds=1)
+    fed=dict(event_id="f",market="TWSE",symbol="2330",published_at=published.isoformat(),
+             research_eligible=True)
+    sec=dict(event_id="s",market="TWSE",symbol="2330",published_at=None,
+             research_eligible=True,facts={"sec_accepted_at":published.isoformat()})
+    with closing(connect(tmp_path/"news-intelligence-v1.sqlite3")) as db:
+        db.executescript(SCHEMA)
+        with db:
+            persist_event(db,SOURCE_KEY,fed,received,received)
+            persist_event(db,"edgar-tsm",sec,CUTOFF,CUTOFF)
+        confirm_publications(db,clock=lambda:CUTOFF)
+        with db:
+            db.execute("UPDATE publication_receipt SET confirmed_at=? WHERE revision_id=1",(confirmed.isoformat(),))
+        identity=db.execute("SELECT input_hash FROM event_revision WHERE event_id='f'").fetchone()[0]
+    study=tmp_path/"core-v2"
+    study.mkdir()
+    with closing(sqlite3.connect(study/"npa-study.sqlite3")) as db:
+        db.executescript(NPA_SCHEMA)
+        payload=dict(evidence=dict(market="TWSE",symbol="2330",as_of=CUTOFF.isoformat(),coverage="usable",events=[],
+            macro=[dict(source_key=SOURCE_KEY,story_id="f",input_hash=identity,confirmed_at=confirmed.isoformat())]),
+            features={"stories":["f"]})
+        with db:
+            db.execute("INSERT INTO capture VALUES(?,?,?,?,?)",
+                       ("forecast","core",CUTOFF.isoformat(),json.dumps(payload),"fixture"))
+    result=audit(tmp_path,day,CUTOFF)["sources"]
+    assert result[SOURCE_KEY]["latency"]["published_to_first_npa_use"]["maximum_seconds"]==43200
+    assert result[SOURCE_KEY]["confirmed_research_revisions"]==0
+    assert result["edgar-tsm"]["latency"]["sec_acceptance_to_confirmed"]["count"]==1
+    assert result["edgar-tsm"]["latency"]["published_to_confirmed"]["count"]==0
