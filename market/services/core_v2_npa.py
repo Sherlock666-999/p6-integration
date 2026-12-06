@@ -14,12 +14,13 @@ from market.services.fed_policy_facts import METRIC as FED_METRIC, SOURCE_KEY as
 from market.services.news_intelligence import digest as news_digest, research_snapshot
 from market.services.news_intelligence_sources import SOURCES
 from market.services.news_probability_adjustment import (
-    STRUCTURED_FEATURE_CONTRACT, TSMC_REVENUE_METRIC, clock, evaluate, evidence_scope,
+    STRUCTURED_FEATURE_CONTRACT, TSMC_REVENUE_METRIC, Signal, clock, evaluate, evidence_scope,
     finite, fingerprint, matched_pair, news_signal, probability, research_preview,
 )
 from market.services.probabilistic_registry import ForecastRegistry, canonical, verified_payload
 from market.services.research_calendar import ResearchCalendarStore, validate_calendar_supplements
 from market.services.npa_prospective import fit_once, sample_counts, score_forward
+from market.services import npa_historical_shadow as shadow
 
 HORIZONS=("3","5")
 SUCCESS={"checked","new_events","not_modified"}
@@ -47,6 +48,15 @@ CREATE TABLE IF NOT EXISTS prospective_freeze (
 CREATE TABLE IF NOT EXISTS prospective_validation (
   scope_key TEXT PRIMARY KEY REFERENCES prospective_freeze(scope_key), payload TEXT NOT NULL, sha256 TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS historical_shadow_match (
+  forecast_id TEXT NOT NULL REFERENCES capture(forecast_id), horizon TEXT NOT NULL,
+  session TEXT NOT NULL, won INTEGER NOT NULL CHECK(won IN (0,1)),
+  PRIMARY KEY(forecast_id,horizon)
+);
+CREATE TRIGGER IF NOT EXISTS historical_shadow_no_update BEFORE UPDATE ON historical_shadow_match
+BEGIN SELECT RAISE(ABORT,'immutable historical shadow match'); END;
+CREATE TRIGGER IF NOT EXISTS historical_shadow_no_delete BEFORE DELETE ON historical_shadow_match
+BEGIN SELECT RAISE(ABORT,'immutable historical shadow match'); END;
 CREATE TRIGGER IF NOT EXISTS npa_freeze_no_update BEFORE UPDATE ON prospective_freeze
 BEGIN SELECT RAISE(ABORT,'immutable NPA freeze'); END;
 CREATE TRIGGER IF NOT EXISTS npa_freeze_no_delete BEFORE DELETE ON prospective_freeze
@@ -273,9 +283,16 @@ def capture_forecast(work,ledger,record,*,now=None):
             features={"positive":signal.positive,"negative":signal.negative,"stories":signal.stories,"macro":signal.macro}
         except (ValueError, KeyError, TypeError, OverflowError):
             features=None
+            signal=None
+        try:
+            historical=shadow.capture(work,ledger,normalized,signal,captured)
+        except (ValueError,KeyError,TypeError,OverflowError):
+            historical={}
         payload=dict(evidence=snapshot,evidence_sha256=fingerprint(snapshot),features=features,previews=previews,
                      forecast_id=original["forecast_id"],target_session=original["target_session"],
                      scopes={h:evidence_scope(normalized,h,snapshot) for h in HORIZONS},captured_at=captured.isoformat())
+        if historical:
+            payload["historical_shadow"]=historical
         db.execute("INSERT OR IGNORE INTO capture VALUES(?,?,?,?,?)",
                    (original["forecast_id"],ledger,captured.isoformat(),canonical(payload),fingerprint(payload)))
     return "npa_recorded"
@@ -348,6 +365,7 @@ def reconcile(work, *, now, fitted_clock=None):
         existing={(r[0],r[1]):r[2:] for r in db.execute("SELECT forecast_id,horizon,payload,sha256 FROM outcome")}
         fitted={key:_checked(body,sha) for key,body,sha in db.execute("SELECT scope_key,payload,sha256 FROM prospective_freeze")}
         completed={r[0] for r in db.execute("SELECT scope_key FROM prospective_validation")}
+        shadow_existing=set(db.execute("SELECT forecast_id,horizon FROM historical_shadow_match"))
     ids=defaultdict(list)
     for ident,ledger,*_ in rows:
         if ledger in ledger_paths(work):
@@ -363,6 +381,7 @@ def reconcile(work, *, now, fitted_clock=None):
     scope_labels={}
     new=[]
     rejected=0
+    historical_pairs={}
     for ident,ledger,body,sha in rows:
         source=by_id.get((ledger,ident))
         if not source:
@@ -394,6 +413,14 @@ def reconcile(work, *, now, fitted_clock=None):
             scope_labels[key]=scoped
             if h not in observed or not _mature_outcome(observed[h],now):
                 continue
+            if (ident,h) not in shadow_existing and any(
+                entry.get(h,{}).get("core")==base for entry in capture.get("historical_shadow",{}).values()
+            ):
+                try:
+                    neutral=Signal(0.0,0.0,(),capture["evidence_sha256"])
+                    historical_pairs[ident,h]=matched_pair(record,snapshot,h,as_of=now,verified_signal=neutral)
+                except (ValueError,TypeError,KeyError):
+                    pass
             try:
                 pairs[key].append(matched_pair(record,snapshot,h,as_of=now))
                 previews[key][ident]=capture["previews"][h]
@@ -404,8 +431,11 @@ def reconcile(work, *, now, fitted_clock=None):
     freezes=[]
     validations=[]
     all_pairs=[row for group in pairs.values() for row in group]
-    calendar,evidence=(_calendar_sessions(work,min(row.session for row in all_pairs),
-                                        max(row.exit_session for row in all_pairs),now) if all_pairs else ({},[]))
+    calendar_pairs=[*all_pairs,*historical_pairs.values()]
+    calendar,evidence=(_calendar_sessions(work,min(row.session for row in calendar_pairs),
+                                        max(row.exit_session for row in calendar_pairs),now) if calendar_pairs else ({},[]))
+    shadow_matched=[(row.forecast_id,row.scope[4],row.session.isoformat(),row.outcome)
+                    for row in _calendar_matched(historical_pairs.values(),calendar)]
     for key, dates in sessions.items():
         if key in completed:
             continue
@@ -430,15 +460,18 @@ def reconcile(work, *, now, fitted_clock=None):
         db.executemany("INSERT OR IGNORE INTO outcome VALUES(?,?,?,?)",new)
         db.executemany("INSERT OR IGNORE INTO prospective_freeze VALUES(?,?,?)",freezes)
         db.executemany("INSERT OR IGNORE INTO prospective_validation VALUES(?,?,?)",validations)
+        db.executemany("INSERT OR IGNORE INTO historical_shadow_match VALUES(?,?,?,?)",shadow_matched)
         db.executemany("INSERT OR IGNORE INTO report(scope_key,payload,sha256,fitted) VALUES(?,?,?,?)",reports)
     return dict(status="reconciled",captured=len(rows),new_outcomes=len(new),pairs=len(_calendar_matched(all_pairs,calendar)),
-                rejected_labels=rejected,fitted=len(freezes),validated=len(validations))
+                rejected_labels=rejected,fitted=len(freezes),validated=len(validations),historical_shadow_matched=len(shadow_matched))
 
 
 def study_status(path):
     """Allowlisted aggregate portal payload; no private titles, raw rows or IDs."""
+    work=path.parent.parent
     if not path.is_file():
-        return dict(status="waiting_for_forecasts",forecasts=0,settled_3=0,settled_5=0,models=[])
+        return dict(status="waiting_for_forecasts",forecasts=0,settled_3=0,settled_5=0,models=[],
+                    historical_shadow=shadow.status(work))
     with closing(_open(path)) as db, db:
         db.execute("BEGIN")
         counts=dict(db.execute("SELECT horizon,count(*) FROM outcome WHERE horizon IN ('3','5') GROUP BY horizon"))
@@ -466,6 +499,8 @@ def study_status(path):
             # Research page needs cohort labels, not internal model fingerprints.
             details["scope"]=details["scope"][2:5]
             models.append(details)
+        historical=shadow.status(work,db)
     return dict(status="collecting" if total else "waiting_for_forecasts",forecasts=total,
                 settled_3=counts.get("3",0),settled_5=counts.get("5",0),models=models,candidate=candidate,
+                historical_shadow=historical,
                 latest={"session":live[0],"captured_at":live[1],"coverage":live[2]} if live else None)

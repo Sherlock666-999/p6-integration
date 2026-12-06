@@ -77,6 +77,7 @@ class Signal:
     stories: tuple
     input_hash: str
     macro: tuple = (0.0,0.0)
+    macro_stories: tuple = ()
 
     @property
     def active(self):
@@ -175,9 +176,10 @@ def _aggregate_signal(record,snapshot,cutoff,*,historical):
         old=macro.get(metric)
         if old is None or confirmed>old[0]:
             macro[metric]=(confirmed,scaled,event["story_id"])
-    active.extend(value[2] for value in macro.values() if value[1])
+    macro_stories=tuple(sorted({value[2] for value in macro.values() if value[1]}))
+    active.extend(macro_stories)
     return Signal(math.log1p(positive),math.log1p(negative),tuple(sorted(set(active))),fingerprint(snapshot),
-                  tuple(macro.get(metric,(None,0))[1] for metric in scales))
+                  tuple(macro.get(metric,(None,0))[1] for metric in scales),macro_stories)
 
 
 def event_clocks(event,historical,*,macro=False):
@@ -209,7 +211,7 @@ class Pair:
     outcome: int
 
 
-def matched_pair(record, snapshot, horizon, *, as_of):
+def matched_pair(record, snapshot, horizon, *, as_of, verified_signal=None):
     """Use only immutable prospective CORE outcomes, not synthetic or missed entries."""
     p = probability(record, horizon)
     if (p is None or record.get("track") != "prospective"
@@ -236,8 +238,9 @@ def matched_pair(record, snapshot, horizon, *, as_of):
         entry = settlements["opening"]["actual_open"]
     if not finite(entry) or entry <= 0 or result["assumed_entry"] != entry:
         raise ValueError("entry price mismatch")
+    signal=news_signal(record,snapshot) if verified_signal is None else verified_signal
     return Pair(evidence_scope(record, horizon, snapshot), record["forecast_id"], cutoff, session, exit_session,
-                settled, p, news_signal(record, snapshot), int(result["win"]))
+                settled, p, signal, int(result["win"]))
 
 
 def logit(p):

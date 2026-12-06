@@ -125,3 +125,62 @@ def test_broken_private_store_does_not_change_price_or_probability(tmp_path):
     assert saved["forecast"]["reference_buy"]==2260
     assert saved["forecast"]["returns"]["3"]["win_probability"]==.51
     assert store==registry.path.read_bytes()
+
+
+def test_frozen_historical_shadow_matches_mature_outcomes_without_backfill(tmp_path):
+    from market.services.npa_historical_shadow import SCHEMA as SHADOW_SCHEMA,manifest_path
+    from market.services.news_probability_adjustment import STRUCTURED_FEATURE_CONTRACT,fingerprint
+    from market.services.research_calendar import ResearchCalendarStore
+
+    calendar=ResearchCalendarStore(tmp_path/"v3-calendar-observations.sqlite3")
+    calendar.initialize()
+    calendar.append_calendar({"exchange":"TWSE","year":2026,"source_url":"https://www.twse.com.tw/calendar",
+        "closed_dates":[],"fetched_at":CUTOFF.isoformat()},observed_at=CUTOFF)
+    model=dict(schema=SHADOW_SCHEMA,serving=False,feature_contract=STRUCTURED_FEATURE_CONTRACT,
+               frozen_at=(CUTOFF-timedelta(minutes=10)).isoformat(),
+               core_versions={"core":["frozen-core","fixed-calibration"]})
+    for kind,coef in (("D",[.1,0,0,.2,.3,.4,.5]),("B0",[.25,.8])):
+        item=dict(model,kind=kind,groups={"10:30/H3":coef,"10:30/H5":coef})
+        path=manifest_path(tmp_path,kind)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(json.dumps({"model":item,"sha256":fingerprint(item)}))
+    registry=ForecastRegistry(ledger_paths(tmp_path)["core"])
+    saved=registry.append(record())
+    before=registry.path.read_bytes()
+    assert capture_forecast(tmp_path,"core",saved,now=CUTOFF+timedelta(seconds=4))=="npa_recorded"
+    assert registry.path.read_bytes()==before
+    summary=study_status(store_path(tmp_path))["historical_shadow"]
+    captured=summary["latest"]["candidates"]
+    assert captured["D"]["3"]["shadow"]==captured["D"]["3"]["core"]==.51
+    assert captured["B0"]["3"]["shadow"]!=.51
+    assert all(r["mature"]==0 for r in summary["groups"])
+    ident=saved["forecast_id"]
+    origin=dict(sources_sha256="a"*64,settled_at=SETTLED.isoformat())
+    registry.settle(ident,"touch",dict(origin,strict_penetration=True))
+    for h,day,ret in (("3","2026-12-09",.01),("5","2026-12-11",-.01)):
+        registry.settle(ident,h,dict(origin,entry_session="2026-12-07",exit_session=day,
+                                     assumed_entry=2260,net_return=ret,win=ret>0))
+    assert reconcile(tmp_path,now=SETTLED+timedelta(minutes=1))["historical_shadow_matched"]==2
+    assert reconcile(tmp_path,now=SETTLED+timedelta(minutes=2))["historical_shadow_matched"]==0
+    summary=study_status(store_path(tmp_path))["historical_shadow"]
+    assert not summary["serving"]
+    assert len(summary["groups"])==4
+    assert all(r["mature"]==1 and r["metrics"] for r in summary["groups"])
+
+
+def test_historical_d_only_uses_confirmed_structured_features_and_frozen_scope(tmp_path):
+    from market.services.npa_historical_shadow import SCHEMA as SHADOW_SCHEMA,capture,manifest_path
+    from market.services.news_probability_adjustment import STRUCTURED_FEATURE_CONTRACT,Signal,fingerprint
+    model=dict(schema=SHADOW_SCHEMA,kind="D",serving=False,feature_contract=STRUCTURED_FEATURE_CONTRACT,
+               frozen_at=(CUTOFF-timedelta(seconds=5)).isoformat(),
+               core_versions={"core":["frozen-core","fixed-calibration"]},groups={"10:30/H3":[0,0,0,1,0,0,0]})
+    path=manifest_path(tmp_path,"D")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"model":model,"sha256":fingerprint(model)}))
+    rec={**record(),"data_cutoff":CUTOFF.isoformat()}
+    signal=Signal(1,0,("direction","macro"),"example",(.5,0,0,0),("macro",))
+    result=capture(tmp_path,"core",rec,signal,CUTOFF+timedelta(seconds=5))["D"]["3"]
+    assert result["shadow"]>result["core"] and result["stories"]==("macro",)
+    assert not capture(tmp_path,"core",dict(rec,model_version="other"),signal,CUTOFF+timedelta(seconds=5))
+    assert not capture(tmp_path,"core",dict(rec,data_cutoff=(CUTOFF-timedelta(days=7)).isoformat()),
+                       signal,CUTOFF)

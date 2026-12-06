@@ -299,6 +299,30 @@
         items.push(item);
       }
       npa.querySelector("[data-npa-models]").replaceChildren(...items);
+      const shadowPanel=npa.querySelector("[data-npa-shadow]");
+      const shadow=study?.historical_shadow;
+      if (shadowPanel) {
+        const registered=Object.entries(shadow?.registered || {});
+        shadowPanel.hidden=!registered.length;
+        shadowPanel.querySelector("[data-npa-shadow-status]").textContent=
+          registered.length ? registered.map(([kind,data])=>`${kind} 已凍結 ${data.scopes} 組，版本 ${data.model_sha256.slice(0,8)}`).join(" · ") +
+            (shadow.latest ? `。最近影子紀錄 ${shadow.latest.session}。` : "。等待自然預測，尚無影子紀錄。") : "";
+        const entries=(shadow?.groups || []).map(row=>{
+          const item=document.createElement("li");
+          const score=row.metrics;
+          item.textContent=`${row.kind} ${row.scope} · 已預測 ${row.captured}，成熟 ${row.mature}，新聞 ${row.news_days} 日／${row.stories} 則` +
+            (score ? ` · Brier（CORE／影子） ${metric(score.core_brier)}／${metric(score.shadow_brier)}` : "");
+          return item;
+        });
+        for (const [kind,byHorizon] of Object.entries(shadow?.latest?.candidates || {})) {
+          for (const row of Object.values(byHorizon)) {
+            const item=document.createElement("li");
+            item.textContent=`${kind} ${row.scope} 最近 CORE／影子 ${percent(row.core)}／${percent(row.shadow)}`;
+            entries.push(item);
+          }
+        }
+        shadowPanel.querySelector("[data-npa-shadow-results]").replaceChildren(...entries);
+      }
       const historicalPanel=npa.querySelector("[data-npa-historical]");
       if (historicalPanel) {
         historicalPanel.hidden=!historical;
