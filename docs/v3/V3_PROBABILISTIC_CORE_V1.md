@@ -157,3 +157,10 @@ Edge實際開啟8125後發現盤中卡片仍描述「分鐘資料只在10:29收�
 本機開啟「啟動台股網站.cmd」即可進網站。交易日台北時間約 09:04、10:29、11:59、12:59 擷取分鐘行情，09:05、10:30、12:00、13:00 更新盤中預測；19:50 擷取官方日線，20:00 發布下一交易日開盤預測，20:05 結算已取得充分證據的預測。另已用現有獨立工作註冊 20:10 的當日盤後分鐘資料補齊，遇非交易日會在發送行情請求前跳過；20:10 新到資料可供下一次 CORE 結算使用。研究排程需要 Windows 登入且電腦醒著。
 
 第一個自然盤中時點、例行 20:00 發布與成熟結算仍待實際交易日。若來源、價格規則、公司行動、費率或結算行情不完整，相關欄位可能留空或待結算。分鐘來源本機審查至 12/12 12:04，盤後分鐘範圍至 12:06。其他股票目前無上線模型。沒有寫入正式 MySQL、更改正式排程、回填歷史訊號或下單。
+
+
+### Intraday source and Windows task recovery
+
+- The existing five-minute observer requests at most one dated TWSE TWT84U report per trading session at worker start when no valid receipt already exists. It verifies the report date, 2330 row, legal ticks and payload hash, and preserves the original response with the actual receipt time. A failed request does not stop minute collection. The formal runner may read the observer's completed minute receipts only if their original availability and journal completion are both at or before the formal slot. It uses one source group, not a merged or retrospective fill.
+- For an existing owned task, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\ops\repair-probabilistic-core-task.ps1` to inspect, then append `-Apply` to repair. The script changes only the named task's process argument, saves its original XML in `work/`, and verifies that triggers, settings and principal remain unchanged. It does not run an out-of-window forecast. An existing correct task is a no-op.
+- After pulling the change, the existing long-running observer picks up the code on its next normal start. Do not interrupt it mid-session solely to activate this change. A successful task launch is not proof of a prediction: check the next scheduled record and data cutoff in the forecast endpoint.

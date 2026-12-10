@@ -22,6 +22,7 @@ from market.services.probabilistic_twse_bounds import validate_twse_dated_bounds
 from market.services.trading_costs import compute_buy_cash,compute_sell_cash,validate_cost_date
 from market.services.research_price_store import ResearchPriceStore
 from market.services.fugle_minute_permission import SOURCE as LIVE_MINUTE_SOURCE
+from market.services.probabilistic_minute_capture import committed_minute_revisions
 from market.services.research_return_evidence import ResearchReturnEvidenceStore,TWSE_TWT84U_BOUNDS_SOURCE
 
 TW=archive.TAIPEI
@@ -47,19 +48,28 @@ def action_review(symbol,market,first,last,cutoff):
 
 def observed_minutes(config,day,cutoff):
     retained=archive.entry.groups_at(WORK,day,day,cutoff).get(day,[])
-    cache=WORK/"v3-cached-minute-observations.sqlite3"
-    if not cache.is_file():
-        return retained
     start=datetime.combine(day,time.min,TW)
-    live=ResearchPriceStore(cache).as_of(exchange=config.market,symbol=config.symbol,timeframe="1m",
-         source=LIVE_MINUTE_SOURCE,start_at=start,end_at=start+timedelta(days=1),prediction_at=cutoff)
-    if not live:
-        return retained
-    # Whole-source groups only. Do not relabel the live collector's observations
-    # or combine them with revised historical batches to fill gaps.
-    if not retained or (live[-1].bar_end_at,len(live))>(retained[-1].bar_end_at,len(retained)):
-        return live
-    return retained
+    groups=[retained]
+    def as_of(path):
+        if not path.is_file():
+            return []
+        return ResearchPriceStore(path).as_of(exchange=config.market,symbol=config.symbol,
+            timeframe="1m",source=LIVE_MINUTE_SOURCE,start_at=start,
+            end_at=start+timedelta(days=1),prediction_at=cutoff)
+
+    groups.append(as_of(WORK/"v3-cached-minute-observations.sqlite3"))
+    # Consume only a completed, journaled receipt already available by the
+    # formal cutoff, without merging two independently revised source groups.
+    core=WORK/"core-v2"/"intraday-live"
+    operations=core/"operations.sqlite3"
+    if operations.is_file():
+        try:
+            committed=committed_minute_revisions(operations,start,cutoff)
+            groups.append([row for row in as_of(core/"v3-cached-minute-observations.sqlite3")
+                           if row.revision in committed])
+        except (OSError,ValueError,sqlite3.Error):
+            pass
+    return max(groups,key=lambda rows:(rows[-1].bar_end_at,len(rows)) if rows else (start,0))
 
 
 def official_bounds(config,day,cutoff):

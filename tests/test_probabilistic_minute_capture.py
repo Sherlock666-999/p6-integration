@@ -114,3 +114,24 @@ def test_scheduled_capture_skips_request_when_existing_bar_is_fresh(tmp_path, mo
     result = json.loads(output.getvalue())
     assert result["status"] == "existing_source_fresh"
     assert result["requests"] == 0
+
+
+def test_core_v2_revisions_require_committed_capture_by_cutoff(tmp_path):
+    import sqlite3
+    from datetime import datetime
+    from market.services.probabilistic_minute_capture import committed_minute_revisions
+
+    path = tmp_path / "operations.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE operation(kind,requested,revision,finished_at)")
+        db.executemany("INSERT INTO operation VALUES(?,?,?,?)", [
+            ("capture", 1, "good", "2026-12-10T11:58:12+08:00"),
+            ("capture", 1, "exact", "2026-12-10T12:00:00+08:00"),
+            ("capture", 1, "too_late", "2026-12-10T12:00:01+08:00"),
+            ("capture", 0, "not_requested", "2026-12-10T11:59:59+08:00"),
+            ("capture", 1, "unfinished", None),
+            ("forecast", 1, "wrong_operation", "2026-12-10T11:59:59+08:00"),
+            ("capture", 1, "old", "2026-12-09T23:59:59+08:00"),
+        ])
+    assert committed_minute_revisions(path, datetime.fromisoformat("2026-12-10T00:00:00+08:00"),
+                                      datetime.fromisoformat("2026-12-10T04:00:00+00:00")) == {"good", "exact"}

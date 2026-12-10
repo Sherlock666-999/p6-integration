@@ -70,3 +70,46 @@ def validate_twse_iih_bounds(raw, receipt, *, symbol, trade_date, cutoff, tick):
     if not legal or lower >= upper:
         raise ValueError("TWSE IIH bounds are invalid")
     return lower, upper
+
+
+def capture_twse_dated_bounds(root, *, day, tick, clock, opener=None):
+    """Retain one dated, official 2330 report at its true acquisition time."""
+    from urllib.request import Request, urlopen
+    from .research_return_evidence import twse_price_bands_url
+
+    before = clock()
+    if before.utcoffset() is None or before.astimezone(TAIPEI).date() != day:
+        raise ValueError("Capture is not in the requested session")
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = day.strftime("%Y%m%d")
+    suffix = ".receipt.json"
+    for previous in root.glob(f"twse-dated-bounds-{stamp}-*{suffix}"):
+        body = previous.with_name(previous.name.removesuffix(suffix) + ".json")
+        try:
+            if previous.stat().st_size > 8192 or body.stat().st_size > 2_000_000:
+                continue
+            validate_twse_dated_bounds(body.read_bytes(), json.loads(previous.read_bytes()),
+                                       symbol="2330", trade_date=day, cutoff=before, tick=tick)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        return "official_bounds_already_present"
+
+    url = twse_price_bands_url(day)
+    with (opener or urlopen)(Request(url, headers={"Accept": "application/json",
+                                                  "User-Agent": "Mozilla/5.0"}), timeout=5) as response:
+        if response.geturl() != url:
+            raise ValueError("Unexpected official report redirect")
+        raw = response.read(2_000_001)
+        status = response.status
+    received = clock()
+    if len(raw) > 2_000_000 or not before <= received or received.astimezone(TAIPEI).date() != day:
+        raise ValueError("Invalid report size or receipt time")
+    receipt = {"source_url": url, "status": status, "received_at": received.isoformat(),
+               "sha256": hashlib.sha256(raw).hexdigest()}
+    validate_twse_dated_bounds(raw, receipt, symbol="2330", trade_date=day, cutoff=received, tick=tick)
+    key = f"twse-dated-bounds-{stamp}-{received.strftime('%H%M%S%f')}"
+    with (root / (key + ".json")).open("xb") as file:
+        file.write(raw)
+    with (root / (key + suffix)).open("x", encoding="utf-8") as file:
+        json.dump(receipt, file)
+    return "official_bounds_saved"

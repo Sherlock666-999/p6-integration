@@ -28,3 +28,21 @@ def capture_slot_at(now):
                 ),
             )
     return None
+
+
+def committed_minute_revisions(path, start, cutoff):
+    """Read only completed CORE V2 observations at or before the real cutoff."""
+    from contextlib import closing
+    from datetime import datetime
+    import sqlite3
+
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+        rows = db.execute(
+            "SELECT revision,finished_at FROM operation WHERE kind='capture' "
+            "AND requested=1 AND revision IS NOT NULL AND finished_at IS NOT NULL")
+        completed = set()
+        for revision, finished in rows:
+            seen = datetime.fromisoformat(finished)
+            if seen.utcoffset() is not None and start <= seen <= cutoff:
+                completed.add(revision)
+        return completed

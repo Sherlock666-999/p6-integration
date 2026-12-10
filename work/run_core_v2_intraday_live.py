@@ -287,6 +287,18 @@ def run(clock):
     try:
         with worker_lock(ROOT/LOCK):
             journal=Journal(ROOT/"operations.sqlite3")
+            from market.services.probabilistic_core import InstrumentConfig
+            from market.services.probabilistic_twse_bounds import capture_twse_dated_bounds
+            day_key=now.replace(hour=9,minute=0,second=0,microsecond=0)
+            if journal.start("official_bounds",day_key,now):
+                try:
+                    outcome=capture_twse_dated_bounds(
+                        WORK/"probabilistic-core-v1",day=day,
+                        tick=InstrumentConfig("2330","TWSE").tick,clock=clock)
+                except (OSError,ValueError,TypeError,KeyError):
+                    outcome="official_bounds_unavailable"
+                journal.finish("official_bounds",day_key,outcome,clock(),
+                               requested=outcome!="official_bounds_already_present")
             handled=None
             while not (ROOT/"disabled").exists():
                 now=clock()
