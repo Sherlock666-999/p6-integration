@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import os
+from uuid import uuid4
 import sqlite3
 import sys
 from collections import Counter
@@ -135,7 +137,7 @@ def retained_dated_bounds(config,day,cutoff):
     return None
 
 
-def publish(model,metadata,config,kind,cutoff,slot,*,preflight=False,launch_target=None):
+def publish(model,metadata,config,kind,cutoff,slot,*,preflight=False,launch_target=None,manual_intraday=False):
     today=cutoff.date()
     sessions,calendar_evidence=calendar.trading_sessions(today-timedelta(days=15),today+timedelta(days=14),cutoff)
     if not sessions or (launch_target is None and today not in sessions):
@@ -230,7 +232,6 @@ def publish(model,metadata,config,kind,cutoff,slot,*,preflight=False,launch_targ
             result=intraday_forecast(live_config,latest.close,reference if not blocked else latest.close,
                 model["intraday"][slot],lambda item,ratio,h: transported_net(item,ratio,h,config,archive.policy.BUY_PROFILE),
                 scenario_limit=lambda item,ratio: transported_limit(item,ratio,config))
-    registry=ForecastRegistry(OUT/"forecasts.sqlite3")
     generated_at=datetime.now(timezone.utc)
     if launch_target is not None and generated_at>=datetime.combine(target,time(9),TW):
         return {"status":"target_session_already_open_no_backfill"}
@@ -258,7 +259,22 @@ def publish(model,metadata,config,kind,cutoff,slot,*,preflight=False,launch_targ
                     verified_minute_rows=len(inputs.get("minutes",[])),current_market_price=market_price,
                     current_market_price_at=market_price_at,
                     official_price_band_available="official_price_band" in inputs)
-    return registry.append(record)
+    if manual_intraday:
+        if result is None or blocked:
+            return {"status":"manual_intraday_blocked","blocked_reason":blocked}
+        if generated_at.astimezone(TW).date()!=target or generated_at.astimezone(TW).time()>=time(13,30):
+            return {"status":"manual_intraday_session_closed"}
+        record["track"]="current_preview"
+        record["publication_mode"]="manual_intraday_current"
+        for field in ("as_of","generated_at","data_cutoff"):
+            record[field]=record[field].astimezone(timezone.utc).isoformat()
+        record["forecast_id"]=digest(record)
+        target_file=OUT/"2330-manual-intraday.json"
+        tmp=target_file.with_suffix(f".{uuid4().hex}.tmp")
+        tmp.write_text(json.dumps(record,allow_nan=False),encoding="utf-8")
+        os.replace(tmp,target_file)
+        return record
+    return ForecastRegistry(OUT/"forecasts.sqlite3").append(record)
 
 
 def settle(config,now):
@@ -362,9 +378,12 @@ def main():
     parser.add_argument("--symbol",default="2330")
     parser.add_argument("--phase",choices=("opening","intraday","settle"),required=True)
     parser.add_argument("--preflight",action="store_true")
+    parser.add_argument("--manual-intraday",action="store_true",help="Generate a current-session preview without adding a formal sample.")
     parser.add_argument("--launch-preopen",type=lambda value: datetime.strptime(value,"%Y-%m-%d").date(),
                         metavar="YYYY-MM-DD",help="Publish a current-time launch estimate for the next unopened session.")
     args=parser.parse_args()
+    if args.manual_intraday and (args.phase!="intraday" or args.preflight or args.launch_preopen):
+        parser.error("--manual-intraday requires --phase intraday on its own")
     if args.launch_preopen and (args.phase!="opening" or args.preflight):
         parser.error("--launch-preopen requires --phase opening without --preflight")
     if args.symbol!="2330":
@@ -379,10 +398,16 @@ def main():
         return
     local=now.astimezone(TW)
     slot=local.strftime("%H:%M")
-    if not args.preflight and args.launch_preopen is None and ((args.phase=="opening" and slot!="20:00") or (args.phase=="intraday" and slot not in SLOTS)):
+    if not args.manual_intraday and not args.preflight and args.launch_preopen is None and ((args.phase=="opening" and slot!="20:00") or (args.phase=="intraday" and slot not in SLOTS)):
         print('{"status":"outside_capture_window_no_backfill"}')
         return
-    if args.preflight:
+    if args.manual_intraday:
+        if local.weekday()>=5 or not time(9,5)<=local.time()<time(13,30):
+            print('{"status":"outside_manual_intraday_session"}')
+            return
+        slot=max(value for value in SLOTS if value<=local.strftime("%H:%M"))
+        cutoff=local
+    elif args.preflight:
         slot="20:00" if args.phase=="opening" else "10:30"
         cutoff=datetime.combine(local.date(),time.fromisoformat(slot),TW)
         if cutoff>local:
@@ -403,7 +428,7 @@ def main():
     if (not args.preflight and datetime.fromisoformat(model["trained_at"])>cutoff) or model["symbol"]!=args.symbol:
         raise ValueError("Model scope or as-of mismatch")
     output=publish(model,metadata,config,args.phase,cutoff,slot,preflight=args.preflight,
-                   launch_target=args.launch_preopen)
+                   launch_target=args.launch_preopen,manual_intraday=args.manual_intraday)
     print(json.dumps({k:v for k,v in output.items() if k!="input_snapshot"},ensure_ascii=True))
 
 

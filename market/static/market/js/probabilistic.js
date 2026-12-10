@@ -98,7 +98,7 @@
       ? "上線盤前預測" : "前瞻預測";
     label.textContent = `${row.target_session} ／ ${taipeiTime(row.generated_at || row.data_cutoff)} ／ ${evidence}`;
     if (row.blocked_reason) label.textContent += ` ／ ${row.blocked_reason}`;
-    if (row.forecast && !historical) label.textContent += row.settlement_status === "settled" ? " ／ 已結算" : " ／ 前瞻驗證中";
+    if (row.forecast && !historical && row.track !== "current_preview") label.textContent += row.settlement_status === "settled" ? " ／ 已結算" : " ／ 前瞻驗證中";
     const scope = lastQuality?.prospective_quality_scope;
     if (scope?.model_version && (row.model_version !== scope.model_version ||
         (scope.calibration_version && row.calibration_version !== scope.calibration_version))) {

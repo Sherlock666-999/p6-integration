@@ -349,3 +349,22 @@ def test_registry_rejects_a_tampered_forecast_payload(tmp_path):
         db.list("AA","TWSE")
     with pytest.raises(ValueError,match="integrity mismatch"):
         db.pending("AA","TWSE")
+
+
+def test_current_intraday_preview_expires_and_never_masks_newer_scheduled(tmp_path):
+    import json
+    from datetime import datetime
+    from market.probabilistic_views import manual_intraday
+    from market.services.probabilistic_registry import digest
+
+    row = dict(symbol="2330", market="TWSE", forecast_type="intraday",
+               target_session="2026-12-10", data_cutoff="2026-12-10T03:00:00+00:00",
+               generated_at="2026-12-10T03:00:03+00:00", publication_mode="manual_intraday_current",
+               track="current_preview", blocked_reason=None, forecast={"remaining_low_quantiles":{"p50": 2260}})
+    path = tmp_path / "2330-manual-intraday.json"
+    path.write_text(json.dumps(dict(row, forecast_id=digest(row))), encoding="utf-8")
+    now = datetime.fromisoformat("2026-12-10T11:00:05+08:00")
+    assert manual_intraday(tmp_path, "2330", "TWSE", now, None)["forecast"] == row["forecast"]
+    assert manual_intraday(tmp_path, "2330", "TWSE", now, {"data_cutoff":row["data_cutoff"]}) is None
+    assert manual_intraday(tmp_path, "2303", "TWSE", now, None) is None
+    assert manual_intraday(tmp_path, "2330", "TWSE", now.replace(hour=14), None) is None

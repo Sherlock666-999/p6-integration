@@ -2,14 +2,15 @@ import json
 import math
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
-from market.services.probabilistic_registry import ForecastRegistry
+from market.services.probabilistic_registry import ForecastRegistry, digest
 from market.services.probabilistic_core import MAPPED_CALIBRATION, MAPPED_EVALUATION, matches_mapped_evaluation
 
 
@@ -141,6 +142,35 @@ def npa_historical_summary(symbol,market):
         return None
 
 
+def manual_intraday(root, symbol, market, now, scheduled):
+    """Only surface a same-day current preview; never add it to evaluation history."""
+    local=now.astimezone(ZoneInfo("Asia/Taipei"))
+    if (symbol,market)!=("2330","TWSE") or not time(9,5)<=local.time()<time(13,30):
+        return None
+    path=root/"2330-manual-intraday.json"
+    try:
+        if path.is_symlink() or path.stat().st_size>2_000_000:
+            return None
+        record=json.loads(path.read_bytes())
+        ident=record.pop("forecast_id")
+        if (digest(record)!=ident or record["publication_mode"]!="manual_intraday_current"
+                or record["track"]!="current_preview"
+                or (record["symbol"],record["market"],record["forecast_type"])!=(symbol,market,"intraday")
+                or record["target_session"]!=local.date().isoformat()
+                or record["blocked_reason"] or not isinstance(record["forecast"],dict)):
+            return None
+        cut=datetime.fromisoformat(record["data_cutoff"])
+        generated=datetime.fromisoformat(record["generated_at"])
+        if (cut.utcoffset() is None or generated.utcoffset() is None or not cut<=generated<=now
+                or generated.astimezone(local.tzinfo).date()!=local.date()):
+            return None
+        if scheduled and datetime.fromisoformat(scheduled["data_cutoff"])>=cut:
+            return None
+        return dict(record,forecast_id=ident)
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 @require_GET
 def forecasts(request,symbol):
     symbol=symbol.upper()
@@ -181,6 +211,9 @@ def forecasts(request,symbol):
     slots={kind:next((row for row in output if row["forecast_type"]==kind),None)
            for kind in ("opening","intraday")}
     now=datetime.now(timezone.utc)
+    preview=manual_intraday(root,symbol,market,now,slots["intraday"])
+    if preview:
+        slots["intraday"]={k:v for k,v in preview.items() if k in fields}
     response={
         "symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
             else "forecast_not_generated" if not history else "available",
