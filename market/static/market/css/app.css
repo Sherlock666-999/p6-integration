@@ -584,6 +584,20 @@ h1, h2, h3, p { margin-top: 0; }
 .forecast-comparison > :nth-child(n+3) dd { font-size: 1.15rem; letter-spacing: -.018em; }
 .opening-range { margin: .28rem 0 .8rem; color: var(--desk-ink); font-size: .9rem; }
 .opening-range strong { margin-inline-start: .35em; font-variant-numeric: tabular-nums; }
+/* The opening decision is a comparison, not a choice between time horizons. */
+.opening-table {
+  width: 100%; border-collapse: collapse; color: var(--desk-ink);
+  font-variant-numeric: tabular-nums; line-height: 1.35;
+}
+.opening-table :is(th, td) { padding: .4rem 0; text-align: end; overflow-wrap: anywhere; }
+.opening-table th { font-size: .875rem; font-weight: 500; }
+.opening-table th:first-child { text-align: start; }
+.opening-table thead { color: var(--desk-muted); border-top: 1px solid var(--desk-line); }
+.opening-table thead th { padding-block: .8rem .3rem; }
+.opening-returns td { font-size: clamp(1.12rem, 1.8vw, 1.55rem); font-weight: 640; letter-spacing: -.02em; }
+.opening-assumption { margin: .25rem 0 .85rem; color: var(--desk-muted); font-size: .85rem; }
+.opening-risk { margin-top: .85rem; }
+.opening-risk td { font-size: .9rem; }
 .forecast-open > .forecast-details > summary { color: var(--desk-ink); }
 .forecast-open .forecast-details [data-opening-version] { min-height: 44px; max-width: 100%; }
 .probability-desk.is-loading .forecast-hero strong { display: inline-block; width: 3.1ch; height: .82em; border-radius: .3rem; color: transparent; background: var(--divider); }
@@ -741,6 +755,8 @@ h1, h2, h3, p { margin-top: 0; }
   .forecast-horizon header p { flex-basis: 6rem; }
   .forecast-markers button { padding-inline: .1rem; }
   .forecast-metrics dd { font-size: 1.03rem; }
+  .opening-table th, .opening-risk td, .opening-assumption { font-size: .81rem; }
+  .opening-returns td { font-size: 1.04rem; }
   .forecast-comparison > :first-child dd { font-size: 1.55rem; }
   .trading-workspace .ohlc-summary div { padding-inline: .3rem; }
 }

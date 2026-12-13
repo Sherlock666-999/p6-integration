@@ -9,8 +9,9 @@
   let lastQuality = null;
   let latestIntraday = null;
   let intradayHistory = [];
-  const horizons = {opening:"3",intraday:"3"};
-  const horizonData = {opening:null,intraday:null};
+  let intradayHorizon = "3";
+  let intradayForecast = null;
+  const intradayPanel = root.querySelector('[data-horizon-panel="intraday"]');
   const historyControl = root.querySelector("[data-intraday-history]");
   const openingVersion = root.querySelector("[data-opening-version]");
   const qualitySlot = root.querySelector("[data-prob-quality-slot]");
@@ -41,20 +42,30 @@
   const rangeText = (q, suffix="") => finite(q?.p10) && finite(q?.p90)
     ? `${number(q.p10)}–${number(q.p90)}${suffix}` : "—";
 
-  function updateHorizon(kind) {
-    const panel = root.querySelector(`[data-horizon-panel="${kind}"]`);
-    const data = horizonData[kind]?.returns?.[horizons[kind]];
-    const metrics = {win:percent(data?.win_probability),net:signed(data?.mean),
+  function returnMetrics(data) {
+    return {win:percent(data?.win_probability),net:signed(data?.mean),
       tail:signed(data?.quantiles?.p10),downside:percent(data?.downside),
       loss:percent(data?.loss_probability),cvar:signed(data?.cvar5),samples:data?.samples ?? "—"};
-    for (const [key, text] of Object.entries(metrics)) {
-      const node = panel.querySelector(`[data-metric="${key}"]`);
+  }
+
+  function updateOpeningReturns(returns) {
+    for (const period of ["3","5"]) {
+      for (const [key,text] of Object.entries(returnMetrics(returns?.[period]))) {
+        value("opening-" + period + "-" + key,text);
+      }
+    }
+  }
+
+  function updateIntradayHorizon() {
+    const data = intradayForecast?.returns?.[intradayHorizon];
+    for (const [key, text] of Object.entries(returnMetrics(data))) {
+      const node = intradayPanel.querySelector('[data-metric="' + key + '"]');
       setText(node,text,{highlight:["win","net","tail"].includes(key)});
     }
-    panel.querySelectorAll("[data-horizon]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.horizon === horizons[kind]));
+    intradayPanel.querySelectorAll("[data-horizon]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.horizon === intradayHorizon));
     });
-    const meter = panel.querySelector("[data-forecast-meter]");
+    const meter = intradayPanel.querySelector("[data-forecast-meter]");
     const probability = data?.win_probability;
     meter.classList.toggle("is-missing", !finite(probability));
     meter.style.setProperty("--fraction", finite(probability) ? Math.max(0,Math.min(1,probability)) : 0);
@@ -185,8 +196,8 @@
     root.querySelector(".minimum-range").classList.toggle("is-missing",!hasRange);
     value("remainingLowStart",hasRange ? `${number(range.p10)} 元` : "—");
     value("remainingLowEnd",hasRange ? `${number(range.p90)} 元` : "—");
-    horizonData.intraday=forecast;
-    updateHorizon("intraday");
+    intradayForecast=forecast;
+    updateIntradayHorizon();
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:row ? {
       ...row, selectedHistorical:Boolean(historical), sessionHistory:intradayHistory.filter(item=>item.target_session===row.target_session)
     } : null}));
@@ -214,10 +225,8 @@
     historyControl.disabled=true;
     latestIntraday=null;
     intradayHistory=[];
-    for (const kind of Object.keys(horizons)) {
-      horizonData[kind]=null;
-      updateHorizon(kind);
-    }
+    intradayForecast=null;
+    updateIntradayHorizon();
     root.querySelector("[data-open-direction]").hidden=true;
     root.querySelector(".minimum-range").classList.add("is-missing");
     updateOpeningRail(null);
@@ -362,8 +371,9 @@
       return probability;
     });
     directionBar.hidden=!probabilities.every(finite);
-    horizonData.opening=o;
-    updateHorizon("opening");
+    const usable = finite(o?.predicted_open) && !opening.blocked_reason &&
+      (!preopen || research?.status === "available");
+    updateOpeningReturns(usable ? o.returns : null);
   }
 
   function renderOverview(payload) {
@@ -602,14 +612,12 @@
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:null}));
     load();
   });
-  for (const panel of root.querySelectorAll("[data-horizon-panel]")) {
-    panel.addEventListener("click",event=>{
-      const button=event.target.closest("[data-horizon]");
-      if (!button) return;
-      horizons[panel.dataset.horizonPanel]=button.dataset.horizon;
-      updateHorizon(panel.dataset.horizonPanel);
-    });
-  }
+  intradayPanel?.addEventListener("click",event=>{
+    const button=event.target.closest("[data-horizon]");
+    if (!button) return;
+    intradayHorizon=button.dataset.horizon;
+    updateIntradayHorizon();
+  });
   for (const marker of root.querySelectorAll("[data-open-marker]")) {
     const read=()=>{
       root.querySelector("[data-open-marker-readout]").textContent=marker.dataset.readout;

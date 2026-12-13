@@ -21,14 +21,29 @@ def test_homepage_renders_market_shell_without_database_queries():
     overview = page.split('id="panel-overview"', 1)[1].split('id="panel-market"', 1)[0]
     assert "開盤預測" in overview and "盤中評估" in overview
     assert 'data-opening-version' in overview and 'data-intraday-history' in overview
-    for kind in ("opening", "intraday"):
-        horizon = overview.split(f'data-horizon-panel="{kind}"', 1)[1].split("</section>", 1)[0]
-        assert 'data-horizon="3"' in horizon and 'data-horizon="5"' in horizon
+    intraday = overview.split('data-horizon-panel="intraday"', 1)[1].split("</section>", 1)[0]
+    assert 'data-horizon="3"' in intraday and 'data-horizon="5"' in intraday
     legacy = page.split('id="panel-legacy"', 1)[1].split('id="panel-news"', 1)[0]
     assert 'id="entry-title"' in legacy and 'id="entry-title"' not in overview
     assert "交易成本" not in page and "損益兩平" not in page
     assert "交易日買入區間" in legacy
     assert "next-range-value" in legacy and "next-range-backtest" in legacy
+
+
+def test_opening_compares_both_horizons_before_the_disclosure():
+    page = Client().get("/").content.decode("utf-8")
+    opening = page.split('id="opening-title"', 1)[1].split("</article>", 1)[0]
+    visible, details = opening.split("<details", 1)
+    assert "預估勝率" in visible and "平均淨報酬" in visible and "扣除成本" in visible
+    assert "data-opening-comparison" not in visible and "data-forecast-meter" not in opening
+    assert "不利情境 P10" in details and "第 10 百分位" in details
+    for period in ("3", "5"):
+        assert f'<th scope="row">{period} 個交易日</th>' in visible
+        for name in ("win", "net"):
+            marker = f'data-prob="opening-{period}-{name}"'
+            assert marker in visible and marker not in details
+        for name in ("tail", "loss", "cvar", "downside", "samples"):
+            assert f'data-prob="opening-{period}-{name}"' in details
 
 
 def test_homepage_forecast_order_jump_targets_and_distinct_marker_controls():
