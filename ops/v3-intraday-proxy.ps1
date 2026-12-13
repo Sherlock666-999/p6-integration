@@ -4,7 +4,8 @@ param(
     [string]$Version3='',
     [string]$Version5='',
     [string]$PermissionFile='',
-    [string]$ConfigPath=''
+    [string]$ConfigPath='',
+    [switch]$SingleM1Slot
 )
 $ErrorActionPreference='Stop'
 $ProjectRoot=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -15,7 +16,13 @@ $sha=[Security.Cryptography.SHA256]::Create()
 try {$suffix=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($ProjectRoot)))).Replace('-','').Substring(0,12)} finally {$sha.Dispose()}
 $TaskName="TWStock-V3-Research-$suffix-IntradayProxy-TWSE2330"
 $Ownership="TWStock V3 historical minute proxy research TWSE2330 $ProjectRoot"
+if ($SingleM1Slot) {
+    $TaskName="TWStock-V3-Research-$suffix-M1Observation-TWSE2330"
+    $Ownership="TWStock V3 single M1 observation TWSE2330 $ProjectRoot"
+    $DefaultConfig=Join-Path $WorkRoot 'v3-m1-observation-task.json'
+}
 $Arguments='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$PSCommandPath+'" -Action run -ConfigPath "'+$DefaultConfig+'"'
+if ($SingleM1Slot) {$Arguments+=' -SingleM1Slot'}
 if (!$PermissionFile) {$PermissionFile=Join-Path $WorkRoot 'v3-m1-minute-permission.reviewed.json'}
 $PermissionFile=[IO.Path]::GetFullPath($PermissionFile)
 function Get-OwnedTask {
@@ -37,7 +44,8 @@ function Read-Pins {
     return $cfg
 }
 if ($Action -eq 'plan') {
-    @{task=$TaskName;schedule=@('08:45','10:29:20','11:29:20','12:29:20','13:32','Windows logon');scope='TWSE2330';research_only=$true;servable=$false;registered=$false;note='Missed live slots never backdated; postclose may resume after login.'}|ConvertTo-Json;return
+    $schedule=if ($SingleM1Slot) {@('10:29:20')} else {@('08:45','10:29:20','11:29:20','12:29:20','13:32','Windows logon')}
+    @{task=$TaskName;schedule=@($schedule);scope='TWSE2330';research_only=$true;servable=$false;registered=$false;note='Missed live slots never backdated.'}|ConvertTo-Json;return
 }
 if ($Action -eq 'run') {
     if (!$ConfigPath -or [IO.Path]::GetFullPath($ConfigPath) -ne $DefaultConfig) {throw 'Use owned config.'}
@@ -47,7 +55,10 @@ if ($Action -eq 'run') {
         try {
             $env:DJANGO_SETTINGS_MODULE='config.readonly_acceptance_settings'
             $log=Join-Path $WorkRoot ('v3-intraday-proxy-task-'+[guid]::NewGuid().ToString('N')+'.log')
-            & $Python manage.py run_historical_minute_shadow_cycle --root $WorkRoot --version-3 $cfg.version3 --version-5 $cfg.version5 --permission-file $cfg.permission_file --execute *> $log
+            $cycleArguments=@('manage.py','run_historical_minute_shadow_cycle','--root',$WorkRoot,
+                '--version-3',$cfg.version3,'--version-5',$cfg.version5,'--permission-file',$cfg.permission_file,'--execute')
+            if ($SingleM1Slot) {$cycleArguments+='--single-m1-slot'}
+            & $Python @cycleArguments *> $log
             $code=$LASTEXITCODE;Get-Content -LiteralPath $log
             if ($code -ne 0) {throw 'Minute proxy cycle failed; inspect local log.'}
         } finally {$env:DJANGO_SETTINGS_MODULE=$previous;Pop-Location}
@@ -82,13 +93,22 @@ if ($PSCmdlet.ShouldProcess($TaskName,'Register bounded 2330 research slot task'
             version3=$Version3;version5=$Version5;permission_file=$PermissionFile;servable=$false}|ConvertTo-Json|Set-Content -LiteralPath $DefaultConfig -Encoding UTF8
     }
     $triggers=@()
-    foreach ($clock in @('08:45:00','10:29:20','11:29:20','12:29:20','13:32:00')) {
+    $clocks=if ($SingleM1Slot) {@('10:29:20')} else {@('08:45:00','10:29:20','11:29:20','12:29:20','13:32:00')}
+    foreach ($clock in $clocks) {
         $at=[datetime]::Today.Add([timespan]::Parse($clock))
-        $triggers+=New-ScheduledTaskTrigger -Daily -At $at
+        if ($SingleM1Slot) {
+            $triggers+=New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At $at
+        } else {
+            $triggers+=New-ScheduledTaskTrigger -Daily -At $at
+        }
     }
-    $triggers+=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
+    if (!$SingleM1Slot) {$triggers+=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)}
     $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-    $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    if ($SingleM1Slot) {
+        $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
+    } else {
+        $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    }
     $actionSpec=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $Arguments -WorkingDirectory $ProjectRoot
     Register-ScheduledTask -TaskName $TaskName -Action $actionSpec -Trigger $triggers -Settings $settings -Principal $principal -Description $Ownership|Out-Null
     @{task=$TaskName;registered=$true;research_only=$true;servable=$false}|ConvertTo-Json

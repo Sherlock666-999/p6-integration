@@ -1,7 +1,12 @@
 __pycache__/
 .pytest_cache/
 .venv/
-work/
+work/*
+!work/train_probabilistic_core_v1.py
+!work/build_probabilistic_quality_view_v1.py
+!work/run_probabilistic_core_cycle.py
+!work/run_npa_evening_increment.py
+!work/check_probabilistic_browser_v1.py
 work/p1-venv/
 work/p2-venv/
 work/p3-venv/
@@ -20,3 +25,10 @@ staticfiles/
 *.zip
 node_modules/
 .test_tmp/
+!work/run_core_v2_intraday.py
+!work/run_core_v2_preopen.py
+!work/core_v2_overnight.py
+!work/check_core_v2_browser.py
+!work/run_core_v2_news_reactions.py
+!work/run_core_v2_intraday_live.py
+!work/run_core_v2_npa.py

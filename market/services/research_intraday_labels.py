@@ -19,13 +19,30 @@ class IntradayMinuteReceipt:
     source_url: str
     received_at: datetime
 
+    def historical_bundle_window(self):
+        from market.services.research_historical_minute_backfill import HISTORICAL_MINUTE_URL, historical_url
+        if self.source_url.split('?',1)[0]!=HISTORICAL_MINUTE_URL:
+            return None
+        query=parse_qs(urlsplit(self.source_url).query,keep_blank_values=True)
+        if set(query)!={'from','to','timeframe','fields'}:
+            return None
+        first=date.fromisoformat(query['from'][0]);last=date.fromisoformat(query['to'][0])
+        if (self.source_url!=historical_url(first,last) or not 0<=(last-first).days<20
+                or last>=self.received_at.astimezone(TAIPEI).date()):
+            raise ValueError('Invalid historical minute bundle window')
+        return first,last
+
     def validate_source_scope(self):
         _utc(self.received_at)
+        if not isinstance(self.body,bytes) or not 0<len(self.body)<=5_000_000:
+            raise ValueError('Original bounded reviewed minute receipt required')
+        if self.historical_bundle_window() is not None:
+            return True
         parsed=urlsplit(self.source_url);query=parse_qs(parsed.query,keep_blank_values=True)
         if (parsed.scheme!='https' or parsed.netloc!='api.fugle.tw' or parsed.fragment
             or parsed.path not in ('/marketdata/v1.0/stock/intraday/candles/2330','/marketdata/v1.0/stock/historical/candles/2330')
             or set(query)-{'timeframe','from','to','fields','sort'} or query.get('timeframe')!=['1']
-            or query.get('sort')!=['asc'] or not isinstance(self.body,bytes) or not 0<len(self.body)<=5_000_000):
+            or query.get('sort')!=['asc']):
             raise ValueError('Original bounded reviewed minute receipt required')
         return True
 
@@ -39,8 +56,23 @@ class IntradayMinuteReceipt:
             for key,expected in (('exchange','TWSE'),('market','TSE'),('type','EQUITY'))):
             raise ValueError('Original minute receipt belongs to another market or asset')
         bars=parse_minute_payload(payload,'2330')
-        if len(bars)>266 or any(b.started_at.astimezone(TAIPEI).date()!=day for b in bars):
-            raise ValueError('Receipt must cover one ordinary-stock session')
+        window=self.historical_bundle_window()
+        if window is None:
+            if len(bars)>266 or any(b.started_at.astimezone(TAIPEI).date()!=day for b in bars):
+                raise ValueError('Receipt must cover one ordinary-stock session')
+        else:
+            first,last=window
+            if (payload.get('exchange')!='TWSE' or payload.get('market','TSE')!='TSE'
+                    or payload.get('type','EQUITY')!='EQUITY'):
+                raise ValueError('Historical minute bundle market or asset does not match')
+            counts={}
+            for bar in bars:
+                trading_day=bar.started_at.astimezone(TAIPEI).date()
+                counts[trading_day]=counts.get(trading_day,0)+1
+                if not first<=trading_day<=last or counts[trading_day]>266:
+                    raise ValueError('Unexpected date or size in historical minute bundle')
+            if day not in counts:
+                return None
         for b in bars:
             if b.volume_lots is None:return None
             local=b.started_at.astimezone(TAIPEI)
@@ -51,7 +83,7 @@ class IntradayMinuteReceipt:
                 if any(p%ordinary_stock_tick(p) for p in (b.open,b.high,b.low,b.close)):
                     raise ValueError('Illegal ordinary-stock minute tick')
             if b.started_at+timedelta(minutes=1)>self.received_at:return None
-        return bars
+        return bars if window is None else [b for b in bars if b.started_at.astimezone(TAIPEI).date()==day]
 
 
 def build_intraday_absolute_cash_label(*,signal_at,actual_signal_at,sessions,horizon_sessions,

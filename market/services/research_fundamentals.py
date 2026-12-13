@@ -73,10 +73,17 @@ class ResearchFundamentalStore(ResearchPriceStore):
         with self._connect("rw") as connection:
             connection.executescript(SCHEMA)
 
-    def append_releases(self, releases):
+    def append_releases(self, releases, *, receipt=None):
         inserted = 0
         with self._connect("rw") as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if receipt is not None:
+                run_id, job, token, available, report = receipt
+                lease = connection.execute(
+                    "SELECT token,expires_at FROM research_job_lease WHERE job_key=?", (job,)
+                ).fetchone()
+                if lease is None or lease[0] != token or lease[1] <= _utc(available):
+                    raise ValueError("Research financial source lease expired or changed")
             for release in releases:
                 row = release.row()
                 previous = connection.execute("""
@@ -97,6 +104,8 @@ class ResearchFundamentalStore(ResearchPriceStore):
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, row)
                 inserted += 1
+            if receipt is not None:
+                self._finish_run(connection, run_id, available, dict(report, inserted=inserted))
         return inserted
 
     def release_coverage(self):
@@ -112,7 +121,7 @@ class ResearchFundamentalStore(ResearchPriceStore):
              "unknown_availability", "first_period", "last_period"), row,
         )) for row in rows]
 
-    def releases_as_of(self, *, exchange, symbol, prediction_at, source=None):
+    def releases_as_of(self, *, exchange, symbol, prediction_at, source=None, period_end=None):
         with self._connect("ro") as connection:
             rows = connection.execute("""
                 SELECT exchange, symbol, source, period_end, metric, unit, period_basis,
@@ -124,8 +133,9 @@ class ResearchFundamentalStore(ResearchPriceStore):
                     ) AS rank
                     FROM research_fundamental_release
                     WHERE exchange=? AND symbol=? AND (? IS NULL OR source=?) AND available_at<=?
+                          AND (? IS NULL OR period_end=?)
                 ) WHERE rank=1 ORDER BY source, period_end, metric, period_basis
-            """, (exchange, symbol, source, source, _utc(prediction_at))).fetchall()
+            """, (exchange, symbol, source, source, _utc(prediction_at), period_end, period_end)).fetchall()
         return [
             FundamentalRelease(
                 *row[:3], date.fromisoformat(row[3]), *row[4:7],

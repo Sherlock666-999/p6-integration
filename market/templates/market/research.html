@@ -1,0 +1,45 @@
+{% extends "market/base.html" %}
+{% load static replay_quality %}
+{% block title %}模型研究{% endblock %}
+{% block content %}
+<main class="shell page-content research-page">
+  <header class="masthead">
+    <a class="brand" href="{{ market_url }}"><span class="brand-mark" aria-hidden="true">C</span>TWStock CORE</a>
+    <a class="workspace-link" href="{{ market_url }}">返回市場總覽</a>
+  </header>
+  <section class="research-intro" aria-labelledby="research-title">
+    <h1 id="research-title">預測品質</h1>
+    <p>查閱前瞻結算、歷史評估及模型紀錄。</p>
+    <form class="research-lookup" action="{% url 'research' %}" method="get">
+      <label for="research-symbol">股票代碼
+        <input id="research-symbol" name="symbol" value="{{ research_symbol }}" maxlength="12" pattern="[A-Za-z0-9._\-]{1,12}" required>
+      </label>
+      <label for="research-market">市場
+        <select id="research-market" name="market">
+          <option value="TWSE"{% if research_market == 'TWSE' %} selected{% endif %}>上市</option>
+          <option value="TPEX"{% if research_market == 'TPEX' %} selected{% endif %}>上櫃</option>
+        </select>
+      </label>
+      <button class="workspace-link" type="submit">查看研究</button>
+    </form>
+    {% if not research_selection_valid %}
+    <p class="status-line" data-tone="error" role="alert">請輸入有效股票代碼，並選擇上市或上櫃市場。</p>
+    {% endif %}
+  </section>
+  {% if research_selection_valid %}
+    {% include "market/_probabilistic.html" with forecast_symbol=research_symbol forecast_market=research_market forecast_show_charts=True %}
+    {% replay_quality research_symbol research_market %}
+    <details class="legacy-research"><summary>歷史策略與模型紀錄</summary>
+      <p><a class="workspace-link" href="{{ market_url }}#legacy">舊進場評級與買入區間</a></p>
+      {% include "market/_v3_status.html" %}
+    </details>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+{% if research_selection_valid %}
+<script defer src="{% static 'market/js/v3-status.js' %}?v=f3c8a65d29003023"></script>
+<script defer src="{% static 'market/vendor/chart.umd.min.js' %}"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=d064942f5a626f05"></script>
+{% endif %}
+{% endblock %}

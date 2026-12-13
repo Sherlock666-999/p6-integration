@@ -7,6 +7,7 @@ from django.utils import timezone
 from market.services.research_intraday_settlement import assemble_intraday_cash_inputs
 from market.services.research_target_contracts import decode_profile
 from market.services.research_intraday_labels import IntradayMinuteReceipt
+from market.services.research_intraday_lineage import reviewed_historical_session_receipt
 from market.providers.intraday import IntradayProviderError
 from market.services.research_intraday_observations import ResearchIntradayObservationStore
 from market.services.research_calendar import ResearchCalendarStore
@@ -20,6 +21,8 @@ class Command(BaseCommand):
         p.add_argument('--root',type=Path,required=True);p.add_argument('--signal-at',type=datetime.fromisoformat,required=True)
         p.add_argument('--cost-profile',type=Path)
         p.add_argument('--receipt-manifest',type=Path)
+        p.add_argument('--reviewed-exit-from-archive',action='store_true',
+            help='Verify a retained official-day historical minute exit receipt without fetching.')
         p.add_argument('--execute',action='store_true',help='Append scoped M1 readiness/outcome evidence in the isolated research archive; no training.')
     def handle(self,*args,**o):
         try:
@@ -48,16 +51,22 @@ class Command(BaseCommand):
                     if receipt.received_at>now:raise ValueError('Future acquisition is not observed')
                     receipt.candles(day,now)
                     receipts[day]=receipt
-            if o['execute']:
-                if profile is None:raise ValueError('An explicit fixed target is required to save M1 observations')
-                store=ResearchIntradayObservationStore(root/'v3-intraday-cash-observations.sqlite3')
-                results={}
-                for h in (3,5):
-                    day=o['signal_at'].astimezone(TAIPEI).date();closing=None
-                    if receipts:
-                        calendar=ResearchCalendarStore(root/'v3-calendar-observations.sqlite3')
-                        schedule=holding_schedule(calendar,exchange='TWSE',signal_date=day,horizon=h-1,as_of=now)
-                        if schedule['status']=='available':closing=receipts.get(schedule['sessions'][-1])
+            if o['execute'] and profile is None:
+                raise ValueError('An explicit fixed target is required to save M1 observations')
+            store=ResearchIntradayObservationStore(root/'v3-intraday-cash-observations.sqlite3')
+            calendar=ResearchCalendarStore(root/'v3-calendar-observations.sqlite3')
+            day=o['signal_at'].astimezone(TAIPEI).date()
+            results={}
+            for h in (3,5):
+                closing=None
+                if calendar.path.is_file() and (receipts or o['reviewed_exit_from_archive']):
+                    schedule=holding_schedule(calendar,exchange='TWSE',signal_date=day,horizon=h-1,as_of=now)
+                    if schedule['status']=='available':
+                        exit_day=schedule['sessions'][-1]
+                        closing=receipts.get(exit_day)
+                        if closing is None and o['reviewed_exit_from_archive'] and exit_day<now.astimezone(TAIPEI).date():
+                            closing=reviewed_historical_session_receipt(root,exit_day,now)
+                if o['execute']:
                     saved=store.observe(signal_at=o['signal_at'],horizon=h,profile=profile,
                         entry_receipt=receipts.get(day),exit_receipt=closing,execute=True)
                     record=saved['record']
@@ -68,15 +77,10 @@ class Command(BaseCommand):
                         execution_state=record['execution_state'],actually_observed_fill=record['actually_observed_fill'],
                         change_kind=record['change_kind'],previous_observation_key=record['previous_observation_key'],
                         missing=record['evaluation']['missing'],label_status=(record['evaluation']['label'] or {}).get('status'))
-                self.stdout.write(json.dumps(dict(scope='TWSE2330',mode='append_observations',results=results,requests=0,mysql_writes=0,fit_calls=0,servable=False),ensure_ascii=False))
-                return
-            results={str(h):assemble_intraday_cash_inputs(root,signal_at=o['signal_at'],horizon=h,as_of=now,profile=profile) for h in (3,5)}
-            if receipts:
-                for h,result in list(results.items()):
-                    if result.get('entry_date') and result.get('exit_date'):
-                        results[h]=assemble_intraday_cash_inputs(root,signal_at=o['signal_at'],horizon=int(h),as_of=now,profile=profile,
-                            entry_receipt=receipts.get(date.fromisoformat(result['entry_date'])),
-                            exit_receipt=receipts.get(date.fromisoformat(result['exit_date'])))
-            self.stdout.write(json.dumps(dict(scope='TWSE2330',results=results,requests=0,mysql_writes=0,fit_calls=0,servable=False),ensure_ascii=False))
+                else:
+                    results[str(h)]=assemble_intraday_cash_inputs(root,signal_at=o['signal_at'],horizon=h,as_of=now,
+                        profile=profile,entry_receipt=receipts.get(day),exit_receipt=closing)
+            self.stdout.write(json.dumps(dict(scope='TWSE2330',mode='append_observations' if o['execute'] else 'read_only',
+                results=results,requests=0,mysql_writes=0,fit_calls=0,servable=False),ensure_ascii=False))
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,IntradayProviderError):
             raise CommandError('Intraday cash source evidence invalid/unavailable; no predictions or labels saved') from None

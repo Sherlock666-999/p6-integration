@@ -44,6 +44,7 @@ class NewsObservation:
     evidence_level: str
     baseline_score: int | None
     analysis_version: str
+    event_topics: tuple[str, ...] | None = None
 
     def metadata(self):
         if self.exchange not in {"TWSE", "TPEX"}:
@@ -72,6 +73,14 @@ class NewsObservation:
                     or self.evidence_level == "insufficient"):
                 raise ValueError("Unconfirmed or withdrawn evidence cannot carry a direction score")
         payload = asdict(self)
+        if self.event_topics is None:
+            del payload["event_topics"]
+        elif (not isinstance(self.event_topics, tuple) or len(self.event_topics) > 4
+              or any(not isinstance(topic, str) or not topic or len(topic) > 80 for topic in self.event_topics)
+              or len(set(self.event_topics)) != len(self.event_topics)):
+            raise ValueError("Invalid structured news topics")
+        else:
+            payload["event_topics"] = list(self.event_topics)
         for key in ("published_at", "first_seen_at", "available_at"):
             payload[key] = _utc(payload[key]) if payload[key] is not None else None
         if payload["first_seen_at"] is None:
@@ -93,10 +102,17 @@ class ResearchNewsStore(ResearchPriceStore):
             connection.executescript(SCHEMA)
             connection.executescript(LINK_SCHEMA)
 
-    def append_news(self, observations, *, identities=()):
+    def append_news(self, observations, *, identities=(), receipt=None):
         inserted = 0
         with self._connect("rw") as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if receipt is not None:
+                run_id, job_key, lease_token, now, result = receipt
+                lease = connection.execute(
+                    "SELECT token,expires_at FROM research_job_lease WHERE job_key=?", (job_key,)
+                ).fetchone()
+                if lease is None or lease[0] != lease_token or lease[1] <= _utc(now):
+                    raise ValueError("News acquisition lease expired")
             for observation in observations:
                 metadata = observation.metadata()
                 key = (observation.exchange, observation.symbol, observation.event_id,
@@ -125,6 +141,8 @@ class ResearchNewsStore(ResearchPriceStore):
                 inserted += 1
             from market.services.research_news_links import append_identities
             append_identities(connection, identities)
+            if receipt is not None:
+                self._finish_run(connection, run_id, now, dict(result, inserted=inserted))
         return inserted
 
     def news_as_of(self, *, exchange, symbol, prediction_at, resolve_stories=True):

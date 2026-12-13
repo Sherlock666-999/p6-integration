@@ -3,6 +3,11 @@
 
   const $ = (id) => document.getElementById(id);
   const app = $("market-app");
+  const researchLink = $("research-link");
+  if (location.hash === "#research" && researchLink) {
+    location.replace(researchLink.href);
+    return;
+  }
   const mode = app.dataset.intradayMode;
   const realtimeEnabled = mode === "fugle" || mode === "fixture";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -76,7 +81,7 @@
     hotController: null, hotRequest: 0, quoteTimer: null, hotTimer: null, nextHotAt: 0,
     pollDue: new Map(), pollInFlight: new Set(), pollAbort: null, nextProviderAt: 0,
     period: "1m", chartMode: "trend", chartRows: [], intraday: null, holdings: null, point: -1, locked: false,
-    animation: null, tabVersion: 0,
+    animation: null, tabVersion: 0, activeTab: "overview",
   };
 
   class ApiFailure extends Error {
@@ -200,20 +205,19 @@
     return result;
   }
 
-  function previousClose() {
-    const rows = state.history?.results || [];
-    if (!rows.length) return null;
-    const quoteDate = state.quote?.trade_date;
-    const previous = quoteDate ? rows.filter((row) => row.trade_date < quoteDate).at(-1) : rows.at(-2);
-    return previous?.close || null;
-  }
-
   function renderQuoteChange() {
     const last = cents(state.quote?.price || "");
-    const baseText = previousClose();
-    const base = cents(baseText || "");
+    const quoteDate = state.quote?.trade_date;
+    const daily = state.officialDay;
+    const savedClose = daily?.trade_date === quoteDate ? daily?.previous : null;
+    const cached = quoteDate
+      ? state.history?.results?.findLast((row) => row.trade_date && row.trade_date < quoteDate)
+      : null;
+    const reference = savedClose || (daily?.trade_date < quoteDate &&
+      (!cached || daily.trade_date > cached.trade_date) ? daily : cached);
+    const base = cents(reference?.close || "");
     if (last === null || base === null || base === 0n) {
-      ui.quoteChange.textContent = baseText ? "漲跌計算資料不完整" : "等待前一交易日收盤價";
+      ui.quoteChange.textContent = last === null ? "—" : "尚無可比較的日線收盤價";
       ui.quoteChange.dataset.direction = "flat";
       return;
     }
@@ -226,7 +230,7 @@
     const arrow = difference > 0n ? "▲" : difference < 0n ? "▼" : "▬";
     const centsMagnitude = magnitude.toString().padStart(3, "0");
     const delta = `${centsMagnitude.slice(0, -2)}.${centsMagnitude.slice(-2)}`;
-    ui.quoteChange.textContent = `${arrow} ${sign}${delta}　${sign}${wholePercent}.${fraction}% · 較前收 ${priceText(baseText)}`;
+    ui.quoteChange.textContent = `${arrow} ${sign}${delta}　${sign}${wholePercent}.${fraction}% · 較 ${reference.trade_date} 收盤 ${priceText(reference.close)}`;
     ui.quoteChange.dataset.direction = difference > 0n ? "up" : difference < 0n ? "down" : "flat";
   }
 
@@ -238,11 +242,11 @@
     ui.quotePrice.textContent = quote?.price ? priceText(quote.price) : "—";
     ui.quoteDetails.hidden = !instrument || !quote;
     renderQuoteChange();
-    ui.quoteState.textContent = !instrument ? "等待選股" : quote?.market_state
-      ? `${quoteStatusText(quote.market_state)} · ${quote.data_mode === "realtime" ? "即時" : quoteStatusText(quote.data_mode)}`
-      : "等待行情";
     const live = quoteIsFresh(quote) && !state.quoteStale;
     const closed = ["closed", "delayed_close"].includes(quote?.market_state);
+    ui.quoteState.textContent = !instrument ? "等待選股" : quote?.market_state
+      ? `${quoteStatusText(quote.market_state)} · ${closed ? "來源最後成交" : quote.data_mode === "realtime" ? "即時來源" : quoteStatusText(quote.data_mode)}`
+      : "等待行情";
     $("provider-label").textContent = quote?.source
       ? `${quote.source}${closed ? " · 已收盤（來源最後成交）" : live ? " · 即時更新中" : " · 顯示最近有效資料"}`
       : realtimeEnabled ? "即時行情來源待確認" : "目前顯示盤後日行情";
@@ -330,7 +334,10 @@
 
   function clearSelection() {
     state.selected = null;
-    window.TWStockV3?.clear();
+    state.officialDay = null;
+    document.dispatchEvent(new CustomEvent("core:instrument", {detail: null}));
+    stopMarketAnalysis();
+    if (researchLink) researchLink.href = "/research/";
     state.quote = null;
     state.quoteStale = false;
     state.history = null;
@@ -383,11 +390,20 @@
 
   function selectInstrument(instrument) {
     closeSearch();
+    stopMarketAnalysis();
     if (state.holdingsPollTimer) window.clearTimeout(state.holdingsPollTimer);
     if (state.intradayPollTimer) window.clearTimeout(state.intradayPollTimer);
     ui.search.value = instrument.symbol;
+    if (state.selected?.symbol !== instrument.symbol || state.selected?.exchange !== instrument.exchange) {
+      state.officialDay = null;
+    }
     state.selected = instrument;
-    window.TWStockV3?.select(instrument);
+    document.dispatchEvent(new CustomEvent("core:instrument", {detail: {symbol: instrument.symbol, market: instrument.exchange}}));
+    if (researchLink) {
+      researchLink.href = "/research/?" + new URLSearchParams({
+        symbol: instrument.symbol, market: instrument.exchange,
+      });
+    }
     state.quote = null;
     state.quoteStale = false;
     state.history = null;
@@ -412,8 +428,7 @@
     loadHoldings(instrument.symbol, instrument.exchange);
     if (state.period === "intraday") loadIntraday(instrument.symbol, instrument.exchange);
     loadNews(instrument.symbol);
-    loadEntry(instrument.symbol, instrument.exchange);
-    loadNextRange(instrument.symbol, instrument.exchange);
+    loadMarketAnalysis();
     if (realtimeEnabled) scheduleQuotePoll();
     else loadQuote(instrument.symbol, false);
   }
@@ -692,6 +707,30 @@
     $("market-daily-volume").textContent = row?.volume_shares == null ? "待同步" : `${lotsText(row.volume_shares)} 張`;
   }
 
+  function renderLatestDay() {
+    const cached = state.history?.results?.at(-1);
+    const day = state.officialDay;
+    if (!day || (cached && cached.trade_date >= day.trade_date)) return;
+    setSummary(day);
+    ui.historySource.textContent = "TWSE 官方日線";
+    const end = cached ? ` · 圖表與均線截至 ${cached.trade_date}` : "";
+    setStatus(ui.historyStatus, `已核對日線 ${day.trade_date}${end}`, "success");
+  }
+
+  function renderDailyOverview(rows) {
+    for (const length of [5, 20]) {
+      const closes = rows.slice(-length).map((row) => numberValue(row.close));
+      const average = closes.length === length && closes.every((value) => value !== null)
+        ? (closes.reduce((sum, value) => sum + value, 0) / length).toFixed(2) : null;
+      $("daily-overview-ma" + length).textContent = priceText(average);
+    }
+    const windowRows = rows.slice(-20);
+    const highs = windowRows.map((row) => numberValue(row.high));
+    const lows = windowRows.map((row) => numberValue(row.low));
+    $("daily-overview-range").textContent = windowRows.length === 20 && [...highs, ...lows].every((value) => value !== null)
+      ? priceText(Math.max(...highs)) + "／" + priceText(Math.min(...lows)) : "—";
+  }
+
   function historyDescription(payload, rows) {
     const count = Number.isInteger(payload.available_count) ? payload.available_count : rows.length;
     const start = payload.available_start_date || payload.start_date || "未提供";
@@ -719,7 +758,9 @@
     ui.historySource.textContent = "來源待查";
     ui.historyDetails.textContent = "資料日期與更新來源會在查詢後顯示。";
     setSummary(null);
+    renderDailyOverview([]);
     setStatus(ui.historyStatus, message);
+    renderLatestDay();
   }
 
   function renderHistoryTable(rows) {
@@ -733,24 +774,39 @@
     ui.historyTable.hidden = rows.length === 0;
   }
 
+  function chartContext(canvas, width, height) {
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    return ctx;
+  }
+
+  function chartPlot(width, height) {
+    const top = 12, gap = 10, volumeBottom = height - 24;
+    const plotHeight = volumeBottom - top - gap;
+    const priceBottom = top + plotHeight * .75;
+    return {left:10, right:width-52, top, priceBottom, volumeTop:priceBottom+gap, volumeBottom};
+  }
+
   function drawChart() {
+    renderChartEvent();
     if (state.period === "intraday") return drawIntradayChart();
     const canvas = ui.chart;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height || ui.chartWrap.hidden) return;
     const rows = state.chartRows;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    const ctx = canvas.getContext("2d");
+    const w = rect.width, h = rect.height;
+    const ctx = chartContext(canvas,w,h);
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
     if (!rows.length) return;
 
-    const w = rect.width, h = rect.height;
-    const left = 10, right = w - 52, top = 12, priceBottom = h * .66;
-    const volumeTop = h * .76, volumeBottom = h - 22;
+    const {left,right,top,priceBottom,volumeTop,volumeBottom} = chartPlot(w,h);
     const candles = rows.map((row) => ({
       row, o: numberValue(row.open), h: numberValue(row.high), l: numberValue(row.low),
       c: numberValue(row.close), v: numberValue(row.volume_shares),
@@ -815,7 +871,7 @@
     line(left, volumeBottom, right, volumeBottom, "#454545");
     ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText("張", right + 8, (volumeTop + volumeBottom) / 2);
     ctx.textAlign = "center";
-    [0, Math.floor((candles.length - 1) / 2), candles.length - 1].forEach((i) => {
+    new Set([0, Math.floor((candles.length - 1) / 2), candles.length - 1]).forEach((i) => {
       const label = String(candles[i].row.trade_date || "").slice(5);
       ctx.fillStyle = "#aaa"; ctx.fillText(label, Math.max(18, Math.min(right - 12, xs[i])), h - 8);
     });
@@ -830,6 +886,29 @@
     updateReadout(selected.row, state.locked, forming);
   }
 
+  function forecastChartPoints(rows, forecast) {
+    if (!forecast) return [];
+    const times = rows.map(row => Date.parse(row.started_at));
+    const first = times.find(Number.isFinite);
+    const last = times.findLast(Number.isFinite);
+    const records = forecast.sessionHistory || [forecast];
+    return records.flatMap(record => {
+      const cutoff = Date.parse(record.data_cutoff);
+      if (!(cutoff >= first && cutoff <= last + 60000)) return [];
+      const index = times.findIndex(time => time >= cutoff);
+      return [{record,index:index < 0 ? rows.length - 1 : index}];
+    }).sort((a,b) => a.index-b.index);
+  }
+
+  function selectForecastAtPoint(point) {
+    if (state.period !== "intraday") return;
+    const current = state.probabilisticForecast;
+    const match = forecastChartPoints(state.chartRows,current).find(mark => mark.index === point);
+    if (match && match.record.forecast_id !== current.forecast_id) {
+      document.dispatchEvent(new CustomEvent("core:forecast-select",{detail:match.record.forecast_id}));
+    }
+  }
+
   function drawIntradayChart() {
     const canvas = ui.chart;
     const rect = canvas.getBoundingClientRect();
@@ -839,18 +918,26 @@
     const valid = candles.filter((item) => !item.row.gap && item.c !== null && [item.o, item.h, item.l].every((n) => n !== null));
     if (!valid.length) return;
     state.point = Math.max(0, Math.min(state.point, rows.length - 1));
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
     const w = rect.width, h = rect.height;
-    const left = 10, right = w - 52, top = 12, priceBottom = h * .66;
-    const volumeTop = h * .76, volumeBottom = h - 22;
+    const ctx = chartContext(canvas,w,h);
+    if (!ctx) return;
+    const {left,right,top,priceBottom,volumeTop,volumeBottom} = chartPlot(w,h);
     let min = Math.min(...valid.map((item) => item.l));
     let max = Math.max(...valid.map((item) => item.h));
+    const target = state.probabilisticForecast;
+    const sameSession = target && state.intraday?.trade_date === target.target_session;
+    const observedReference = sameSession ? numberValue(target.forecast?.reference_buy) : null;
+    const marks = sameSession ? forecastChartPoints(rows,target) : [];
+    const trajectory = marks.filter(({record})=>Number.isFinite(record.forecast?.reference_buy) &&
+      (!target.selectedHistorical || record.data_cutoff<=target.data_cutoff));
+    if (observedReference !== null) {
+      min = Math.min(min, observedReference);
+      max = Math.max(max, observedReference);
+    }
+    for (const {record} of trajectory) {
+      min = Math.min(min,record.forecast.reference_buy);
+      max = Math.max(max,record.forecast.reference_buy);
+    }
     if (min === max) { min -= Math.max(.1, min * .005); max += Math.max(.1, max * .005); }
     const pad = (max - min) * .08;
     min -= pad; max += pad;
@@ -871,6 +958,18 @@
       const yy = y(value);
       line(left, yy, right, yy, "#343434");
       ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText(value.toFixed(2), right + 5, yy);
+    }
+    const selectedMark = marks.find(mark=>mark.record.forecast_id===target?.forecast_id);
+    for (const mark of marks) {
+      ctx.setLineDash([2,3]);
+      line(xs[mark.index],top,xs[mark.index],priceBottom,mark===selectedMark ? "#b5b5b5" : "#616161");
+      ctx.setLineDash([]);
+    }
+    for (let index=1; index<trajectory.length; index+=1) {
+      const a=trajectory[index-1], b=trajectory[index];
+      const start=y(a.record.forecast.reference_buy), end=y(b.record.forecast.reference_buy);
+      line(xs[a.index], start, xs[b.index], start,"#888");
+      line(xs[b.index], start, xs[b.index], end,"#888");
     }
     const maxVolume = Math.max(1, ...valid.map((item) => item.v || 0));
     const barWidth = Math.max(1, Math.min(12, step * .56));
@@ -899,13 +998,21 @@
       for (let i = 1; i < candles.length; i += 1) {
         const a = candles[i - 1], b = candles[i];
         if (a.row.gap || b.row.gap || a.c === null || b.c === null) continue;
-        line(xs[a.index], y(a.c), xs[b.index], y(b.c), b.c > a.c ? up : b.c < a.c ? down : flat, 2);
+        line(xs[a.index], y(a.c), xs[b.index], y(b.c), "#ededed", 2);
       }
+    }
+    if (observedReference !== null) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      line(selectedMark ? xs[selectedMark.index] : left, y(observedReference), right, y(observedReference), "#b5b5b5", 1);
+      ctx.restore();
+      ctx.fillStyle = "#d0d0d0"; ctx.textAlign = "left";
+      ctx.fillText("參考買入價", left + 4, Math.max(top + 7, y(observedReference) - 8));
     }
     line(left, volumeBottom, right, volumeBottom, "#454545");
     ctx.fillStyle = "#aaa"; ctx.textAlign = "left"; ctx.fillText("張", right + 8, (volumeTop + volumeBottom) / 2);
     ctx.textAlign = "center";
-    [0, Math.floor((rows.length - 1) / 2), rows.length - 1].forEach((i) => {
+    new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1]).forEach((i) => {
       const value = rows[i]?.started_at;
       const label = value ? new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value)) : "";
       ctx.fillStyle = "#aaa"; ctx.fillText(label, Math.max(18, Math.min(right - 12, xs[i])), h - 8);
@@ -938,19 +1045,19 @@
   function nearestPoint(event) {
     const rows = state.chartRows;
     if (!rows.length) return -1;
-    const x = event.clientX - ui.chart.getBoundingClientRect().left;
-    const width = ui.chart.getBoundingClientRect().width;
-    const left = 10, right = width - 52;
+    const rect = ui.chart.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const {left,right} = chartPlot(rect.width,rect.height);
     return Math.max(0, Math.min(rows.length - 1, Math.round((x - left) / (right - left) * rows.length - .5)));
   }
 
   function renderHistory() {
-    if (state.period === "intraday") {
-      renderIntradayChart();
-      return;
-    }
     const payload = state.history;
     if (!payload || !Array.isArray(payload.results)) {
+      if (state.period === "intraday") {
+        renderIntradayChart();
+        return;
+      }
       ui.chartWrap.hidden = true;
       ui.intradayUnavailable.hidden = state.period !== "intraday";
       ui.historyTable.hidden = true;
@@ -960,16 +1067,16 @@
     historyDescription(payload, allRows);
     const latest = allRows.at(-1) || null;
     setSummary(latest);
+    renderDailyOverview(allRows);
     renderQuote();
     if (latest && latest.volume_shares != null) $("market-daily-volume").textContent = `${lotsText(latest.volume_shares)} 張`;
     if (latest) setStatus(ui.historyStatus, `最新日線 ${latest.trade_date || "日期未提供"}；資料來自 ${payload.source || "未提供來源"}。`, "success");
     else setStatus(ui.historyStatus, payload.last_error_code ? `沒有保存的日線可顯示（${payload.last_error_code}）。` : "來源目前沒有可用日線資料。", "warning");
+    renderLatestDay();
     const rows = selectRows();
     renderHistoryTable(rows);
     if (state.period === "intraday") {
-      ui.chartWrap.hidden = true;
-      ui.intradayUnavailable.hidden = false;
-      ui.chartReadout.textContent = "即時最後成交價已顯示於頁首；分鐘 K 線與成交量尚未同步。";
+      renderIntradayChart();
       return;
     }
     ui.intradayUnavailable.hidden = true;
@@ -1048,7 +1155,11 @@
 
   function renderIntradayChart() {
     const payload = state.intraday;
-    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    const allRows = Array.isArray(payload?.rows) ? payload.rows : [];
+    const span=Number($("chart-span")?.value);
+    const end=Date.parse(allRows.at(-1)?.started_at);
+    const rows = span && Number.isFinite(end)
+      ? allRows.filter(row=>Date.parse(row.started_at)>end-span*60000) : allRows;
     const bars = rows.filter((row) => !row.gap && numberValue(row.close) !== null);
     if (!payload || !bars.length) {
       ui.chartWrap.hidden = true;
@@ -1079,6 +1190,68 @@
     } catch { return ""; }
   }
 
+  const chartEventMarker = $("chart-event-marker");
+  const chartEventDetail = $("chart-event-detail");
+  let chartEvents = [];
+  let shownEvent = null;
+  function renderChartEvent() {
+    if (!chartEventMarker || !chartEventDetail) return;
+    const rows=state.chartRows;
+    let visible=null;
+    if (chartEvents.length && state.period==="intraday" && state.intraday?.trade_date && !ui.chartWrap.hidden) {
+      const rect=ui.chart.getBoundingClientRect();
+      for (const event of chartEvents) {
+        const stamped=Math.floor(Date.parse(event.received_at)/60000);
+        const index=rows.findIndex(row=>!row.gap && Math.floor(Date.parse(row.started_at)/60000)===stamped);
+        if (index<0) continue;
+        const {left,right}=chartPlot(rect.width,rect.height);
+        const x=Math.min(right,Math.max(23,left+(index+.5)*(right-left)/rows.length));
+        chartEventMarker.style.left=x+"px";
+        chartEventMarker.setAttribute("aria-label","查看公告："+event.title);
+        visible=event;
+        break;
+      }
+    }
+    chartEventMarker.hidden=!visible;
+    if (visible?.input_hash!==shownEvent?.input_hash) {
+      chartEventDetail.hidden=true;
+      chartEventMarker.setAttribute("aria-expanded","false");
+    }
+    shownEvent=visible;
+  }
+  document.addEventListener("core:news-intelligence",event=>{
+    chartEvents=event.detail?.symbol===state.selected?.symbol ? event.detail?.chart_events || [] : [];
+    renderChartEvent();
+  });
+  chartEventMarker?.addEventListener("click",()=>{
+    if (!shownEvent || !chartEventDetail) return;
+    const show=chartEventDetail.hidden;
+    chartEventDetail.hidden=!show;
+    chartEventMarker.setAttribute("aria-expanded",String(show));
+    if (!show) return;
+    const event=shownEvent;
+    const title=document.createElement("strong");
+    title.textContent=event.title;
+    const source=document.createElement("a");
+    const url=safeNewsUrl(event.url);
+    if (url) {
+      source.href=url; source.textContent="官方來源"; source.target="_blank"; source.rel="noopener noreferrer";
+    }
+    const detail=document.createElement("p");
+    const direction=event.direction_score==null ? "待確認" : event.direction_score>0 ? "正向" : event.direction_score<0 ? "負向" : "中性";
+    detail.textContent="個股直接相關｜"+(event.event_impact==="financial_release" ? "財務發布" : "重要營運")+
+      "｜方向"+direction+"｜發布 "+(event.published_at ? taipeiTime(event.published_at) : "未提供")+
+      "｜取得 "+taipeiTime(event.received_at);
+    const facts=document.createElement("p");
+    facts.textContent=(event.financial_facts || []).map(fact=>fact.evidence).filter(Boolean).join("、") ||
+      (event.facts?.revenue_thousand_twd ? "營收 "+event.facts.revenue_thousand_twd+" 仟元" : "尚無可核對的結構化數值");
+    const reaction=document.createElement("p");
+    const observed=Object.entries(event.reactions || {}).filter(([,row])=>row?.return_from_receipt!=null)
+      .map(([minutes,row])=>minutes+" 分 "+(Number(row.return_from_receipt)*100).toFixed(2)+"%");
+    reaction.textContent=observed.length ? "取得後價格變動（同期觀測） "+observed.join("、") : "尚無可配對的價格反應";
+    chartEventDetail.replaceChildren(title,detail,facts,reaction,...(url ? [source] : []));
+  });
+
   function newsCategoryLabel(category, relationStatus) {
     if (category === "company_announcement") return "個股重大訊息";
     if (relationStatus === "unconfirmed") return "待確認關聯";
@@ -1092,7 +1265,25 @@
     })[category] || "跨市場消息";
   }
 
+  function describeNewsWeights(w) {
+    if (!w) return null;
+    if (w.coverage !== "usable") return {
+      label:"新聞方向待確認", detail:"缺少可核對的最新來源。", reason:"暫不計分，資料缺漏不代表中性。"
+    };
+    const label = !w.active_stories ? "方向待確認" : w.positive && w.negative ? "多空並存"
+      : w.positive ? "偏多" : "偏空";
+    const counts = `近 7 日 · ${w.announcements} 件公告 · ${w.active_stories} 件有方向`;
+    const reason = w.active_stories
+      ? `正向 ${w.positive.toPrecision(3)}、負向 ${w.negative.toPrecision(3)}。分數表示證據強度，不能換算成上漲機率。`
+      : "沒有足夠證據判定方向。只有標題、申報索引或單一營收數字均不直接計分。";
+    const coverage = w.twse_covered ? "" : "上市公告來源未更新，涵蓋不完整。";
+    return {label,detail:counts,reason:`${coverage}${reason} 同一事件只計一次，依公司關聯、事件重要性與發布時間加權，盤後每 24 小時權重減半。另有 ${w.structured_stories} 件可用的總經或營收數據，分開研究。評估於 ${taipeiTime(w.as_of)}。`};
+  }
+
   function renderNews(payload) {
+    const weightSummary=describeNewsWeights(payload.news_intelligence?.weights);
+    document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:payload.news_intelligence ?
+      {...payload.news_intelligence,symbol:payload.symbol,instrumentName:payload.instrument_name,weightSummary} : null}));
     const evaluation = payload.evaluation || {};
     const newsEvaluation = evaluation.news || {};
     const entryResult = (evaluation.entry || {}).result || {};
@@ -1116,13 +1307,26 @@
     ui.newsOverviewReason.textContent = `${stockContext}｜${payload.overall_explanation || "尚無可追溯的個股新聞判讀。"}｜${evaluationStamp}${staleText}`;
     ui.newsOverviewEvidenceLabel.textContent = `新聞證據：${evidenceMeta.level || evidence}｜點開查看理由`;
     ui.newsOverviewEvidenceReason.textContent = evidenceMeta.reason || "近七日沒有與本股有明確關聯且含原文支持句的事件；資料不足不代表中性。";
+    const currentNews=(payload.news_intelligence?.events || [])
+      .filter(item=>item.relation==="direct" || item.relation==="supply_chain");
+    const directNews=currentNews.find(item=>item.relation==="direct");
+    if (weightSummary) {
+      ui.newsOverviewSentiment.textContent = weightSummary.label;
+      ui.newsOverviewReason.textContent = weightSummary.detail;
+      ui.newsOverviewEvidenceLabel.textContent = "新聞如何加權";
+      ui.newsOverviewEvidenceReason.textContent = weightSummary.reason;
+    } else if (payload.news_intelligence?.sources?.length) {
+      ui.newsOverviewSentiment.textContent = currentNews.length ? `已保存 ${currentNews.length} 件關聯事件` : "本股方向待確認";
+      ui.newsOverviewReason.textContent = directNews?.title || "目前無可顯示的本股官方事件。";
+      ui.newsOverviewEvidenceLabel.textContent = "查閱前期判讀依據";
+    }
     ui.newsEvidenceLabel.textContent = `新聞證據：${evidenceMeta.level || evidence}｜直接 ${directCount} 件、產業間接 ${industryCount} 件｜查看判定方式`;
     ui.newsEvidenceReason.textContent = evidenceMeta.reason || "近七日沒有與本股有明確關聯且含原文支持句的事件；資料不足不代表中性。";
     ui.newsSyncStatus.textContent = payload.latest_successful_sync_at
       ? `最近成功同步時間：${taipeiTime(payload.latest_successful_sync_at)}（台北時間）`
       : "最近成功同步時間：尚未同步";
     if (payload.readonly_acceptance) {
-      ui.newsSyncStatus.textContent += " · 唯讀驗收：未啟動同步";
+      ui.newsSyncStatus.textContent += " · 原有 MySQL 快取";
     } else if (payload.yahoo_sync_status === "queued" || payload.yahoo_sync_status === "running") {
       ui.newsSyncStatus.textContent += " · Yahoo 個股新聞背景更新中";
     } else if (payload.yahoo_sync_status === "failed") {
@@ -1181,7 +1385,10 @@
         }
       }, 2500);
     }
-    const articles = payload.results || [];
+    const fingerprints=new Set((payload.news_intelligence?.events || []).filter(item=>item.published_at)
+      .map(item=>`${item.title.trim()}|${Date.parse(item.published_at)}`));
+    const articles=(payload.results || []).filter(item=>!fingerprints.has(
+      `${(item.title || "").trim()}|${Date.parse(item.published_at)}`));
     if (!articles.length) {
       const empty = document.createElement("p");
       empty.className = "news-empty";
@@ -1295,8 +1502,9 @@
     const controller = new AbortController();
     state.newsController = controller;
     if (!silent) {
+    document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:null}));
     ui.newsOverallLabel.textContent = "載入中";
-    ui.newsOverallReason.textContent = "正在讀取已保存新聞並排入目前選股的 Yahoo RSS 更新。";
+    ui.newsOverallReason.textContent = "正在讀取已保存的新聞與分析。";
     ui.newsOverviewSentiment.textContent = "載入中";
     ui.newsOverviewReason.textContent = "正依所選股票更新新聞情緒。";
     ui.newsSyncStatus.textContent = "最近成功同步時間：讀取中";
@@ -1304,7 +1512,7 @@
     ui.newsFeed.replaceChildren();
     const loading = document.createElement("p");
     loading.className = "news-empty";
-    loading.textContent = "正在載入新聞；若個股 RSS 已過更新間隔，會自動排入背景擷取。";
+    loading.textContent = "正在載入已保存新聞。";
     ui.newsFeed.append(loading);
     }
     try {
@@ -1601,7 +1809,30 @@
     ui.nextRangeBacktest.textContent = `${payload.trial_status || "固定規則試用"}｜回測 ${backtest.status || "研究中"}。${sampleText} 樣本外觸及 ${test.touch_count || 0}/${test.count || 0}（${pct(test.touch_rate)}）；合理成交 ${test.plausible_fill_count || 0}/${test.count || 0}（${pct(test.plausible_fill_rate)}）；成交後成本平均報酬 ${pct(test.after_cost_mean_return)}；平均／最差最大不利幅度 ${pct(test.mean_max_adverse)}／${pct(test.worst_max_adverse)}；缺少下一交易日日 K ${backtest.missing_next_session_bars || 0} 筆。${backtest.reason || ""}`;
   }
 
+  function stopMarketAnalysis() {
+    state.entryController?.abort();
+    state.rangeController?.abort();
+    window.clearTimeout(state.entryPollTimer);
+    window.clearTimeout(state.rangePollTimer);
+    state.entryPollTimer = state.rangePollTimer = null;
+  }
+
+  function loadMarketAnalysis({ silent = false } = {}) {
+    if (!isAnalysisTab(state.activeTab) || !state.selected || document.hidden) return;
+    const { symbol, exchange } = state.selected;
+    if (!silent) {
+      renderEntry({});
+      setStatus(ui.entryExplainer, "正在讀取已保存的盤中評估…");
+      renderNextRange(null);
+    }
+    loadEntry(symbol, exchange, { silent });
+    if (state.activeTab === "legacy") loadNextRange(symbol, exchange, { silent });
+  }
+
+  function isAnalysisTab(tab) { return tab === "market" || tab === "legacy"; }
+
   async function loadNextRange(symbol, market, { silent = false } = {}) {
+    if (state.activeTab !== "legacy") return;
     if (state.rangePollTimer) {
       window.clearTimeout(state.rangePollTimer);
       state.rangePollTimer = null;
@@ -1632,6 +1863,7 @@
   }
 
   async function loadEntry(symbol, market, { silent = false } = {}) {
+    if (!isAnalysisTab(state.activeTab)) return;
     if (state.entryPollTimer) {
       window.clearTimeout(state.entryPollTimer);
       state.entryPollTimer = null;
@@ -1668,6 +1900,9 @@
     state.point = -1;
     state.locked = false;
     document.querySelectorAll("[data-period]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.period === period)));
+    for (const control of document.querySelectorAll("[data-chart-window], [data-forecast-chart-key]")) {
+      control.hidden=period!=="intraday";
+    }
     if (period === "intraday" && state.selected) loadIntraday(state.selected.symbol, state.selected.exchange);
     else renderHistory();
   }
@@ -1681,6 +1916,10 @@
   }
 
   function activateTab(name, { push = true, focus = false } = {}) {
+    if (name === "research" && researchLink) {
+      location.replace(researchLink.href);
+      return;
+    }
     const panels = Array.from(document.querySelectorAll("[data-panel]"));
     const selected = panels.find((panel) => panel.dataset.panel === name) || panels[0];
     const current = panels.find((panel) => !panel.hidden);
@@ -1695,6 +1934,13 @@
         state.animation.cancel();
       }
       panels.forEach((panel) => { panel.hidden = panel !== selected; });
+      const previousTab = state.activeTab;
+      state.activeTab = selected.dataset.panel;
+      app.dataset.activeTab=state.activeTab;
+      if (state.activeTab !== previousTab) {
+        if (isAnalysisTab(previousTab)) stopMarketAnalysis();
+        if (isAnalysisTab(state.activeTab)) loadMarketAnalysis();
+      }
       document.querySelectorAll("[data-tab]").forEach((button) => {
         const active = button.dataset.tab === selected.dataset.panel;
         button.setAttribute("aria-selected", String(active));
@@ -1737,14 +1983,15 @@
 
   function panelsTabFromHash(hash) {
     const value = hash.replace(/^#/, "");
-    return ["overview", "market", "news", "holdings"].includes(value) ? value : "";
+    return ["overview", "market", "news", "holdings", "legacy"].includes(value) ? value : "";
   }
 
   function initChart() {
     document.querySelectorAll("[data-period]").forEach((button) => button.addEventListener("click", () => setPeriod(button.dataset.period)));
     document.querySelectorAll("[data-chart-mode]").forEach((button) => button.addEventListener("click", () => setChartMode(button.dataset.chartMode)));
+    $("chart-span")?.addEventListener("change",renderIntradayChart);
     ui.chart.addEventListener("pointermove", (event) => {
-      if (state.locked || event.pointerType === "touch") return;
+      if (state.locked) return;
       state.point = nearestPoint(event);
       drawChart();
     });
@@ -1760,6 +2007,7 @@
       const wasPoint = state.point;
       state.point = point;
       state.locked = !(wasLocked && wasPoint === point);
+      selectForecastAtPoint(point);
       drawChart();
     });
     ui.chart.addEventListener("keydown", (event) => {
@@ -1772,7 +2020,10 @@
       } else if (event.key === "Escape") {
         state.locked = false;
         state.point = state.chartRows.length - 1;
-      } else state.locked = !state.locked;
+      } else {
+        state.locked = !state.locked;
+        if (state.locked) selectForecastAtPoint(state.point);
+      }
       drawChart();
     });
     ui.chartUnpin.addEventListener("click", () => {
@@ -1782,7 +2033,8 @@
       ui.chart.focus();
     });
     window.addEventListener("resize", drawChart);
-    if ("ResizeObserver" in window) new ResizeObserver(drawChart).observe(ui.chart);
+    const stage = $("chart-stage");
+    if (stage && "ResizeObserver" in window) new ResizeObserver(drawChart).observe(stage);
   }
 
   ui.search.addEventListener("input", onSearchInput);
@@ -1824,8 +2076,7 @@
       loadHot({ silent: true });
       scheduleQuotePoll();
       if (state.selected) loadNews(state.selected.symbol, { silent: true });
-      if (state.selected) loadEntry(state.selected.symbol, state.selected.exchange, { silent: true });
-      if (state.selected) loadNextRange(state.selected.symbol, state.selected.exchange, { silent: true });
+      loadMarketAnalysis({ silent: true });
       if (state.selected) loadHoldings(state.selected.symbol, state.selected.exchange, { silent: true });
       if (state.selected && state.period === "intraday") loadIntraday(state.selected.symbol, state.selected.exchange, { silent: true });
     }
@@ -1839,8 +2090,44 @@
   }
   scheduleNewsRefresh();
 
+  document.addEventListener("core:opening-day", event => {
+    const {symbol, market, daily} = event.detail;
+    if (symbol !== state.selected?.symbol || market !== state.selected?.exchange) return;
+    if (JSON.stringify(state.officialDay) === JSON.stringify(daily)) return;
+    state.officialDay = daily;
+    if (!daily && state.history) renderHistory();
+    else if (!daily) clearHistoryView("等待日線");
+    else renderLatestDay();
+    renderQuoteChange();
+  });
+  document.addEventListener("core:forecast", event => {
+    const forecast = event.detail;
+    state.probabilisticForecast = forecast && forecast.symbol === state.selected?.symbol &&
+      forecast.market === state.selected?.exchange ? forecast : null;
+    if (state.period === "intraday") drawIntradayChart();
+  });
   initTabs();
   initChart();
   loadHot();
-  selectInstrument({ symbol: app.dataset.defaultSymbol || "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
+  const initialSymbol = app.dataset.defaultSymbol || "2330";
+  const initialMarket = app.dataset.defaultMarket || "TWSE";
+  if (initialSymbol === "2330" && initialMarket === "TWSE") {
+    selectInstrument({ symbol: "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
+  } else {
+    const generation = state.searchRequest;
+    ui.search.value = initialSymbol;
+    fetchJson(api.search + "?q=" + encodeURIComponent(initialSymbol)).then((data) => {
+      if (state.searchRequest !== generation || state.selected) return;
+      const instrument = data.results?.find((row) => row.symbol === initialSymbol && row.exchange === initialMarket);
+      if (instrument) selectInstrument(instrument);
+      else {
+        clearSelection();
+        setStatus(ui.quoteStatus, "找不到指定市場的股票，請重新搜尋。", "warning");
+      }
+    }).catch((error) => {
+      if (state.searchRequest !== generation || state.selected) return;
+      clearSelection();
+      setStatus(ui.quoteStatus, apiFailureText("股票", error), "error");
+    });
+  }
 })();

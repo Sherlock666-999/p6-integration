@@ -24,6 +24,12 @@ ON research_return_evidence(kind,exchange,symbol,source,trade_date,available_at)
 
 FUGLE_TR_SOURCE='FugleTotalReturnMinuteEndpoints-v1'
 TEJ_BOUNDS_SOURCE='TEJLocalReportedNextSessionBounds-v1'
+TWSE_TWT84U_BOUNDS_SOURCE='TWSEOfficialHistoricalPriceBands2330-v1'
+
+
+def twse_price_bands_url(trade_date):
+    return 'https://www.twse.com.tw/rwd/zh/variation/TWT84U?'+urlencode({
+        'date':trade_date.strftime('%Y%m%d'),'selectType':'24','response':'json'})
 
 
 def fugle_total_return_url(trade_date):
@@ -57,6 +63,12 @@ def _common(item):
     if ((not local_bounds and (url.scheme!='https' or not url.hostname or not (official or fugle)))
             or url.username or url.password or url.fragment or len(item.source_url)>2048):
         raise ValueError('Evidence requires its reviewed original HTTPS source, without credentials')
+    if item.source==TWSE_TWT84U_BOUNDS_SOURCE and (
+            not isinstance(item,SessionConstraint) or (item.exchange,item.symbol)!=('TWSE','2330')
+            or item.source_url!=twse_price_bands_url(item.trade_date) or item.tradable is not None
+            or item.limit_down is None or item.limit_up is None or item.revision!=item.document_sha256
+            or _utc(item.first_seen_at)<_utc(datetime.combine(item.trade_date,time(13,30),TAIPEI))):
+        raise ValueError('TWT84U evidence establishes price bands only')
     if _utc(item.available_at)<_utc(item.first_seen_at):
         raise ValueError('Evidence cannot be available before first observation')
 

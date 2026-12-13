@@ -30,8 +30,10 @@ def assemble_intraday_cash_inputs(root,*,signal_at,horizon,as_of,profile,entry_r
     snapshot=None
     if features.path.is_file():snapshot=features.load_feature(exchange='TWSE',symbol='2330',prediction_at=signal_at,feature_version=FEATURE_VERSION)
     from market.services.research_minute_cache import SOURCE as CACHE_SOURCE
-    minute_source=snapshot['features'].get('provenance',{}).get('source',CACHE_SOURCE) if snapshot else CACHE_SOURCE
-    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root,source=minute_source)
+    from market.services.research_intraday_lineage import WARMUP_POLICY
+    provenance=snapshot['features'].get('provenance',{}) if snapshot else {}
+    rebuilt=build_intraday_input(minutes,calendars,signal_at=signal_at,receipt_root=root,
+        source=provenance.get('source',CACHE_SOURCE),reviewed_warmup=provenance.get('warmup_policy')==WARMUP_POLICY)
     missing=['input:'+reason for reason in rebuilt['missing_reasons']]
     if snapshot is None:missing.append('observed_intraday_feature_snapshot_missing')
     elif (snapshot['features']!=rebuilt or snapshot['input_sha256']!=rebuilt['input_sha256']
@@ -81,6 +83,11 @@ def assemble_intraday_cash_inputs(root,*,signal_at,horizon,as_of,profile,entry_r
         if day not in days:continue
         if row.bar_end_at<datetime.combine(day,time(13,30),TAIPEI):raise ValueError('M1 holding daily bar is not complete')
         constraint=by_day.get(day)
+        if constraint is not None and row.low==row.high and row.low in (constraint.limit_down,constraint.limit_up):
+            if day==entry:
+                missing.append('entry_session_locked_at_price_limit_queue_unknown:'+day.isoformat())
+            if day==exit_day:
+                missing.append('exit_session_locked_at_price_limit_queue_unknown:'+day.isoformat())
         result['price_observation_evidence'].append(list(row.row()))
         available=max(row.available_at,constraint.available_at) if constraint else row.available_at
         bars.append(ReturnBar('TWSE','2330',day,row.open,row.high,row.low,row.close,row.volume_shares,available,

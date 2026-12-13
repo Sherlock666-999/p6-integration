@@ -195,3 +195,13 @@ def test_readonly_command_opts_in_without_writing_to_archive(store):
     assert trial["feature_version"] == EXPIRED_CORRECTION_VERSION and trial["restored_expired_events"] == 0
     assert trial["news_score"] is None and trial["status"] == "research_only"
     assert store.path.read_bytes() == original
+
+def test_structured_details_and_expired_corrections_keep_distinct_versions(store):
+    base = dict(exchange="TWSE", symbol="2330", prediction_at=NOW)
+    structured = news_features(store, include_event_details=True, **base)
+    combined = news_features(store, include_event_details=True, feature_version=EXPIRED_CORRECTION_VERSION, **base)
+    assert structured["feature_version"] == "news-story-v4-official-structured"
+    assert "restored_expired_events" not in structured
+    assert combined["feature_version"] == "news-story-v4-official-structured-expired-corrections"
+    assert combined["restored_expired_events"] == 0
+    assert combined["event_topic_counts"] == {}

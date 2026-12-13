@@ -11,14 +11,24 @@ def test_homepage_renders_market_shell_without_database_queries():
         response = client.get("/")
     page = response.content.decode("utf-8")
     assert response.status_code == 200
-    assert "台股觀測室" in page
+    assert "TWStock CORE" in page
     assert f'data-intraday-mode="{settings.INTRADAY_QUOTE_MODE}"' in page
     assert "2330" in page
-    assert "量價圖" in page and "進場建議" in page
-    assert all(label in page for label in ("總覽", "量價與進場", "全球新聞", "持有策略"))
+    assert "量價圖" in page and "行情摘要" in page
+    assert all(label in page for label in ("總覽", "量價明細", "全球新聞", "基本面與持有", "歷史研究", "研究品質"))
+    assert 'id="research-link"' in page
+    assert 'id="v3-status-panel"' not in page
+    overview = page.split('id="panel-overview"', 1)[1].split('id="panel-market"', 1)[0]
+    assert "T+1 開盤" in overview and "盤中評估" in overview
+    assert 'data-opening-version' in overview and 'data-intraday-history' in overview
+    for kind in ("opening", "intraday"):
+        horizon = overview.split(f'data-horizon-panel="{kind}"', 1)[1].split("</section>", 1)[0]
+        assert 'data-horizon="3"' in horizon and 'data-horizon="5"' in horizon
+    legacy = page.split('id="panel-legacy"', 1)[1].split('id="panel-news"', 1)[0]
+    assert 'id="entry-title"' in legacy and 'id="entry-title"' not in overview
     assert "交易成本" not in page and "損益兩平" not in page
-    assert "交易日買入區間" in page
-    assert "next-range-value" in page and "next-range-backtest" in page
+    assert "交易日買入區間" in legacy
+    assert "next-range-value" in legacy and "next-range-backtest" in legacy
 
 
 def test_local_styles_and_market_script_are_served_and_versioned():
@@ -26,15 +36,15 @@ def test_local_styles_and_market_script_are_served_and_versioned():
     response = client.get("/")
     page = response.content.decode("utf-8")
     assert response.status_code == 200
-    for asset in ("css/app.css", "js/app.js", "js/v3-status.js"):
+    for asset in ("css/app.css", "js/app.js", "js/news-intelligence.js", "js/probabilistic.js"):
         source_path = settings.BASE_DIR / "market" / "static" / "market" / asset
         assert source_path.exists()
         version = sha256(source_path.read_bytes()).hexdigest()[:16]
         assert f"/static/market/{asset}?v={version}" in page
-    for path in ("/static/market/css/app.css", "/static/market/js/app.js"):
-        assert client.get(path).status_code == 200
+        assert client.get(f"/static/market/{asset}").status_code == 200
     assert 'src="https://' not in page
     assert 'vendor/chart.umd.min.js' not in page
+    assert "js/v3-status.js" not in page
 
 
 def test_market_frontend_uses_safe_dom_and_only_market_api_routes():
@@ -55,10 +65,11 @@ def test_market_frontend_uses_safe_dom_and_only_market_api_routes():
 def test_visual_tokens_and_chart_accessibility_are_present():
     css = (settings.BASE_DIR / "market" / "static" / "market" / "css" / "app.css").read_text(encoding="utf-8")
     html = Client().get("/").content.decode("utf-8")
-    for token in ("#101010", "#F2F2F2", "#AAAAAA", "#343434", "#EF888C", "#73C8A4", "#B7B7B7"):
+    for token in ("--base: #101010", "--text: #E5E5E5", "--secondary: #B5B5B5", "#343434",
+                  "--up: #EF888C", "--down: #73C8A4", "--flat: #B7B7B7"):
         assert token.lower() in css.lower()
     assert "prefers-reduced-motion: reduce" in css
-    assert 'aria-label="資料庫已保存的日線或分鐘價格與成交量圖' in html
+    assert 'aria-label="已保存的日線或分鐘價格與成交量。用方向鍵移動，空白鍵固定，Escape 清除。"' in html
     assert 'data-period="intraday"' in html
     assert 'data-period="5d"' in html
     assert 'data-period="1m"' in html

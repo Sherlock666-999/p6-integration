@@ -221,6 +221,28 @@ async function testLateObservationResponseNeverLeaksIntoAnotherStock() {
 
 async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled() {
   const r = runtime((url) => {
+    if (url.includes("/overview/2330/")) {
+      const data = payload(stock());
+      data.evening_schedule = { status: "scheduled", next_fixed_at: "2026-11-30T19:55:00+08:00" };
+      data.minute_permissions = {
+        m1: { status: "verified", expires_at: "2026-12-05T20:27:06+08:00" },
+        fixed: { status: "unverified" },
+        daily: { status: "verified", expires_at: "2026-01-01T20:27:06+08:00" },
+      };
+      data.evening_cycle = { status: "completed_with_blocks", can_shutdown: true, updated_at: data.as_of,
+        phases: [
+          { name: "official_daily", state: "blocked", reason: "current_2330_daily_bar_unconfirmed" },
+          { name: "minute_and_fixed_settlement", state: "complete", reason: "pending_maturity", verified_minutes: 266,
+            outcome_states_by_horizon: { 3: { observed_price_only_proxy: 3 }, 5: { pending_maturity: 2 } } },
+          { name: "market_news", state: "blocked", reason: "approved_news_scope_missing",
+            source_checks: { news: "committed", market: "cooldown", institutional: "committed", revenue: "not_due" } },
+          { name: "daily_settlement_and_learning", state: "blocked", reason: "accumulating_mature_candidate_outcomes",
+            training_checks: { cash: { horizons: { 3: { status: "blocked_data" } } }, adaptive: { horizons: {
+              3: { status: "forward_adaptive_candidate_registered" }, 5: { status: "accumulating_mature_candidate_outcomes" },
+            } } } },
+        ] };
+      return response(data);
+    }
     if (!url.includes("research-observations")) return null;
     const horizon = Number(new URL(url, "http://test").searchParams.get("horizon").slice(0, -1));
     const data = observations(horizon);
@@ -230,6 +252,24 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
     return response(data);
   });
   r.window.TWStockV3.select(stock()); await flush();
+  const phases = r.get("v3-evening-phases").textContent;
+  assert.match(r.get("v3-evening-schedule").textContent, /19:55:00.*休市時略過行情作業/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /M1 盤中 · 已通過本機預檢.*20:27:06/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /固定日期盤後 · 未通過本機預檢/);
+  assert.match(r.get("v3-minute-permission-list").textContent, /每日盤後 · 本機授權紀錄已到期/);
+  for (const line of ["等待當日 2330 日 K", "266 根分鐘 K 已確認", "等待持有期到期", "新聞來源授權未設定", "成熟樣本不足"]) {
+    assert.ok(phases.includes(line), line);
+  }
+  assert.match(phases, /3 日研究結算 · 已結算 3 個情境/);
+  assert.match(phases, /5 日研究結算 · 待到期 2 個情境/);
+  assert.match(phases, /現金報酬模型 · 3 日 證據不足/);
+  assert.match(phases, /自適應選價 · 3 日 已保存研究候選/);
+  assert.match(phases, /自適應選價 · 5 日 累積成熟樣本/);
+  assert.match(phases, /公司公告 · 已保存/);
+  assert.match(phases, /含息大盤 · 等候來源重試/);
+  assert.match(phases, /前一交易日法人 · 已保存/);
+  assert.match(phases, /月營收 · 未到更新時間/);
+  assert.ok(r.get("v3-evening-updated").textContent.includes("可關機"));
   assert.equal(r.get("v3-progress-3d").textContent, "觀測2筆 · 結算1筆");
   assert.equal(r.get("v3-progress-5d").textContent, "觀測1筆 · 結算0筆");
   assert.ok(r.get("v3-observations").textContent.includes("排程觸發方式未驗證"));
@@ -238,6 +278,9 @@ async function testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendation
   assert.equal(r.get("v3-now-return").textContent, "—");
   assert.equal(r.get("v3-limit-price").textContent, "—");
   r.window.TWStockV3.clear();
+  assert.equal(r.get("v3-evening-cycle").hidden, true);
+  assert.equal(r.get("v3-evening-schedule").hidden, true);
+  assert.equal(r.get("v3-minute-permissions").hidden, true);
   assert.equal(r.get("v3-research-progress").hidden, true);
 }
 
@@ -418,8 +461,78 @@ async function testEntryInvalidScopeAndMalformedScoresFailClosed() {
   assert.ok(!r.get("v3-entry-chart-5d").textContent.includes("72.00%"));
   assert.equal(r.get("v3-now-return").textContent,"—");
 }
+async function testHistoricalCashResultsAreScopedAndNotCurrentRecommendations() {
+  const r = runtime((url) => {
+    if (!url.includes("/overview/2330/")) return null;
+    const data = payload(stock());
+    data.model_status.historical_cash_results = {
+      "3d": { count: 168, positive_count: 85, since: "2026-01-02", until: "2026-10-19" },
+    };
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.ok(r.get("v3-cash-results").textContent.includes("50.60%"));
+  assert.ok(r.get("v3-cash-results").textContent.includes("策略成交勝率尚未驗證"));
+  assert.equal(r.get("v3-now-return").textContent, "—");
+  r.window.TWStockV3.select(stock("2881")); await flush();
+  assert.ok(!r.get("v3-cash-results").textContent.includes("50.60%"));
+}
+async function testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay() {
+  const r = runtime((url) => {
+    if (!url.includes("/overview/2330/")) return null;
+    const data = payload(stock());
+    const limit = data.products.next_limit;
+    limit.research_preview = { research_only: true, servable: false, target_date: "2026-11-20",
+      price_session: "2026-11-19", reference_price: "2180", expires_at: "2026-11-20T07:00:30Z",
+      rows: [{ horizon: 3, limit_status: "wait", context_status: "ready", estimated_net_return: -0.0142 },
+        { horizon: 5, limit_status: "blocked_context", context_status: "blocked_calendar" }] };
+    limit.research_reference_prices = { research_only: true, servable: false, rows: [
+      { horizon: 3, exploratory_price: "2110", exit_date: "2026-11-24", fixed_discount_price: "2165", expected_net_per_signal_score: 0.003, price_kind: "exploratory" },
+      { horizon: 5, exploratory_price: null, exit_date: null, fixed_discount_price: null },
+    ] };
+    return response(data);
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  assert.equal(r.get("v3-limit-status").textContent, "等待驗證");
+  assert.match(r.get("v3-limit-title").textContent, /11\/20.*週五.*開盤掛單研究/);
+  assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+  assert.match(r.get("v3-limit-detail").textContent, /開盤進場估計淨報酬為 3 日 -1\.42%/);
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("每訊號估計淨報酬"));
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("含未成交"));
+  assert.ok(r.get("v3-limit-reference-prices").textContent.includes("5 日｜無研究掛單價（持有期資料待確認）"));
+  await r.advance(60_000);
+  assert.equal(r.get("v3-limit-status").textContent, "盤前紀錄已到期 · 等待驗證");
+  assert.equal(r.get("v3-limit-price").textContent, "2,110 元／股（3 日研究）");
+}
+async function testCalendarGateDoesNotAppearAsFinished() {
+  for (const [status, message] of [["blocked_calendar", "交易日曆無法驗證"], ["closed_session", "今日非交易日"],
+    ["interrupted_or_stale", "狀態久未更新"], ["completed_with_blocks", "已結束，部分等資料或授權"]]) {
+    const r = runtime((url) => {
+      if (!url.includes("/overview/2330/")) return null;
+      const data = payload(stock());
+      data.evening_cycle = { status, can_shutdown: false, updated_at: data.as_of, phases: [] };
+      if (status === "interrupted_or_stale") data.evening_cycle.phases = [
+        { name: "official_daily", state: "unconfirmed" }, { name: "prediction", state: "not_started" },
+      ];
+      if (status === "completed_with_blocks") data.evening_cycle.phases = [
+        { name: "official_daily", state: "complete", reason: "official_daily_after_prediction_cutoff" },
+      ];
+      return response(data);
+    });
+    r.window.TWStockV3.select(stock()); await flush();
+    assert.equal(r.get("v3-evening-cycle").hidden, false);
+    assert.ok(r.get("v3-evening-summary").textContent.includes(message));
+    assert.ok(!r.get("v3-evening-updated").textContent.includes("可關機"));
+    if (status === "interrupted_or_stale") {
+      assert.match(r.get("v3-evening-phases").textContent, /官方日 K · 執行狀態待確認/);
+      assert.match(r.get("v3-evening-phases").textContent, /20:00 研究預測 · 尚未開始/);
+    }
+    if (status === "completed_with_blocks") assert.match(r.get("v3-evening-phases").textContent, /日 K 已入庫，20:00 後才可用/);
+  }
+}
+
 (async () => {
-  for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
+  const tests = [testCalendarGateDoesNotAppearAsFinished, testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
     testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHttpDateRetryAfterBlocksManualAndAutomaticRefresh,
     testEvery429KeepsTheLongestBackoffAcrossConcurrentEndpoints, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
@@ -428,6 +541,8 @@ async function testEntryInvalidScopeAndMalformedScoresFailClosed() {
     testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled,
     testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
     testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch,
-    testEntryHistoryWithoutAnyForwardScore, testEntryForwardScoresStaySeparateFromLiveRecommendation, testEntryInvalidScopeAndMalformedScoresFailClosed]) await test();
-  console.log("V3 frontend status checks passed (22 suites)");
+    testEntryHistoryWithoutAnyForwardScore, testEntryForwardScoresStaySeparateFromLiveRecommendation, testEntryInvalidScopeAndMalformedScoresFailClosed,
+    testHistoricalCashResultsAreScopedAndNotCurrentRecommendations, testPreopenPriceIsInMainFieldAndStaysClearlyExpiredOnTargetDay];
+  for (const test of tests) await test();
+  console.log("V3 frontend status checks passed (" + tests.length + " suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

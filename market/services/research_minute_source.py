@@ -116,10 +116,12 @@ class ResearchMinuteSourceStore(ResearchPriceStore):
                 (digest,status,_utc(observed_at),raw,_sha(raw)))
             return 1
 
-    def ingest(self,receipt,*,permission_sha256,now=None):
+    def ingest(self,receipt,*,permission_sha256,now=None,index_from=None):
         now=now or datetime.now(timezone.utc)
         import re
         if not re.fullmatch('[a-f0-9]{64}',permission_sha256):raise ValueError('Reviewed permission receipt required')
+        if index_from is not None:
+            _utc(index_from)
         if self.path.name!='v3-cached-minute-observations.sqlite3':raise ValueError('Dedicated minute archive required')
         # Preserve licensed original bytes before JSON parsing, even if rejected.
         # A bare body has no active state and cannot certify a feature.
@@ -167,7 +169,8 @@ class ResearchMinuteSourceStore(ResearchPriceStore):
             # that arrival never becomes completed merely by waiting locally.
             complete=[b for b in bars if b.started_at+timedelta(minutes=1)<=first]
             rows=[PriceObservation('TWSE','2330','1m',SOURCE,b.started_at,b.started_at+timedelta(minutes=1),
-                first,first,digest,b.open,b.high,b.low,b.close,b.volume_lots*1000) for b in complete]
+                first,first,digest,b.open,b.high,b.low,b.close,b.volume_lots*1000) for b in complete
+                if index_from is None or b.started_at>=index_from]
             inserted=self.append(rows)
             revisions=self.set_receipt_status(digest,'active',observed_at=now,reason='verified_original_source')
             return dict(status='source_receipt_saved',source_provider=SOURCE,exchange='TWSE',symbol='2330',

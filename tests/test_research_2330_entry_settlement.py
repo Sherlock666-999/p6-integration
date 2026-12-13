@@ -92,9 +92,11 @@ def test_real_receipts_maturity_wait_and_idempotent_outcome_revisions(workspace)
     path=root/runtime.ARCHIVE;before=path.read_bytes()
     early=settlement.run_settlement(root,clock=lambda:SIGNAL+timedelta(hours=1))
     assert early['states']=={'pending_maturity':2} and path.read_bytes()==before
+    assert early['business_status']=='pending_maturity' and not early['settlement_complete']
     preview=settlement.run_settlement(root,clock=lambda:NOW)
     assert preview['states']=={'observed_price_only_proxy':1,'pending_maturity':1}
     assert preview['inserted']==0 and path.read_bytes()==before
+    assert preview['business_status']=='partial' and not preview['settlement_complete']
     actual=settlement.run_settlement(root,execute=True,clock=lambda:NOW)
     assert actual['inserted']==2 and actual['requests']==actual['fit_calls']==actual['mysql_writes']==0
     assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0
@@ -202,3 +204,140 @@ def test_maintenance_scope_requires_explicit_twse_2330(tmp_path):
             call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',
                 exchange='TWSE',symbols=['2317'],settle_entry_research=True,stdout=StringIO())
     assert not list(tmp_path.iterdir())
+
+
+def test_exploratory_price_uses_original_score_without_changing_wait(workspace,monkeypatch):
+    root,_,_=workspace
+    signal=datetime.combine(DAY,time(20),TAIPEI)
+    features=dict.fromkeys(policy.FAMILY['daily'],0.)
+    evidence=dict(signal_at=_utc(signal),source_cutoff=_utc(signal-timedelta(hours=1)),
+        features_sha256=sha(features),reference_price='1000')
+    payload=dict(status='ready',features=features,reference_price='1000',evidence=evidence,input_sha256=sha(evidence))
+    monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
+    original_score=runtime.score
+    def score(run,payload,slot,context):
+        value=original_score(run,payload,slot,context)
+        if slot=='next_session':
+            value['limit_scenario']=dict(status='wait',candidate_price=None,
+                strategy='2330-adaptive-price-policy-v2',exploratory_best={'limit_price':'1020'})
+        return value
+    monkeypatch.setattr(runtime,'score',score)
+    saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
+    assert saved['inserted']==2
+    record=saved['records'][0]
+    add_minutes(root,DAY+timedelta(days=1),1010)
+    add_minutes(root,DAY+timedelta(days=3),1030)
+    result=settlement.evaluate(root,record,NOW)
+    assert result['status']=='observed_price_only_proxy',result
+    assert record['output']['limit_scenario']['candidate_price'] is None
+    assert result['limit_scenario']['status']=='wait'
+    exploratory=result['exploratory_limit_scenario']
+    assert exploratory['status']=='assumed_fill' and exploratory['limit_price']=='1020'
+    settlement._validate_result(result,record)
+    from copy import deepcopy
+    bad=deepcopy(result)
+    bad['exploratory_limit_scenario']['limit_price']='1025'
+    with pytest.raises(ValueError):
+        settlement._validate_result(bad,record)
+    first=settlement.run_settlement(root,execute=True,clock=lambda:NOW)
+    assert first['inserted']==4
+    assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0
+    view=runtime.status(root,horizon=3,as_of=NOW)
+    report=next(row for row in view['forward_comparison'] if row['slot']=='next_session')
+    assert report['price_policy']['waits']==1 and report['price_policy']['assumed_fills']==0
+    assert report['exploratory_price_policy']['assumed_fills']==1
+    assert report['exploratory_price_policy']['candidate_signals']==1
+
+
+def test_forward_adaptive_matrix_is_complete_frozen_and_separate(workspace,monkeypatch):
+    from copy import deepcopy
+    from market.services import research_2330_adaptive_price as adaptive
+    root,_,_=workspace
+    signal=datetime.combine(DAY,time(20),TAIPEI)
+    features=dict.fromkeys(policy.FAMILY['daily'],0.)
+    evidence=dict(signal_at=_utc(signal),source_cutoff=_utc(signal-timedelta(hours=1)),
+        features_sha256=sha(features),reference_price='1030')
+    payload=dict(status='ready',features=features,reference_price='1030',
+        evidence=evidence,input_sha256=sha(evidence))
+    monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
+    original_score=runtime.score
+    def score(run,payload,slot,context):
+        value=original_score(run,payload,slot,context)
+        if slot=='next_session':
+            candidates=[dict(action=a,limit_price=str(adaptive.candidate_price(
+                Decimal(payload['reference_price']),payload['features'],a))) for a in adaptive.ACTIONS]
+            value['limit_scenario']=dict(status='wait',candidate_price=None,
+                strategy=adaptive.SCHEMA,exploratory_best=candidates[0],candidates=candidates)
+        return value
+    monkeypatch.setattr(runtime,'score',score)
+    saved=runtime.run_current(root,versions=VERSIONS,execute=True,clock=lambda:signal+timedelta(seconds=30))
+    record=saved['records'][0]
+    receipt=add_minutes(root,DAY+timedelta(days=1),1010)
+    add_minutes(root,DAY+timedelta(days=3),1030)
+    result=settlement.evaluate(root,record,NOW)
+    assert result['status']=='observed_price_only_proxy'
+    matrix=result['adaptive_candidate_outcomes']
+    assert set(matrix)==set(adaptive.ACTIONS)
+    assert matrix['fixed_0']['status']=='assumed_fill'
+    assert result['limit_scenario']['status']=='wait'
+    assert matrix['fixed_0']==result['exploratory_limit_scenario']
+    settlement._validate_result(result,record)
+    bad=deepcopy(result)
+    bad['adaptive_candidate_outcomes']['fixed_0']['limit_price']='1035'
+    with pytest.raises(ValueError):settlement._validate_result(bad,record)
+    settlement.run_settlement(root,execute=True,clock=lambda:NOW)
+    assert settlement.run_settlement(root,execute=True,clock=lambda:NOW)['inserted']==0
+    view=runtime.status(root,horizon=3,as_of=NOW)
+    report=next(r for r in view['forward_comparison'] if r['slot']=='next_session')
+    readiness=report['adaptive_learning_inputs']
+    assert readiness['candidate_outcome_dates']==1
+    assert readiness['candidate_assumed_fills']['fixed_0']==1
+    assert readiness['status']=='accumulating_mature_candidate_outcomes'
+    assert readiness['fit_calls']==0
+
+    # Actual isolated original receipts -> saved outcomes -> learner.
+    from market.services import research_2330_forward_adaptive_learning as learning
+    rows,counts,contracts,stale=learning._collect(root,3,NOW,verify=True)
+    assert len(rows)==counts['complete_candidate_dates']==1
+    assert not stale and len(contracts)==1
+    assert rows[0]['adaptive_limits']['fixed_0']['assumed_fill'] is True
+    assert rows[0]['original_selected'] is None
+    report=learning.run_forward_learning(root,execute=True,clock=lambda:NOW)
+    assert report['registered_models']==report['fit_calls']==0
+    assert not (root/learning.REGISTRY).exists()
+
+    # A withdrawn receipt must invalidate the previous label before fitting.
+    later=NOW+timedelta(minutes=2)
+    ResearchMinuteSourceStore(root/settlement.MINUTE_ARCHIVE).set_receipt_status(
+        receipt,'withdrawn',observed_at=later,reason='synthetic learning withdrawal')
+    rows,counts,contracts,stale=learning._collect(root,3,later,verify=True)
+    assert stale==['2026-11-24'] and rows[0]['adaptive_limits'] is None
+
+
+def test_learning_reconciliation_uses_same_bounded_score_cohort(monkeypatch):
+    import sqlite3
+    from datetime import timezone
+    # Isolate the archive selection from the separately tested payload
+    # integrity and original-receipt validation.
+    with sqlite3.connect(':memory:') as con:
+        con.execute(runtime.SQL)
+        base=datetime(2025,1,1,12,tzinfo=timezone.utc)
+        for i in range(255):
+            signal=_utc(base+timedelta(days=i))
+            con.execute('INSERT INTO entry_score VALUES (?,?,?,?,?,?)',
+                (signal,3,'a'*64,signal,'{}',sha([i,3])))
+        cutoff=base+timedelta(days=256)
+        monkeypatch.setattr(runtime,'read_record',lambda row,runs:dict(slot='next_session',
+            signal_at=row[0],version=row[2]))
+        recent,omitted=settlement.bounded_scores(con,{},horizon=3,as_of=cutoff)
+        learned,older=settlement.bounded_scores(con,{},horizon=3,as_of=cutoff,reconcile_learning=True)
+        raw,skipped=settlement.next_session_learning_scores(con,horizon=3,as_of=cutoff)
+        assert len(recent)==60 and omitted==195
+        assert len(learned)==250 and older==skipped==5
+        assert [digest for _,digest in learned]==[row[-1] for row in raw]
+        assert raw[-1][0]==_utc(base+timedelta(days=5))
+        boundary=raw[-1][0]
+        con.execute('INSERT INTO entry_score VALUES (?,?,?,?,?,?)',
+            (boundary,3,'b'*64,boundary,'{}',sha(['boundary'])))
+        with pytest.raises(ValueError):
+            settlement.next_session_learning_scores(con,horizon=3,as_of=cutoff)

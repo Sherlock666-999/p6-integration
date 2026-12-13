@@ -98,12 +98,26 @@ class ReadonlyProviderControl:
 
     def reserve(self, *, symbol, scope, now,minute_reviewed_at=None,minute_probe_only=False):
         from market.providers.intraday import IntradayProviderError
-        if (not re.fullmatch(r'[A-Za-z0-9._-]{1,12}', symbol) or scope not in {'quote', 'daily','minute'}
+        benchmark=bool(re.fullmatch(r'index_minute:\d{4}-\d{2}-\d{2}',scope))
+        if (not re.fullmatch(r'[A-Za-z0-9._-]{1,12}', symbol)
+                or (benchmark and (symbol!='IR0001' or minute_probe_only or minute_reviewed_at is None))
+                or (not benchmark and scope not in {'quote','daily','minute'})
                 or (scope=='minute' and symbol!='2330')):
             raise ValueError('Unsupported controlled Fugle request')
         at = _utc(now)
         now = now.astimezone(timezone.utc)
         with self._connection() as (connection, row):
+            if benchmark:
+                reviewed=_utc(minute_reviewed_at)
+                if reviewed>at:
+                    raise ValueError('Benchmark permission is from the future')
+                denied=connection.execute("""SELECT MAX(finished_at) FROM request_run WHERE scope LIKE 'index_minute:%'
+                    AND error_code IN ('UPSTREAM_HTTP_401','UPSTREAM_HTTP_403')""").fetchone()[0]
+                if denied and reviewed<=denied:
+                    raise IntradayProviderError('BLOCKED_SOURCE_PERMISSION',3600)
+                used=connection.execute("SELECT 1 FROM request_run WHERE scope=? AND started_at>=? LIMIT 1",(scope,reviewed)).fetchone()
+                if used:
+                    raise IntradayProviderError('BENCHMARK_SESSION_ALREADY_ATTEMPTED',3600)
             if scope=='minute':
                 if minute_probe_only:
                     if minute_reviewed_at is None:raise ValueError('Reviewed one-shot probe required')

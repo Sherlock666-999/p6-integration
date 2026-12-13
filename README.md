@@ -2,7 +2,15 @@
 
 本專案沿用既有 Django、MySQL、行情快取及 Fugle 即時行情管線，提供上市普通股搜尋、即時／盤後報價、日線 OHLCV 與來源資訊。全球新聞由獨立背景程序同步四個官方免費 RSS，並以明確規則顯示有限的個股關聯。網站不會下單；目前也沒有交易成本計算頁或計算 API。分鐘線、法人資料及策略評級未接通時，介面會明確顯示資料不足，不會填入虛構內容。
 
+## 市場觀測與模型研究
+
+- **市場首頁 `/`** 提供選股、報價、日線概況、量價圖、新聞與基本面。日線概況直接使用同一份歷史行情。價差會標示比較的收盤日期。進場規則與區間在「量價與進場」開啟時讀取。
+- **模型研究 `/research/`** 提供現行模型、歷史評估、事前觀測及盤後紀錄。從首頁進入和返回時沿用股票與市場。舊 `/#research` 會導向研究入口。首頁與研究頁分別載入各自的程式，`/api/v1/` 和 `/api/v3/` 也分開計算介面請求頻率。
+
 ## 目前版本與驗證邊界
+
+**CORE／V3 研究功能**：首頁可顯示已保存的開盤、盤中與 3／5 日研究預測；更細的模型、結算及回放證據見 `/research/`。若沒有合格資料或對應版本，顯示未取得，不會在開頁時補發或訓練。歷史重放、手動即時試算、正式排程以及真實成交是不同證據。詳見[主線整合驗收邊界](docs/v3/V3_MAIN_CONSOLIDATION_20261213.md)。
+
 
 - **v1.1 本輪狀態**：已依交接包重整介面與文件。實際測試命令和結果記錄於 `TASKS.md`、`REVIEW.md` 及 `docs/acceptance_cases.md`；尚未執行的驗收保持未驗。
 - **全球新聞接入**：Fed、ECB、BOJ 與 NVIDIA 官方 RSS 的匿名讀取、MySQL 持久化、個股規則及來源使用限制見 [`docs/global_news_sources_and_rules.md`](docs/global_news_sources_and_rules.md)。8125 實機及瀏覽器分頁關閉期間的第二輪排程已通過，實際時間與結果記錄於 `REVIEW.md`。
@@ -12,13 +20,13 @@
 - **P6 即時節奏限制**：五檔90.022秒及六檔120.013秒各記錄30個provider quote claim；聚合最小間隔2.001／2.002秒。選中股實際約6–18.33秒，2409一次受共享退避延長至37.57秒；非選中熱門股多約18–21.5秒。這是本次實測，不承諾固定頻率或不中斷服務。偶發 upstream connection failure 後成功恢復；時鐘差及最後成交不活躍不代表網路延遲。
 - **OUI01 版面修正**：來源提示保留足夠高度後，390／621／768／1440px 的 follow／expired／failure／recovered／manual 狀態均通過；欄位最大幾何差低於 0.053px、文字不裁切、沒有水平溢位，焦點與來源快照保持。詳細證據見 `docs/p6_oui01_geometry_2026-10-14.json`。
 - **資源快取版本識別**：CSS／JS `<link>`、`<script>` URL 加對應來源 SHA256 前16碼 query；production hashed manifest URL 照常使用。頁面測試 8 passed；檢驗端重啟 8125 後於 1280×720 IAB 確認兩個版本 URL 與 computed min-block-size 162.688px。詳見 `docs/p6_static_asset_cache_acceptance_2026-10-14.json`。
-- **整體雲端功能尚未完整驗證**：P6 私人本機開盤驗收與 credential-free ZIP/MANIFEST 核對通過；production MySQL 設定現強制 `VERIFY_IDENTITY`，且手動 GitHub Actions 已加入 disposable TLS identity probe，但該 workflow 尚未推送或執行。仍需實測 Docker/Linux client、Render/Aiven 資源、HTTPS/MySQL 操作與部署後驗收；公開 Fugle 授權仍為 false。不得把本機驗收寫成雲端驗收。
+- **整體雲端功能尚未完整驗證**：P6 私人本機開盤驗收與 credential-free ZIP/MANIFEST 核對通過；production MySQL 設定現強制 `VERIFY_IDENTITY`，且手動 GitHub Actions 已加入 disposable TLS identity probe，但本次整合不把既有或未重跑的 workflow 當部署驗收。仍需實測 Docker/Linux client、Render/Aiven 資源、HTTPS/MySQL 操作與部署後驗收；公開 Fugle 授權仍為 false。不得把本機驗收寫成雲端驗收。
 - P4 的歷史資料庫整合結果來自 Django 4.2.30 + XAMPP MariaDB 10.4.32，不能當作 P5 Django 5.2 的相容證據。Django 5.2 要求 MariaDB 10.5 以上；若使用 MySQL，官方支援最低版本為 8.0.11。現有 MariaDB 10.4 不符合 P5 版本要求。
 - P5 交付不含公開網站網址，沒有建立 Render/Aiven 帳號或雲端資源。
 
-## 這台電腦的簡單啟動（2026-10-14）
+## 這台電腦的簡單啟動
 
-雙擊根目錄「啟動台股網站.cmd」，或執行 .\ops\p6.ps1 start -OpenBrowser。入口先啟動／確認固定 P6 MySQL，再啟動本機 8125 網站與獨立新聞 worker；已有 ready 網站保留原 PID。status、restart 及 stop 可用同一入口。關閉瀏覽器不會停止背景同步；stop 預設停止網站與新聞 worker，`-WithDatabase` 才停止 DB。具體步驟、持久 runtime 位置與備份限制見 [本機操作文件](docs/p6_local_runbook_and_data.md)。
+雙擊「啟動台股網站.cmd」即可開啟 8125。此入口使用 Fugle 真實行情及 MySQL 唯讀模式。日線、基本面與新聞顯示最近保存版本和資料日期，同步程序依本機唯讀政策暫停。現有研究由獨立作業管理。啟停及持久 runtime 見 [本機操作文件](docs/p6_local_runbook_and_data.md)。
 
 來源ZIP不包含本機.env、SQL、runtime或venv；這台電腦的既有工作專案与固定runtime保留設定。另一份解壓來源需依README配置環境，不能把乾淨來源ZIP當作含私人資料的完整機器備份。
 
@@ -95,7 +103,7 @@ docker compose --env-file .env.compose exec app python manage.py sync_market_dat
 
 先把 `.env.compose` 內的 root/app 密碼及 Django 開發金鑰替換成自己的本機值。啟動 entrypoint 會執行 migration；要匯入官方盤後資料時再明確執行上面的 `sync_market_data`。瀏覽 `http://127.0.0.1:8124/`。`docker compose ... down` 會保留具名資料 volume；不要加 `-v` 或 `--volumes`，除非已確認資料可丟棄。MySQL 初始化變數只會在空 volume 首次初始化時建立帳號和資料庫，不會替既有 volume 輪替密碼。
 
-`.github/workflows/disposable-mysql84.yml` 僅由 GitHub Actions 的 **Run workflow** 手動觸發。流程先檢查 disposable MySQL TLS，再檢查 MySQL 8.4.11 app 的 readiness、health、搜尋與現行唯讀行情 API，最後以獨立 `test_` 資料庫執行完整 pytest。流程不連 Aiven、不讀 `.env`、不同步行情、不 publish image、不 deploy；目前尚未推送或執行該 workflow。不得將未執行標成 CI 通過。
+`.github/workflows/disposable-mysql84.yml` 僅由 GitHub Actions 的 **Run workflow** 手動觸發。流程先檢查 disposable MySQL TLS，再檢查 MySQL 8.4.11 app 的 readiness、health、搜尋與現行唯讀行情 API，最後以獨立 `test_` 資料庫執行完整 pytest。流程不連 Aiven、不讀 `.env`、不同步行情、不 publish image、不 deploy。這是獨立手動驗收，不能用一般 PR 檢查代替。
 
 ## Docker 及 Render 啟動
 
@@ -108,7 +116,7 @@ Dockerfile 會在映像建置時執行 `collectstatic`。容器啟動時先執�
 - 明確啟用 Fugle 模式時，即時最後成交價由後端 `FugleRestProvider` 取得，歷史日線使用 `FugleHistoricalProvider`；盤後與最近可用日成交量排行來自既有 OpenDataProvider 快取。首頁標示實際來源、資料模式、來源日期與擷取時間。個人 API 權限不代表可公開展示或再散布。
 - 搜尋及行情 API 依賴既有資料庫與快取。瀏覽器只使用同網域 GET JSON API，不含行情服務金鑰。
 - v1.1 沒有交易成本計算 UI、計算 API 或 `market.services.calculator`。歷史 P1 計算文件僅作階段紀錄。
-- 目前行情資料只有最後成交價與日線 OHLCV；全球新聞使用四個官方 RSS，但個股影響規則僅涵蓋少數明確線索，不能視為全市場完整新聞分析。尚無分鐘 K 線、法人實績、公司基本面或完成回測的策略模型；頁面對這些缺項明確顯示資料不足，不用原型假資料填補。
+- 目前行情資料只有最後成交價與日線 OHLCV；全球新聞使用四個官方 RSS，但個股影響規則僅涵蓋少數明確線索，不能視為全市場完整新聞分析。部分 2330 分鐘、基本面及其他輸入屬獨立研究，不是全市場即時可用或通過正式模型驗收；頁面對缺項顯示資料不足，不以範例資料替代。
 - 真行情錯誤時沿用既有 last-good cache 與 Retry-After 狀態，不靜默退回 DemoProvider。成交量排行是最近有資料的來源日，不稱作盤中熱門股。
 - Render Free 與 Aiven Free 有睡眠、資源、流量／連線與可用性限制，不等同正式生產 SLA；最新限制和來源連結見部署文件。
 - 功能驗收按 T01–T15、R01–R10 分項記錄。「計算核心已驗證」不等於「整體功能已驗證」。
