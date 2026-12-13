@@ -648,10 +648,21 @@
     const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal });
     if (!response.ok) {
       const error = new Error("status unavailable");
-      error.status = response.status; error.retryAfter = response.headers.get("Retry-After"); throw error;
+      error.status = response.status; error.retryAfter = response.headers.get("Retry-After");
+      recordRateLimit(error);
+      throw error;
     }
     if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get("Content-Type") || "")) throw new Error("non-json status");
     return response.json();
+  }
+  function recordRateLimit(error) {
+    if (error.status !== 429) return false;
+    const now = Date.now(), value = String(error.retryAfter ?? "").trim();
+    const absolute = /GMT$/i.test(value) ? Date.parse(value) : NaN;
+    const seconds = /^\d+$/.test(value) ? Number(value) : (absolute - now) / 1000;
+    const delay = Number.isFinite(seconds) ? Math.max(10, Math.min(3600, seconds)) * 1000 : 30_000;
+    retryAt = Math.max(retryAt, now + delay);
+    return true;
   }
   function schedule(delay = TTL) {
     if (timer) window.clearTimeout(timer);
@@ -685,9 +696,7 @@
         $("v3-feedback").textContent = timedOut ? "狀態查詢逾時，稍後重試。行情與新聞仍各自更新。" : "V3 狀態暫時無法取得，未產生新評級；行情與新聞仍各自更新。";
         periods({});
       }
-      const seconds = Number(error.retryAfter);
-      delay = error.status === 429 && Number.isFinite(seconds) && seconds > 0 ? Math.max(10, Math.min(3600, seconds)) * 1000 : 30_000;
-      if (error.status === 429) retryAt = Date.now() + delay;
+      delay = error.status === 429 ? retryAt - Date.now() : 30_000;
     } finally {
       window.clearTimeout(timeout);
       if (version === generation && selected && keyOf(selected) === key) {
@@ -711,8 +720,6 @@
       coverageAt = Date.now();
     } catch (error) {
       $("v3-coverage-status").textContent = "覆蓋狀態暫時無法取得；不假設資料完整。";
-      const seconds = Number(error.retryAfter);
-      if (error.status === 429) retryAt = Date.now() + Math.max(10, Number.isFinite(seconds) && seconds > 0 ? Math.min(3600, seconds) : 30) * 1000;
     } finally { window.clearTimeout(timeout); coverageInFlight = false; coverageController = null; }
   }
   function select(stock) {

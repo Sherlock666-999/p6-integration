@@ -114,6 +114,37 @@ async function testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh() {
   await r.advance(119_000); assert.equal(r.overviewCalls().length, count);
   limited = false; await r.advance(1000); assert.equal(r.overviewCalls().length, count + 1);
 }
+async function testHttpDateRetryAfterBlocksManualAndAutomaticRefresh() {
+  const retryUntil = new Date(Date.parse("2026-11-20T07:00:00Z") + 120_000).toUTCString();
+  let rateLimited = true;
+  const r = runtime(url => rateLimited && url.includes("/overview/") ? response({}, 429, retryUntil) : null);
+  r.window.TWStockV3.select(stock()); await flush();
+  const count = r.overviewCalls().length;
+  rateLimited = false;
+  r.get("v3-refresh").events.click();
+  r.window.TWStockV3.select(stock("2881"));
+  await r.advance(119_000);
+  assert.equal(r.overviewCalls().length, count);
+  await r.advance(1000);
+  assert.equal(r.overviewCalls().length, count + 1);
+}
+async function testEvery429KeepsTheLongestBackoffAcrossConcurrentEndpoints() {
+  const r = runtime(url => {
+    if (url.includes("data-coverage")) return response({}, 429, "30");
+    if (url.includes("research-observations") && url.includes("3d")) return response({}, 429, "120");
+    if (url.includes("research-observations") && url.includes("5d")) return response({}, 429, "10");
+    return null;
+  });
+  r.window.TWStockV3.select(stock()); await flush();
+  const count = r.overviewCalls().length;
+  assert.equal(count, 1);
+  r.get("v3-refresh").events.click();
+  r.window.TWStockV3.select(stock("2881"));
+  await r.advance(119_000);
+  assert.equal(r.overviewCalls().length, count);
+  await r.advance(1000);
+  assert.equal(r.overviewCalls().length, count + 1);
+}
 async function testHiddenPagePausesAndVisiblePageReadsExpiredStatus() {
   const r = runtime(); r.window.TWStockV3.select(stock()); await flush();
   r.visibility(true); await r.advance(180_000); assert.equal(r.overviewCalls().length, 1);
@@ -390,12 +421,13 @@ async function testEntryInvalidScopeAndMalformedScoresFailClosed() {
 (async () => {
   for (const test of [testRepeatedSelectionSharesReadAndNeverDisplaysFixturePredictions, testLateOldResponseAndClearCannotOverwriteNewStock,
     testMarketIsPartOfIdentityAndCacheKey, testFailureLabelsOnlyOwnOlderCacheAndDoesNotBorrowOtherStock,
-    testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
+    testRetryAfterIsSharedAcrossStockSwitchAndManualRefresh, testHttpDateRetryAfterBlocksManualAndAutomaticRefresh,
+    testEvery429KeepsTheLongestBackoffAcrossConcurrentEndpoints, testHiddenPagePausesAndVisiblePageReadsExpiredStatus,
     testTimeoutAndWrongIdentityRemainUnverified, testSafeTextAndBoundedThirtyStockCache,
     testAutomaticPollDisplaysNewFixtureVersionWithoutReload, testObservationsSeparateReplayAndReuseWithoutExtraSelectionRequests,
     testLateObservationResponseNeverLeaksIntoAnotherStock, testVisibleProgressSeparatesNaturalMaturityAndKeepsRecommendationsDisabled,
     testChartDisplaysOnlySavedResearchValuesAndSeparateHorizons, testChartMissingAndPendingValuesAreNotZeroOrSettledReturns,
     testChartTrendDoesNotConnectAcrossVersionOrMissingObservation, testChartStaleCacheAndMalformedIdentityFailClosed, testMinuteProxyIsSeparateFromDailyAndClearsOnSwitch,
     testEntryHistoryWithoutAnyForwardScore, testEntryForwardScoresStaySeparateFromLiveRecommendation, testEntryInvalidScopeAndMalformedScoresFailClosed]) await test();
-  console.log("V3 frontend status checks passed (20 suites)");
+  console.log("V3 frontend status checks passed (22 suites)");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
