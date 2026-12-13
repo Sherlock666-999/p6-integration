@@ -808,6 +808,34 @@ async function testOpeningSummaryOnlySurfacesActionableStates() {
   assert.equal(absent(field).hidden,true);
 }
 
+async function testOpeningReturnsComparePeriodsAndClearMissingValues() {
+  const forecast = {predicted_open:2010, opening_price_quantiles:{p10:1978,p90:2049},
+    opening_direction:{up:.494,flat:.099,down:.407}, returns:{
+      "3":{win_probability:.41346, mean:-.004648, quantiles:{p10:-.0379}, samples:832},
+      "5":{win_probability:.46497, mean:-.001115, quantiles:{p10:-.0445}, samples:828}}};
+  const opening={target_session:"2026-12-14",forecast};
+  const trial={...forecast,returns:{"3":{win_probability:0,mean:0},"5":{win_probability:null,mean:null}}};
+  const {get}=await forecastRuntime(true,{status:"available",forecasts:{opening},
+    preopen_research:{status:"available",record:{...opening,forecast:trial}}});
+  const read=(period,key)=>get('[data-prob="opening-' + period + '-' + key + '"]').textContent;
+  assert.deepEqual([read(3,"win"),read(3,"net"),read(5,"win"),read(5,"net")],
+    ["41.3%","-0.46%","46.5%","-0.11%"]);
+  assert.deepEqual([read(3,"tail"),read(5,"tail"),read(3,"samples"),read(5,"samples")],
+    ["-3.79%","-4.45%","832","828"]);
+  const version=get("[data-opening-version]");
+  version.value="preopen"; await version.dispatch("change");
+  assert.deepEqual([read(3,"win"),read(3,"net"),read(5,"win"),read(5,"net"),read(3,"tail")],
+    ["0.0%","0.00%","—","—","—"]);
+  version.value="evening"; await version.dispatch("change");
+  assert.equal(read(5,"win"),"46.5%");
+  for (const row of [null,{...opening,blocked_reason:"not available"},{...opening,forecast:{...forecast,returns:null}}]) {
+    const empty=await forecastRuntime(true,{status:"available",forecasts:{opening:row}});
+    for (const metric of ["3-win","3-net","5-win","5-net"]) {
+      assert.equal(empty.get('[data-prob="opening-' + metric + '"]').textContent,"—");
+    }
+  }
+}
+
 async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   const forecast = {predicted_open:101, reference:101, opening_price_quantiles:{p10:98,p90:104}};
   const opening = {target_session:"2026-12-14", generated_at:"2026-12-11T20:00:04+08:00",
@@ -881,7 +909,8 @@ async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   await testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults();
   await testOpeningRailAndStudyNeverLeakAcrossVersions();
   await testOpeningSummaryOnlySurfacesActionableStates();
-  process.stdout.write("frontend market regression checks passed (16 suites)\n");
+  await testOpeningReturnsComparePeriodsAndClearMissingValues();
+  process.stdout.write("frontend market regression checks passed (17 suites)\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;

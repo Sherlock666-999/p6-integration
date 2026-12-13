@@ -21,6 +21,16 @@
         <div><strong data-prob="open">—</strong><small>元</small></div>
       </div>
       <p class="opening-range">80% 預測區間 <strong data-prob="range">—</strong></p>
+      <table class="opening-table opening-returns" aria-label="開盤買入的持有期估算" aria-describedby="opening-assumption">
+        <thead>
+          <tr><th scope="col">持有期</th><th scope="col">預估勝率</th><th scope="col">平均淨報酬</th></tr>
+        </thead>
+        <tbody aria-live="polite" aria-atomic="true">
+          <tr><th scope="row">3 個交易日</th><td data-prob="opening-3-win">—</td><td data-prob="opening-3-net">—</td></tr>
+          <tr><th scope="row">5 個交易日</th><td data-prob="opening-5-win">—</td><td data-prob="opening-5-net">—</td></tr>
+        </tbody>
+      </table>
+      <p class="opening-assumption" id="opening-assumption">假設開盤買入，扣除成本後獲利算勝。</p>
       <details class="forecast-details">
         <summary>模型與風險</summary>
         <select data-opening-version aria-label="開盤預測版本" hidden>
@@ -29,6 +39,19 @@
         </select>
         <p class="status-line">模型估計，不是成交價或買賣建議。</p>
         <p class="status-line" data-prob="openingEvidence" hidden></p>
+        <table class="opening-table opening-risk" aria-label="開盤買入的下行風險" aria-describedby="opening-risk-help">
+          <thead>
+            <tr><th scope="col">下行風險</th><th scope="col">3 日</th><th scope="col">5 日</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">不利情境 P10</th><td data-prob="opening-3-tail">—</td><td data-prob="opening-5-tail">—</td></tr>
+            <tr><th scope="row">預估下行損失</th><td data-prob="opening-3-downside">—</td><td data-prob="opening-5-downside">—</td></tr>
+            <tr><th scope="row">虧損機率</th><td data-prob="opening-3-loss">—</td><td data-prob="opening-5-loss">—</td></tr>
+            <tr><th scope="row">最差 5% 平均</th><td data-prob="opening-3-cvar">—</td><td data-prob="opening-5-cvar">—</td></tr>
+            <tr><th scope="row">有效情境數</th><td data-prob="opening-3-samples">—</td><td data-prob="opening-5-samples">—</td></tr>
+          </tbody>
+        </table>
+        <p class="status-line" id="opening-risk-help">P10 是淨報酬的第 10 百分位，不是最大虧損。買入當天算第 1 個交易日，到期以收盤價計算。</p>
         <p class="status-line" data-prob="openChange" hidden></p>
         <p class="status-line" data-opening-comparison hidden>
           <span data-prob="researchTitle">相似日試算</span>：
@@ -49,7 +72,6 @@
           </div>
           <p class="forecast-marker-readout" data-open-marker-readout aria-live="polite">等待價格區間</p>
         </figure>
-        {% include "market/_forecast_horizon.html" with kind="opening" entry_caption="基準模型，假設以官方開盤價進場" %}
         <details class="forecast-details" data-news-effect hidden>
           <summary>新聞加權試算 · 未套用至獲利機率</summary>
           <div data-news-effect-body></div>
