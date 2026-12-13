@@ -38,6 +38,12 @@ def test_current_score_idempotent_and_uses_separate_price_target(tmp_path,monkey
     runs={(h,v):dict(report=artifact,artifact_sha256='c'*64,
                         created_at=_utc(signal-timedelta(days=1))) for h,v in versions.items()}
     monkeypatch.setattr(runtime,'model_runs',lambda *a:runs)
+    def unexpected_intraday_input(*args):
+        raise AssertionError('Evening-only run must not read intraday inputs')
+    monkeypatch.setattr(runtime,'live_input',unexpected_intraday_input)
+    evening_only=runtime.run_current(tmp_path,versions=versions,execute=True,
+        next_session_only=True,clock=lambda:actual)
+    assert evening_only['status']=='idle_outside_live_clock' and not list(tmp_path.iterdir())
     monkeypatch.setattr(runtime,'live_input',lambda *a:payload)
     monkeypatch.setattr(runtime,'context_for_horizon',lambda *a:dict(status='ready'))
     before=runtime.run_current(tmp_path,versions=versions,clock=lambda:actual)

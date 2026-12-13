@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,7 +18,10 @@ def invoke(*arguments, project_root=ROOT):
         POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
         "-File", str(project_root / "ops/v3-research.ps1"), *arguments,
         "-PythonPath", sys.executable,
-    ], cwd=project_root, capture_output=True, timeout=30)
+    ], cwd=project_root, capture_output=True,
+        # Hosted Windows initialization and CIM preview creation can exceed
+        # 30 seconds. These invocations are plan/WhatIf only, not live jobs.
+        timeout=120 if os.environ.get("WINDOWS_SCHEDULER_HOSTED_QA") == "1" else 30)
 
 
 def isolated_scheduler_root(tmp_path):

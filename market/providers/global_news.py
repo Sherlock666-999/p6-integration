@@ -161,7 +161,7 @@ def _safe_url(raw_url: str, feed_url: str, spec: FeedSpec) -> str:
     return urlunsplit(("https", parts.netloc, parts.path, parts.query, ""))
 
 
-def parse_feed(payload: bytes, spec: FeedSpec) -> list[FeedItem]:
+def parse_feed(payload: bytes, spec: FeedSpec, *, include_source_text: bool = True) -> list[FeedItem]:
     try:
         root = ET.fromstring(payload)
     except ET.ParseError as exc:
@@ -199,7 +199,7 @@ def parse_feed(payload: bytes, spec: FeedSpec) -> list[FeedItem]:
             _text("".join(element.itertext()))
             for element in node.iter()
             if _local_name(element.tag) in {"description", "summary", "encoded", "content"}
-        ]
+        ] if include_source_text else []
         source_text = " ".join(part for part in source_parts if part)[:8000]
         items.append(FeedItem(spec.key, spec.name, title, article_url, raw_link.strip(), published_at, source_text))
     items.sort(key=lambda item: item.published_at or datetime.min.replace(tzinfo=timezone.utc), reverse=True)

@@ -68,6 +68,22 @@ def test_failure_records_generic_error_releases_lease_and_retries(tmp_path,monke
     assert run_maintenance(*sources,job_kind='evaluate',exchange='TWSE',execute=True)['status']=='no_inputs'
 
 
+def test_unreadable_training_evidence_is_not_checkpointed_as_unchanged(tmp_path, monkeypatch):
+    from market.services import research_maintenance as module
+    sources = stores(tmp_path)
+
+    def unreadable(*args, **kwargs):
+        raise OSError('isolated training archive fault')
+
+    monkeypatch.setattr(module, 'build_initial_cash_dataset', unreadable)
+    for _ in range(2):
+        report = run_maintenance(*sources, job_kind='retrain', exchange='TWSE', symbols=['2330'], execute=True)
+        assert report['status'] == 'blocked_data' and report['models_trained'] == 0
+        assert report['horizons']['3']['missing'] == ['invalid_retained_training_evidence']
+    assert sources[-1].checkpoint('maintenance:retrain:TWSE') is None
+    assert len(sources[-1].runs()) == 2 and not sources[8].path.exists()
+
+
 def test_qualified_fixture_fits_candidate_only_and_existing_input_never_refits(archives,tmp_path):
     sources=stores(tmp_path/'job');sources[-1].path.parent.mkdir()
     shutil.copy2(archives[0].path,sources[4].path);shutil.copy2(archives[2].path,sources[6].path)
@@ -99,3 +115,69 @@ def test_source_update_during_fit_discards_candidate(archives,tmp_path,monkeypat
     result=run_maintenance(*sources,job_kind='retrain',exchange='TWSE',symbols=['2330'],execute=True)
     assert result['models_trained']==0 and result['horizons']['3']['status']=='blocked_data'
     assert not sources[8].path.exists()
+
+
+def test_approved_evaluation_runs_distinct_entry_settlement_and_cash_training(tmp_path,monkeypatch):
+    from django.test import override_settings
+    from market.management.commands import run_research_maintenance as cmd
+    from market.services import research_2330_entry_settlement as settlement
+    from market.services import research_2330_entry_governance as governance
+    calls=[]
+    def maintenance(*stores,**kwargs):
+        calls.append(kwargs['job_kind'])
+        return dict(status='evaluated_research_only' if kwargs['job_kind']=='evaluate' else 'blocked_data',
+                    models_trained=0,servable=False)
+    def entry(*args,**kwargs):
+        assert kwargs['reconcile_learning'] is True
+        calls.append('entry_settlement')
+        return dict(status='no_forward_scores',settlement_complete=False)
+    def review(*args,**kwargs):
+        calls.append('entry_governance')
+        return dict(status='blocked_evidence',fit_calls=0)
+    monkeypatch.setattr(governance,'run',review)
+    monkeypatch.setattr(cmd,'run_maintenance',maintenance)
+    monkeypatch.setattr(settlement,'run_settlement',entry)
+    stream=StringIO()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TWSE',
+            symbols=['2330'],settle_entry_research=True,retrain_ready=True,execute=True,stdout=stream)
+    data=json.loads(stream.getvalue())
+    assert calls==['evaluate','entry_settlement','entry_governance','retrain']
+    assert data['entry_research_governance']['status']=='blocked_evidence'
+    assert data['daily_cash_candidate_training']['models_trained']==0
+    assert data['entry_research_settlement']['status']=='no_forward_scores'
+    assert data['daily_adaptive_candidate_training']['status']=='accumulating_mature_candidate_outcomes'
+    assert data['daily_adaptive_candidate_training']['fit_calls']==0
+
+
+def test_cash_evaluation_failure_does_not_prevent_entry_settlement(tmp_path,monkeypatch):
+    from django.test import override_settings
+    from django.core.management.base import CommandError
+    from market.management.commands import run_research_maintenance as cmd
+    from market.services import research_2330_entry_settlement as settlement
+    calls=[]
+    def fail(*args,**kwargs):
+        calls.append(kwargs['job_kind'])
+        raise ValueError('isolated invalid cash inputs')
+    def entry(*args,**kwargs):
+        calls.append('entry_settlement')
+        return dict(status='no_forward_scores',settlement_complete=False)
+    monkeypatch.setattr(cmd,'run_maintenance',fail)
+    monkeypatch.setattr(settlement,'run_settlement',entry)
+    stream=StringIO()
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True),pytest.raises(CommandError):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TWSE',
+            symbols=['2330'],settle_entry_research=True,retrain_ready=True,execute=True,stdout=stream)
+    data=json.loads(stream.getvalue())
+    assert calls==['evaluate','entry_settlement']
+    assert data['status']=='failed'
+    assert data['daily_cash_candidate_training']['status']=='deferred_evaluation_not_complete'
+
+
+def test_daily_retrain_flag_cannot_expand_scope(tmp_path):
+    from django.core.management.base import CommandError
+    from django.test import override_settings
+    with override_settings(INTRADAY_READ_ONLY_CACHE=True),pytest.raises(CommandError):
+        call_command('run_research_maintenance',root=tmp_path,job_kind='evaluate',exchange='TPEX',
+            symbols=['6488'],retrain_ready=True,execute=True,stdout=StringIO())
+    assert not list(tmp_path.iterdir())

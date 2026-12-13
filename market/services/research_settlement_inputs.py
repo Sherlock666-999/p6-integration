@@ -8,6 +8,8 @@ from market.services.research_shadow_models import sha
 from market.services.research_target_contracts import cash_target_contract
 from market.services.research_total_return import ReturnBar, TotalReturnBenchmark, TAIPEI
 
+TWSE_HISTORICAL_DAILY = 'TWSE_MI_INDEX_ALLBUT0999'
+
 
 def settlement_price_source(exchange, source=None):
     """Select one reviewed raw source, never splice providers to fill a path."""
@@ -17,10 +19,30 @@ def settlement_price_source(exchange, source=None):
     if exchange=='TWSE':
         # Offline adapter independently reconciles 2330 with the official raw
         # receipt and retains acquisition time; this is not the TEJ candidate.
-        reviewed.add('TWSE_MI_INDEX_ALLBUT0999')
+        reviewed.add(TWSE_HISTORICAL_DAILY)
     if selected not in reviewed:
         raise ValueError('Explicit reviewed raw daily source required for this market')
     return selected
+
+
+def _daily_path(prices, *, exchange, symbol, source, days, as_of):
+    rows = prices.as_of(exchange=exchange, symbol=symbol, timeframe='D', source=source,
+        start_at=datetime.combine(days[0], time.min, TAIPEI),
+        end_at=datetime.combine(days[-1] + timedelta(days=1), time.min, TAIPEI), prediction_at=as_of)
+    result = {}
+    for row in rows:
+        row.row()
+        day = row.bar_start_at.astimezone(TAIPEI).date()
+        if day not in days:
+            continue
+        if day in result or row.bar_end_at < datetime.combine(day, time(13, 30), TAIPEI):
+            raise ValueError('Ambiguous or unfinished official daily bar')
+        result[day] = row
+    return result
+
+
+def _ohlcv(row):
+    return row.open, row.high, row.low, row.close, row.volume_shares
 
 
 def build_realized_inputs(prices, calendars, actions, evidence, *, exchange, symbol,
@@ -84,16 +106,18 @@ def build_realized_inputs(prices, calendars, actions, evidence, *, exchange, sym
     result['provenance']['constraints']=[item.payload() for item in constraints]
     result['provenance']['benchmarks']=[item.payload() for item in benchmarks]
     if prices.path.is_file():
-        rows=prices.as_of(exchange=exchange,symbol=symbol,timeframe='D',source=source,
-            start_at=datetime.combine(entry,time(0),TAIPEI),
-            end_at=datetime.combine(exit_day+timedelta(days=1),time(0),TAIPEI),prediction_at=as_of)
+        scope = dict(exchange=exchange, symbol=symbol, days=days, as_of=as_of)
+        rows = _daily_path(prices, source=source, **scope)
+        if price_source is None and (exchange, symbol) == ('TWSE', '2330') and len(rows) < len(days):
+            alternate = _daily_path(prices, source=TWSE_HISTORICAL_DAILY, **scope)
+            if len(alternate) == len(days):
+                if any(_ohlcv(row) != _ohlcv(alternate[day]) for day, row in rows.items()):
+                    result['missing'].append('official_settlement_price_sources_disagree')
+                else:
+                    rows, source = alternate, TWSE_HISTORICAL_DAILY
+                    result['provenance']['price_source'] = source
         stock={}
-        for row in rows:
-            row.row();day=row.bar_start_at.astimezone(TAIPEI).date()
-            if day not in days:continue
-            if day in stock:raise ValueError('Ambiguous daily bars for one official session')
-            if row.bar_end_at<datetime.combine(day,time(13,30),TAIPEI):
-                raise ValueError('Daily return price not completed')
+        for day,row in rows.items():
             constraint=by_day.get(day)
             available=max(row.available_at,constraint.available_at) if constraint else row.available_at
             revision=sha(dict(price=list(row.row()),constraint=constraint.payload() if constraint else None))
@@ -104,6 +128,10 @@ def build_realized_inputs(prices, calendars, actions, evidence, *, exchange, sym
         options['stock_bars']=[stock[day] for day in days if day in stock]
         missing=[day.isoformat() for day in days if day not in stock]
         if missing:result['missing'].append('missing_price_dates:'+','.join(missing))
+        if entry in stock and stock[entry].low == stock[entry].high == stock[entry].limit_up:
+            result['missing'].append('entry_session_locked_at_limit_up:'+entry.isoformat())
+        if exit_day in stock and stock[exit_day].low == stock[exit_day].high == stock[exit_day].limit_down:
+            result['missing'].append('exit_session_locked_at_limit_down:'+exit_day.isoformat())
     else:result['missing'].append('missing_price_archive')
     for day in {entry,exit_day}:
         constraint=by_day.get(day)

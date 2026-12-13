@@ -18,6 +18,7 @@ from market.services.research_calendar import ResearchCalendarStore,validate_cal
 from market.services.research_historical_minute_proxy_inputs import build_proxy_input
 from market.services.research_2330_capital import Composite2330Actions,COMPOSITE_SOURCE
 from market.services.research_forward_costs import validate_review
+from market.services.research_2330_entry_cost_renewal import select_renewal
 from market.services.research_observed_labels import holding_schedule
 from market.services.research_price_store import _utc
 from market.services.research_registry import ResearchRegistry
@@ -88,13 +89,16 @@ def slot_at(now):
     return None,None,None
 
 
-def live_input(root,slot,signal):
+def live_input(root,slot,signal,*,price_session=None):
     path=private_path(root,CALENDAR)
     local=signal.astimezone(TAIPEI)
     if not path.is_file():return dict(status='blocked_data',missing=['calendar_missing'])
+    session = price_session or local.date()
+    if price_session is not None and (slot != 'next_session' or datetime.combine(session,time(13,30),TAIPEI)>signal):
+        raise ValueError('Preview requires a completed daily session')
     cal=ResearchCalendarStore(path).sessions_as_of(exchange='TWSE',
-        since=local.date()-timedelta(days=65),until=local.date(),prediction_at=signal)
-    if cal['status']!='available' or not cal['sessions'] or cal['sessions'][-1]!=local.date():
+        since=session-timedelta(days=65),until=session,prediction_at=signal)
+    if cal['status']!='available' or not cal['sessions'] or cal['sessions'][-1]!=session:
         return dict(status='blocked_data',missing=['signal_not_in_available_calendar'])
     for source in cal['sources']:validate_calendar_supplements(source,as_of=signal)
     days=cal['sessions'][-21:] if slot=='next_session' else cal['sessions'][-22:-1]
@@ -124,10 +128,10 @@ def live_input(root,slot,signal):
                 evidence=evidence,input_sha256=sha(evidence),missing=[])
 
 
-def context_for_horizon(root,slot,signal,horizon):
+def context_for_horizon(root,slot,signal,horizon,*,price_session=None):
     """Check future schedule and explicit reviewed cost window, not future prices."""
     cal=ResearchCalendarStore(private_path(root,CALENDAR))
-    day=signal.astimezone(TAIPEI).date()
+    day=price_session or signal.astimezone(TAIPEI).date()
     h=horizon if slot=='next_session' else horizon-1
     schedule=holding_schedule(cal,exchange='TWSE',signal_date=day,horizon=h,as_of=signal)
     if schedule['status']!='available':
@@ -138,16 +142,22 @@ def context_for_horizon(root,slot,signal,horizon):
     context=dict(status='ready',entry_date=first.isoformat(),exit_date=last.isoformat(),
         calendar_sha256=sha([schedule['sources'],[d.isoformat() for d in days]]),
         holding_action_coverage='unknown',broker_fills_verified=False,tradability_verified=False)
-    if not date(2026,11,23)<=first<=last<=date(2026,12,31):
-        return dict(context,status='blocked_cost_window',reason='forward_cost_window_expired_or_unavailable')
-    review=private_path(root,'v3-forward-cost-review-20261123.json')
-    if not review.is_file() or review.stat().st_size>32000:
-        return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_missing')
-    try:
-        item=validate_review(json.loads(review.read_text(encoding='utf-8-sig')))
-        if datetime.fromisoformat(item['reviewed_at'])>signal:raise ValueError('Review acquired after signal')
-    except (OSError,ValueError,KeyError,TypeError):
-        return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_invalid')
+    if date(2026,11,23)<=first<=last<=date(2026,12,31):
+        review=private_path(root,'v3-forward-cost-review-20261123.json')
+        if not review.is_file() or review.stat().st_size>32000:
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_missing')
+        try:
+            item=validate_review(json.loads(review.read_text(encoding='utf-8-sig')))
+            if datetime.fromisoformat(item['reviewed_at'])>signal:raise ValueError('Review acquired after signal')
+        except (OSError,ValueError,KeyError,TypeError):
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_review_invalid')
+    else:
+        try:
+            item=select_renewal(root,signal=signal,first=first,last=last)
+        except (OSError,ValueError,KeyError,TypeError):
+            return dict(context,status='blocked_cost_evidence',reason='forward_cost_renewal_invalid')
+        if item is None:
+            return dict(context,status='blocked_cost_window',reason='forward_cost_window_expired_or_unavailable')
     context['cost_review_sha256']=sha(item)
     path=private_path(root,ACTIONS)
     if not path.is_file():
@@ -208,9 +218,9 @@ def read_record(row,runs):
     return value
 
 
-def run_current(root,*,versions,execute=False,clock=lambda:datetime.now(timezone.utc)):
+def run_current(root,*,versions,execute=False,next_session_only=False,clock=lambda:datetime.now(timezone.utc)):
     root=root_path(root);now=clock();_utc(now)
-    if set(versions)!={3,5} or type(execute) is not bool or now>datetime.now(timezone.utc):
+    if set(versions)!={3,5} or type(execute) is not bool or type(next_session_only) is not bool or now>datetime.now(timezone.utc):
         raise ValueError('Actual clock and explicit two model versions required')
     for version in versions.values():check_sha(version)
     result=dict(scope='TWSE2330',schema=SCHEMA,requests=0,mysql_writes=0,fit_calls=0,inserted=0,
@@ -219,7 +229,8 @@ def run_current(root,*,versions,execute=False,clock=lambda:datetime.now(timezone
     missing=[h for h in (3,5) if (h,versions[h]) not in runs]
     if missing:return dict(result,status='blocked_models',missing_horizons=missing)
     slot,signal,deadline=slot_at(now)
-    if slot is None:return dict(result,status='idle_outside_live_clock',pinned_models_ready=True)
+    if slot is None or (next_session_only and slot != 'next_session'):
+        return dict(result,status='idle_outside_live_clock',pinned_models_ready=True)
     runs=model_runs(root,signal)
     if any((h,versions[h]) not in runs for h in (3,5)):
         return dict(result,status='blocked_models_registered_after_signal')

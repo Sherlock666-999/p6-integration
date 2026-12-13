@@ -59,13 +59,21 @@ def compare_fold(train,test,*,logistic_penalty,ridge_penalty):
     return dict(models=models,predictions=rows,metrics=metrics(rows),frequency=metrics(base),momentum=metrics(momentum))
 
 
-def paired_intervals(folds,*,draws=500,block=10,seed=20261123):
+def paired_intervals(folds,*,draws=500,block=10,seed=20261123,include_policy_net_return=False):
     rng=random.Random(seed);draws_by_metric=dict(brier=[],logloss=[])
+    if include_policy_net_return:
+        draws_by_metric['policy_net_return']=[]
     differences=[]
     for a,b in folds:
         if [r['date'] for r in a]!=[r['date'] for r in b]:raise ValueError('Paired identical cohort required')
-        differences.append([( (v['probability']-v['win'])**2-(u['probability']-u['win'])**2,
-            _loss(v['win'],v['probability'])-_loss(u['win'],u['probability']) ) for u,v in zip(a,b)])
+        part=[]
+        for u,v in zip(a,b):
+            values=((v['probability']-v['win'])**2-(u['probability']-u['win'])**2,
+                _loss(v['win'],v['probability'])-_loss(u['win'],u['probability']))
+            if include_policy_net_return:
+                values+=(v['policy_net_return']-u['policy_net_return'],)
+            part.append(values)
+        differences.append(part)
     for _ in range(draws):
         sample=[]
         for part in differences:

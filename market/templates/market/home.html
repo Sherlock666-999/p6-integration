@@ -2,13 +2,13 @@
 {% load static %}
 {% block title %}即時行情{% endblock %}
 {% block content %}
-<main id="market-app" class="shell page-content" data-intraday-mode="{{ intraday_quote_mode }}" data-default-symbol="2330">
+<main id="market-app" class="shell page-content" data-intraday-mode="{{ intraday_quote_mode }}" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
   <header class="masthead">
-    <a class="brand" href="/" aria-label="台股觀測室首頁"><span class="brand-mark" aria-hidden="true">M</span>台股觀測室</a>
-    <div class="header-source"><span class="live-indicator" aria-hidden="true"></span><span id="provider-label">行情來源確認中</span></div>
+    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span>TWStock CORE</a>
+    <a id="research-link" class="workspace-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">研究品質 <span aria-hidden="true">↗</span></a>
   </header>
   {% if readonly_acceptance %}
-  <p id="readonly-acceptance-notice" class="status-line" role="status">唯讀行情驗收：Fugle 真實來源；其他資料更新暫停。V3 模型維持研究中。</p>
+  <p id="readonly-acceptance-notice" class="status-line">唯讀模式 · 日線、基本面與新聞使用已保存資料。</p>
   {% endif %}
 
   <section class="lookup" aria-label="查詢股票">
@@ -22,11 +22,20 @@
   </section>
   <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋上市、上櫃普通股。</p>
 
+  <nav class="tabs" role="tablist" aria-label="觀測室功能">
+    <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
+    <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market">量價明細</button>
+    <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news">全球新聞</button>
+    <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings">基本面與持有</button>
+    <button id="tab-legacy" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-legacy" tabindex="-1" data-tab="legacy">歷史研究</button>
+  </nav>
+
   <section class="quote-hero" aria-labelledby="quote-title">
     <div class="quote-identity">
       <p id="quote-identity-label" class="eyebrow">上市普通股 · TWD</p>
-      <h1 id="quote-title">正在載入台積電</h1>
+      <h1 id="quote-title">正在載入 {{ selected_symbol }}</h1>
       <p id="quote-status" class="status-line" role="status" aria-live="polite">正在向即時行情來源查詢…</p>
+      <p class="header-source quote-source"><span class="live-indicator" aria-hidden="true"></span><span id="provider-label">行情來源確認中</span></p>
     </div>
     <div class="quote-last">
       <span class="quote-label">最後成交</span>
@@ -37,19 +46,17 @@
     <dl id="quote-details" class="quote-meta" aria-label="報價來源與時間"></dl>
   </section>
 
-  <nav class="tabs" role="tablist" aria-label="觀測室功能">
-    <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
-    <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market">量價與進場</button>
-    <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news">全球新聞</button>
-    <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings">持有策略</button>
-  </nav>
+
 
   <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" data-panel="overview">
-    <div class="market-layout">
+    <div class="market-layout trading-workspace">
       <figure class="section-block chart-section" aria-labelledby="chart-title">
         <figcaption class="section-heading chart-heading">
-          <div><p class="eyebrow">來源 OHLCV · 價格新臺幣／股</p><h2 id="chart-title">量價圖</h2></div>
+          <div><p class="eyebrow">價格／元・成交量／張</p><h2 id="chart-title">量價圖</h2></div>
           <div class="chart-controls">
+            <label class="chart-window" data-chart-window hidden>分時範圍
+              <select id="chart-span" data-chart-span><option value="all">全日</option><option value="60">最近 60 分鐘</option></select>
+            </label>
             <div class="segmented" role="group" aria-label="圖表期間">
               <button type="button" data-period="intraday" aria-pressed="false">分時</button>
               <button type="button" data-period="5d" aria-pressed="false">5 日</button>
@@ -68,55 +75,24 @@
           <p id="intraday-empty-message">目前沒有可顯示的已收完分鐘 K 線。這裡不會用最後成交價補成分時走勢。</p>
         </div>
         <div id="chart-wrap" class="chart-wrap" hidden>
-          <canvas id="history-chart" role="img" aria-label="資料庫已保存的日線或分鐘價格與成交量圖，使用方向鍵移動資料點，空白鍵固定提示，Escape 清除提示。" tabindex="0"></canvas>
+          <div class="chart-stage" id="chart-stage">
+            <canvas id="history-chart" role="img" aria-label="已保存的日線或分鐘價格與成交量。用方向鍵移動，空白鍵固定，Escape 清除。" tabindex="0"></canvas>
+            <button type="button" id="chart-event-marker" class="chart-event-marker" aria-controls="chart-event-detail"
+                    aria-expanded="false" hidden>公告</button>
+          </div>
+          <div id="chart-event-detail" class="chart-readout" data-chart-event-detail hidden></div>
           <div id="chart-readout" class="chart-readout" role="status" aria-live="polite">選取圖表資料以檢視 OHLC 與成交量。</div>
           <button id="chart-unpin" class="chart-unpin" type="button" hidden>解除鎖定</button>
         </div>
-        <p class="chart-key-help">圖表操作：移入查看 · 點擊固定 · ←／→移動 · Space 固定或解除 · Esc 清除</p>
+        <details class="chart-help">
+          <summary>圖表操作與圖例</summary>
+          <p class="chart-key-help">滑動或用方向鍵查看，點選或按空白鍵固定；選到發布時點可切換預測。</p>
+          <p class="chart-key-help" data-forecast-chart-key hidden>實線為行情、水平虛線為參考價、階梯線為歷次參考價、垂直虛線為發布時點。</p>
+        </details>
         <div class="chart-legend" aria-label="圖例：紅漲、綠跌、灰平；成交量以張顯示。"><span class="legend-up">紅漲</span><span class="legend-down">綠跌</span><span class="legend-flat">灰平</span><span>價格／元</span><span>成交量／張</span></div>
       </figure>
 
-      <aside class="section-block entry-panel" aria-labelledby="entry-title">
-        <p class="eyebrow">規則觀察 · 盤中進場建議</p>
-        <span id="analysis-asof" class="analysis-asof">評估尚未建立</span>
-        <h2 id="entry-title">暫不評級</h2>
-        <p id="entry-explainer" class="entry-explainer">關鍵量價與已驗證模型尚未就緒</p>
-        <p id="entry-preliminary" class="entry-component">個股量價暫估：資料不足</p>
-        <p id="entry-market-factor" class="entry-component">大盤基準：等待 IX0001／IX0043 指數分鐘資料</p>
-        <p id="entry-institution-factor" class="entry-component">法人實績：等待官方盤後明細</p>
-        <p id="entry-news-factor" class="entry-component">新聞因素：等待已保存的個股事件評估</p>
-        <details class="indicator-detail entry-confidence-detail">
-          <summary>綜合評級規則與驗證狀態</summary>
-          <p id="entry-composite-validation">綜合量價、大盤、法人及新聞組合尚無可用樣本外比較；不提供上漲機率。</p>
-        </details>
-        <p id="entry-risk" class="entry-risk">續跌風險：等待完整分鐘量價</p>
-        <details class="indicator-detail entry-confidence-detail">
-          <summary id="entry-confidence-label">進場信心：待驗證</summary>
-          <p id="entry-confidence-reason">沒有相近條件的樣本外回測與校準結果；不提供上漲機率。</p>
-        </details>
-        <details class="indicator-detail entry-confidence-detail">
-          <summary>回測樣本與假設</summary>
-          <p id="entry-validation-summary">待取得同一股票的分鐘歷史資料；不展示示範樣本。</p>
-        </details>
-        <div id="entry-grade-track" class="grade-track" aria-label="五級進場模型：暫不評級"><span>極度不推薦</span><span>不推薦</span><span>普通</span><span>推薦</span><span>極度推薦</span></div>
-        <button class="text-link" type="button" data-open-tab="market">查看進場條件 <span aria-hidden="true">→</span></button>
-        <section class="range-box" aria-labelledby="next-range-title">
-          <h3 id="next-range-title">交易日買入區間</h3>
-          <div id="next-range-value" class="range-value">等待日線資料</div>
-          <p id="next-range-status" role="status" aria-live="polite">選股後使用保存日線與官方交易日資料計算。</p>
-          <p id="next-range-backtest">固定規則與樣本外結果待載入。</p>
-          <span id="next-range-invalidation">開盤低於區間下緣時取消當日計畫。</span>
-        </section>
-      </aside>
-    </div>
-
-    {% include "market/_v3_status.html" %}
-    {% if ci_status_local %}{% include "market/_ci_status.html" %}{% endif %}
-    <section class="summary-strip" aria-label="新聞與持有策略摘要">
-      <article><div><p class="eyebrow">個股新聞情緒</p><h2 id="overview-news-sentiment">等待新聞資料</h2><p id="overview-news-reason">選擇股票後依可追溯新聞更新；不代表外資買賣超。</p><details class="indicator-detail"><summary id="overview-news-evidence-label">新聞證據：待評估</summary><p id="overview-news-evidence-reason">選股後依原文支持句逐件判定，不按轉載數加權。</p></details></div><button class="text-link" type="button" data-open-tab="news">新聞明細 →</button></article>
-      <article><div><p class="eyebrow">持有期間判斷 · 1–5 日</p><h2 id="overview-holding-status">待評估</h2><p id="overview-holding-reason">選股後讀取已保存日線與官方資料。</p></div><button class="text-link" type="button" data-open-tab="holdings">持有策略 →</button></article>
-    </section>
-    <section class="overview-grid">
+      {% include "market/_probabilistic.html" with forecast_symbol=selected_symbol forecast_market=selected_market %}
       <section class="section-block overview-bars" aria-labelledby="daily-summary-title">
         <div class="section-heading">
           <div><p class="eyebrow">最新可用日線</p><h2 id="daily-summary-title">行情摘要</h2></div>
@@ -130,8 +106,23 @@
           <div><dt>收盤</dt><dd id="summary-close">—</dd></div>
           <div><dt>成交量</dt><dd id="summary-volume">—</dd></div>
         </dl>
-        <p id="history-details" class="history-details">資料日期與更新來源會在查詢後顯示。</p>
+        <details class="chart-help">
+          <summary>均線、區間與來源</summary>
+          <dl class="analysis-list">
+            <div><dt>5 日均線</dt><dd id="daily-overview-ma5">—</dd></div>
+            <div><dt>20 日均線</dt><dd id="daily-overview-ma20">—</dd></div>
+            <div><dt>近 20 筆最高／最低</dt><dd id="daily-overview-range">—</dd></div>
+          </dl>
+          <p id="history-details" class="history-details">資料日期與來源待載入。</p>
+        </details>
+        <button class="text-link workspace-action" type="button" data-open-tab="market">查看歷史明細</button>
       </section>
+    </div>
+    <div class="overview-grid supplementary-workspace">
+    <section class="summary-strip" aria-label="新聞與持有觀察摘要">
+      <article><div><p class="eyebrow">個股新聞情緒</p><h2 id="overview-news-sentiment">等待新聞資料</h2><p id="overview-news-reason">選擇股票後依可追溯新聞更新；不代表外資買賣超。</p><details class="indicator-detail"><summary id="overview-news-evidence-label">新聞證據：待評估</summary><p id="overview-news-evidence-reason">選股後依原文支持句逐件判定，不按轉載數加權。</p></details></div><button class="text-link" type="button" data-open-tab="news">新聞明細 →</button></article>
+      <article><div><p class="eyebrow">持有觀察 · 1–5 日</p><h2 id="overview-holding-status">待評估</h2><p id="overview-holding-reason">選股後讀取已保存日線與官方資料。</p></div><button class="text-link" type="button" data-open-tab="holdings">查看基本面 →</button></article>
+    </section>
       <section class="section-block hot-panel" aria-labelledby="hot-list-heading">
         <div class="section-heading">
           <div><p class="eyebrow">最近可用日資料</p><h2 id="hot-list-heading">成交量排行</h2></div>
@@ -140,19 +131,13 @@
         <p id="hot-list-status" class="status-line" role="status" aria-live="polite">正在讀取已保存的成交量排名…</p>
         <ol id="hot-list" class="hot-list" aria-label="最近日資料成交量排行"></ol>
       </section>
-    </section>
+    </div>
+    {% if ci_status_local %}{% include "market/_ci_status.html" %}{% endif %}
   </section>
 
   <section id="panel-market" class="tab-panel" role="tabpanel" aria-labelledby="tab-market" tabindex="0" data-panel="market" hidden>
     <div class="detail-layout">
       <div>
-        <section class="section-block timeline-block" aria-labelledby="evidence-title">
-          <p class="eyebrow">版本化分析紀錄</p><h2 id="evidence-title">進場條件與區間變化</h2>
-          <article class="evidence-row"><span class="evidence-date">盤中評估</span><div><h3 id="entry-model-status-title">待取得完整分鐘K</h3><p id="entry-model-status-text">只使用供應商確認收完的分鐘 OHLCV，不用最後成交價拼接K線。</p></div><span class="evidence-status">背景更新</span></article>
-          <article class="evidence-row"><span class="evidence-date">續跌檢查</span><div><h3 id="entry-continuation-title">等待有效訊號</h3><p id="entry-continuation-text">放量跌破近20根低點且連續收低時，評級上限降至不推薦。</p></div><span class="evidence-status">規則 v1</span></article>
-          <article class="evidence-row"><span class="evidence-date">下一交易日</span><div><h3>暫不提供初估區間</h3><p>不得以原型示例價格或未回測的近似規則生成買入參考區間。</p></div><span class="evidence-status">待回測</span></article>
-          <article class="evidence-row"><span class="evidence-date">收盤後正式版</span><div><h3>尚無正式版本</h3><p>須補充隔夜事件、當日完整量價與已公布的法人資料，並保留版本變更時間。</p></div><span class="evidence-status">待資料</span></article>
-        </section>
         <section class="section-block timeline-block" aria-labelledby="history-table-title">
           <div class="section-heading"><div><p class="eyebrow">來源原始日線</p><h2 id="history-table-title">歷史 OHLCV</h2></div><button id="refresh-history" class="text-link" type="button">更新歷史資料 ↻</button></div>
           <div id="history-table-wrap" class="table-scroll" hidden>
@@ -180,8 +165,53 @@
     </div>
   </section>
 
+  <section id="panel-legacy" class="tab-panel" role="tabpanel" aria-labelledby="tab-legacy" tabindex="0" data-panel="legacy" hidden>
+    <div class="section-heading"><h2>歷史研究 · 舊進場規則</h2></div>
+    <p class="status-line">舊評級及買入區間依各自的資料日期與規則顯示。</p>
+    <div class="detail-layout market-rule-detail">
+        <section class="section-block timeline-block" aria-labelledby="evidence-title">
+          <p class="eyebrow">版本化分析紀錄</p><h2 id="evidence-title">進場條件與區間變化</h2>
+          <article class="evidence-row"><span class="evidence-date">盤中評估</span><div><h3 id="entry-model-status-title">待取得完整分鐘K</h3><p id="entry-model-status-text">只使用供應商確認收完的分鐘 OHLCV，不用最後成交價拼接K線。</p></div><span class="evidence-status">背景更新</span></article>
+          <article class="evidence-row"><span class="evidence-date">續跌檢查</span><div><h3 id="entry-continuation-title">等待有效訊號</h3><p id="entry-continuation-text">放量跌破近20根低點且連續收低時，評級上限降至不推薦。</p></div><span class="evidence-status">規則 v1</span></article>
+        </section>
+      <aside class="section-block entry-panel" aria-labelledby="entry-title">
+        <p class="eyebrow">盤中進場規則 · 研究觀察</p>
+        <span id="analysis-asof" class="analysis-asof">評估尚未建立</span>
+        <h2 id="entry-title">暫不評級</h2>
+        <p id="entry-explainer" class="entry-explainer">等待已保存的量價與規則評估</p>
+        <p id="entry-preliminary" class="entry-component">個股量價暫估：資料不足</p>
+        <p id="entry-market-factor" class="entry-component">大盤基準：等待 IX0001／IX0043 指數分鐘資料</p>
+        <p id="entry-institution-factor" class="entry-component">法人實績：等待官方盤後明細</p>
+        <p id="entry-news-factor" class="entry-component">新聞因素：等待已保存的個股事件評估</p>
+        <details class="indicator-detail entry-confidence-detail">
+          <summary>綜合評級規則與驗證狀態</summary>
+          <p id="entry-composite-validation">綜合量價、大盤、法人及新聞組合尚無可用樣本外比較；不提供上漲機率。</p>
+        </details>
+        <p id="entry-risk" class="entry-risk">續跌風險：等待完整分鐘量價</p>
+        <details class="indicator-detail entry-confidence-detail">
+          <summary id="entry-confidence-label">進場信心：待驗證</summary>
+          <p id="entry-confidence-reason">沒有相近條件的樣本外回測與校準結果；不提供上漲機率。</p>
+        </details>
+        <details class="indicator-detail entry-confidence-detail">
+          <summary>回測樣本與假設</summary>
+          <p id="entry-validation-summary">待取得同一股票的分鐘歷史資料；不展示示範樣本。</p>
+        </details>
+        <div id="entry-grade-track" class="grade-track" aria-label="五級進場模型：暫不評級"><span>極度不推薦</span><span>不推薦</span><span>普通</span><span>推薦</span><span>極度推薦</span></div>
+        <section class="range-box" aria-labelledby="next-range-title">
+          <h3 id="next-range-title">交易日買入區間</h3>
+          <div id="next-range-value" class="range-value">等待日線資料</div>
+          <p id="next-range-status" role="status" aria-live="polite">選股後使用保存日線與官方交易日資料計算。</p>
+          <p id="next-range-backtest">固定規則與樣本外結果待載入。</p>
+          <span id="next-range-invalidation">開盤低於區間下緣時取消當日計畫。</span>
+        </section>
+      </aside>
+    </div>
+  </section>
+
   <section id="panel-news" class="tab-panel" role="tabpanel" aria-labelledby="tab-news" tabindex="0" data-panel="news" hidden>
-    <section class="section-block news-panel" aria-labelledby="news-panel-title">
+    {% include "market/_news_intelligence.html" %}
+    <details class="section-block news-panel news-history" aria-labelledby="news-panel-title">
+      <summary>原有新聞與分析紀錄</summary>
       <div class="section-heading">
         <div><p class="eyebrow">跨市場資訊 · 個股關聯判讀</p><h2 id="news-panel-title">所選股票的全球新聞</h2></div>
         <span id="news-overall-label" class="source-tag">等待資料</span>
@@ -196,7 +226,7 @@
       <p class="news-policy-note">新聞發布時間與同步時間分開顯示，皆為台北時間。情緒為本機規則判讀；與本股關聯不足及待確認的新聞不列入總覽。海外消息不等於外資實際買賣超。</p>
       <div id="news-source-status" class="news-source-status" aria-label="新聞來源同步狀態"></div>
       <div id="news-feed" class="news-feed" aria-live="polite"><p class="news-empty">選擇股票後載入 MySQL 已保存的新聞。</p></div>
-    </section>
+    </details>
   </section>
 
   <section id="panel-holdings" class="tab-panel" role="tabpanel" aria-labelledby="tab-holdings" tabindex="0" data-panel="holdings" hidden>
@@ -232,6 +262,7 @@
 {% endblock %}
 {% block scripts %}
 {% if ci_status_local %}<script defer src="{% static 'market/js/ci-status.js' %}?v=9f601f42530ea0e1"></script>{% endif %}
-<script defer src="{% static 'market/js/v3-status.js' %}?v=11b65eb308e3140a"></script>
-<script defer src="{% static 'market/js/app.js' %}?v=091983f9586dee2d"></script>
+<script defer src="{% static 'market/js/news-intelligence.js' %}?v=c8d7edc4a3a906ea"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=d064942f5a626f05"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=55ce6d22e5ce0b1b"></script>
 {% endblock %}

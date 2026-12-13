@@ -150,14 +150,15 @@ def test_corrupt_registry_fails_closed_without_secrets(tmp_path):
     assert "payload" not in response.content.decode()
 
 
-def test_v3_shares_existing_rate_budget_without_disabling_v1():
-    _requests.clear()
-    with override_settings(API_RATE_LIMIT_COUNT=1,API_RATE_LIMIT_WINDOW_SECONDS=60):
-        with override_settings(V3_RESEARCH_ROOT=Path("definitely-not-an-existing-research-directory")):
-            assert Client().get("/api/v3/model-status/").status_code==200
-        response=Client().get("/api/v1/instruments/?q=")
-        assert response.status_code==429
-    _requests.clear()
+def test_research_and_market_have_independent_rate_limits(tmp_path):
+    client = Client()
+    with override_settings(API_RATE_LIMIT_COUNT=1, API_RATE_LIMIT_WINDOW_SECONDS=60, V3_RESEARCH_ROOT=tmp_path):
+        research = "/api/v3/model-status/"
+        market = "/api/v1/instruments/?q="
+        assert client.get(research).status_code == 200
+        assert client.get(research).status_code == 429
+        assert client.get(market).status_code == 200
+        assert client.get(market).status_code == 429
 
 
 def test_past_status_does_not_reveal_later_registered_models(tmp_path):
@@ -231,6 +232,37 @@ def test_long_feature_identity_and_recording_time_are_verified(tmp_path):
         latest_feature(tmp_path,exchange="TWSE",symbol="2330",as_of=after_commit)
 
 
+def test_long_api_reads_current_feature_without_enabling_recommendation(tmp_path):
+    from django.utils import timezone as django_timezone
+    from market.services.research_features import ResearchFeatureStore
+    from market.services.research_long_features import FEATURE_VERSION
+    from market.services.research_price_store import _utc
+
+    store = ResearchFeatureStore(tmp_path/"v3-long-feature-observations.sqlite3")
+    store.initialize()
+    now = django_timezone.now()
+    current = now-timedelta(minutes=2)
+    for signal, version, reason in (
+        (now-timedelta(minutes=1), "long-pit-components-v2-diagnostics", "legacy_blocker"),
+        (current, FEATURE_VERSION, "corporate_action_coverage_not_complete"),
+    ):
+        payload = dict(exchange="TWSE",symbol="2330",as_of=_utc(signal),source_cutoff=_utc(signal),
+            feature_version=version,missing_reasons=[reason],status="blocked_data",research_only=True,servable=False)
+        store.save_feature(exchange="TWSE",symbol="2330",prediction_at=signal,feature_version=version,
+            input_sha256="a"*64,source_cutoff=signal,features=payload)
+
+    with override_settings(V3_RESEARCH_ROOT=tmp_path),patch("market.v3_views.Instrument.objects.filter") as query:
+        query.return_value.order_by.return_value.first.return_value=instrument()
+        response = Client().get("/api/v3/long-term/2330/?horizon=12m")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["research_input"]["feature_version"] == FEATURE_VERSION
+    assert payload["research_input"]["snapshot_at"] == _utc(current)
+    assert payload["missing"] == ["no_approved_serving_model", "corporate_action_coverage_not_complete"]
+    assert payload["recommendation"] is None and payload["servable"] is False
+
+
 def test_coverage_reports_versions_as_partial_not_prediction_samples(tmp_path):
     from market.services.research_companies import ResearchCompanyStore
     store=ResearchCompanyStore(tmp_path/"v3-company-observations.sqlite3")
@@ -271,3 +303,34 @@ def test_overview_combines_six_products_with_one_registry_and_feature_read(tmp_p
     with patch("market.v3_views.Instrument.objects.filter") as query:
         assert Client().get("/api/v3/overview/2330/?horizon=3d").status_code==400
         query.assert_not_called()
+
+
+def test_current_windows_schedule_and_permissions_are_omitted_from_historical_queries(tmp_path):
+    with (override_settings(V3_RESEARCH_ROOT=tmp_path, INTRADAY_READ_ONLY_CACHE=True),
+          patch("market.v3_views.Instrument.objects.filter") as query,
+          patch("market.services.research_2330_schedule_status.read_fixed_schedule",
+                return_value={"status": "disabled"}) as schedule,
+          patch("market.services.fugle_minute_permission.minute_permission_status",
+                return_value={"daily": {"status": "unverified"}}) as grants):
+        query.return_value.order_by.return_value.first.return_value = instrument()
+        endpoint = "/api/v3/overview/2330/"
+        current = Client().get(endpoint).json()
+        past = Client().get(endpoint, {"as_of": "2026-11-20T08:00:00Z"}).json()
+    assert current["evening_schedule"] == {"status": "disabled"}
+    assert current["minute_permissions"] == {"daily": {"status": "unverified"}}
+    assert {"evening_schedule", "minute_permissions"}.isdisjoint(past)
+    assert schedule.call_count == grants.call_count == 1
+
+
+def test_research_result_uses_observed_counts_and_never_claims_strategy_win_rate():
+    from market.services.research_2330_results import MODEL_ID
+    from market.services.v3_status import _historical_cash_results
+
+    run = dict(model_id=MODEL_ID, horizon=3, artifact_kind="evaluation_report", created_at="2026-11-28",
+               report={"metrics": {"test": {"logistic": {"count": 168, "positive_count": 85}}},
+                       "periods": {"test": {"first": "2026-01-02", "last": "2026-10-19"}},
+                       "oos_status": "historical_2026_evaluation_already_exposed_not_new_blind_holdout"})
+    result = _historical_cash_results([run, dict(run, model_id="unrelated")])
+    assert set(result) == {"3d"}
+    assert result["3d"]["positive_count"] == 85 and result["3d"]["count"] == 168
+    assert result["3d"]["strategy_win_rate"] is None

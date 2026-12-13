@@ -147,7 +147,7 @@ if ($Action -eq "run") {
     if ($JobKind -eq 'fugle_readonly' -and [IO.Path]::GetFullPath($ConfigPath) -ne $DefaultConfig) {
         throw 'Use the owned shared-control configuration.'
     }
-    $config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+    $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $configuredKind = if ($config.job_kind) { [string]$config.job_kind } else { "fugle_history" }
     if ($config.project -ne $ProjectRoot -or !$config.source_authorized -or $configuredKind -ne $JobKind -or
         ($JobKind -eq "fugle_history" -and !$config.allow_control_writes)) {
@@ -162,6 +162,17 @@ if ($Action -eq "run") {
     $configuredSource = if ($config.source_key) { [string]$config.source_key } else { 'tpex_daily_quotes' }
     if ($JobKind -eq 'official_daily' -and $configuredSource -ne $OfficialSource) {
         throw 'The registered official source must match its explicit execution scope.'
+    }
+    $captureNews = $config.PSObject.Properties.Name -contains 'capture_2330_official_news'
+    if ($captureNews -and ($JobKind -ne 'official_daily' -or $OfficialSource -ne 'twse_daily_quotes' -or
+        $config.capture_2330_official_news -isnot [bool] -or !$config.capture_2330_official_news -or
+        $config.allow_control_writes)) {
+        throw 'Official TWSE 2330 research news opt-in requires the existing read-only TWSE data task.'
+    }
+    $capturePriorFlow = $config.PSObject.Properties.Name -contains 'capture_2330_prior_finmind'
+    if ($capturePriorFlow -and (!$captureNews -or $config.capture_2330_prior_finmind -isnot [bool] -or
+        !$config.capture_2330_prior_finmind)) {
+        throw 'FinMind P4 research opt-in requires the authorized TWSE 2330 research news job.'
     }
     $validation = @{
         Action = "plan"; JobKind = $JobKind; PythonPath = $config.python; Exchange = $config.exchange
@@ -211,9 +222,27 @@ if ($Action -eq "run") {
         try {
             if ($JobKind -in @('official_daily','fugle_readonly')) { $env:DJANGO_SETTINGS_MODULE = "config.readonly_acceptance_settings" }
             $log = Join-Path $WorkRoot ("v3-task-" + [guid]::NewGuid().ToString("N") + ".log")
-            & $config.python @arguments *> $log
-            $code = $LASTEXITCODE
+            # Windows PowerShell can treat redirected native stderr as a
+            # terminating error. Preserve the child result and reach P4.
+            $previousErrorPolicy = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $config.python @arguments *> $log
+                $code = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $previousErrorPolicy }
             Get-Content -LiteralPath $log
+            if ($captureNews -and $env:V3_2330_EVENING_DEFER_NEWS -ne '1') {
+                $newsLog = Join-Path $WorkRoot ("v3-research-news-task-" + [guid]::NewGuid().ToString("N") + ".log")
+                $newsArguments = @('manage.py', 'capture_2330_research_news', '--scheduled', '--execute')
+                if ($capturePriorFlow) { $newsArguments += '--with-prior-finmind' }
+                try {
+                    $ErrorActionPreference = 'Continue'
+                    & $config.python @newsArguments *> $newsLog
+                    $newsCode = $LASTEXITCODE
+                } finally { $ErrorActionPreference = $previousErrorPolicy }
+                Get-Content -LiteralPath $newsLog
+                if ($newsCode -ne 0) { Write-Warning "Official news capture failed ($newsCode); see separate research log." }
+            }
             if ($code -ne 0) { throw "Research sync failed with exit code $code. See $log" }
         } finally { $env:DJANGO_SETTINGS_MODULE = $previousSettings; Pop-Location }
     }

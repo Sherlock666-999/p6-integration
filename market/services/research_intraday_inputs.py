@@ -13,11 +13,14 @@ FEATURE_VERSION='intraday-observed-price-input-v1'
 FEATURE_NAMES=('day_return','short_trend','volume_ratio','minute_volume_ratio','ohlc_vwap_proxy_gap','breakdown')
 
 
-def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='2330',receipt_root=None,source=SOURCE):
+def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='2330',receipt_root=None,
+                         source=SOURCE,reviewed_warmup=False):
     """Fixed 10:30/11:30/12:30 cohort. Inputs never certify returns or fills."""
     _utc(signal_at);local=signal_at.astimezone(TAIPEI)
     if (source not in {SOURCE,ORIGINAL_SOURCE} or (exchange,symbol)!=('TWSE','2330') or local.time() not in (time(10,30),time(11,30),time(12,30))):
         raise ValueError('Reviewed TWSE2330 fixed intraday signal required')
+    if type(reviewed_warmup) is not bool or reviewed_warmup and (source!=ORIGINAL_SOURCE or receipt_root is None):
+        raise ValueError('Reviewed prior warmup requires an original live source and receipt root')
     base=dict(schema=FEATURE_VERSION,feature_version=FEATURE_VERSION,exchange=exchange,symbol=symbol,
         prediction_at=_utc(signal_at),product='intraday_observed_3d_5d',status='blocked_data',
         features=None,source_cutoff=None,data_as_of=None,missing_reasons=[],research_only=True,servable=False,
@@ -52,6 +55,27 @@ def build_intraday_input(prices,calendars,*,signal_at,exchange='TWSE',symbol='23
     if prices.path.stat().st_size>100_000_000:raise ValueError('Minute research read budget exceeded')
     rows=prices.as_of(exchange=exchange,symbol=symbol,timeframe='1m',source=source,
         start_at=datetime.combine(sessions[0],time(9),TAIPEI),prediction_at=signal_at)
+    if reviewed_warmup:
+        from market.services.research_historical_minute_backfill import SOURCE as HISTORICAL_SOURCE, complete_day, groups_at
+        from market.services.research_intraday_lineage import WARMUP_POLICY
+        existing={}
+        for row in rows:
+            when=row.bar_start_at.astimezone(TAIPEI)
+            if when.time()<local.time():existing.setdefault(when.date(),[]).append(row)
+        history=groups_at(receipt_root,sessions[0],sessions[-2],signal_at)
+        replacements={}
+        for day in sessions[:-1]:
+            observed=existing.get(day,())
+            complete=bool(len(observed)>=20 and observed[0].bar_start_at.astimezone(TAIPEI).time()==time(9)
+                          and observed[0].volume_shares is not None and observed[0].volume_shares>0)
+            candidates=history.get(day,())
+            if not complete and complete_day(candidates) and all(row.source==HISTORICAL_SOURCE for row in candidates):
+                replacements[day]=candidates
+        warmup=[row for group in replacements.values() for row in group]
+        if warmup:
+            provenance['warmup_policy']=WARMUP_POLICY
+            rows=[row for row in rows if row.bar_start_at.astimezone(TAIPEI).date() not in replacements]
+            rows=sorted([*rows,*warmup],key=lambda row:row.bar_start_at)
     if len(rows)>10000:raise ValueError('Minute research row budget exceeded')
     groups={day:[] for day in sessions};cutoffs=[calendar['available_at']]
     for row in rows:
@@ -113,6 +137,12 @@ def validate_intraday_input(payload,*,receipt_root=None):
         or any(payload.get(k) is not False for k in ('MODEL_TRAINABLE','BACKTEST_ELIGIBLE','FULLY_VALIDATED'))):
         raise ValueError('Invalid ready intraday snapshot identity')
     evidence=payload['provenance']
+    policy=evidence.get('warmup_policy')
+    if policy is not None:
+        from market.services.research_intraday_lineage import WARMUP_POLICY
+        from market.services.research_historical_minute_backfill import SOURCE as HISTORICAL_SOURCE
+        if policy!=WARMUP_POLICY or evidence['source']!=ORIGINAL_SOURCE or receipt_root is None:
+            raise ValueError('Historical warmup policy requires reviewed source receipts')
     if (evidence['identity']!=dict(exchange='TWSE',symbol='2330',feature_version=FEATURE_VERSION)
         or evidence['source'] not in {SOURCE,ORIGINAL_SOURCE} or evidence['signal_at']!=_utc(signal)
         or evidence['volume_unit']!='shares_converted_exactly_to_board_lots'
@@ -139,12 +169,15 @@ def validate_intraday_input(payload,*,receipt_root=None):
     if expected!=sessions or calendar['available_at']!=max(cutoffs):raise ValueError('Nonconsecutive intraday calendar evidence')
     raw_rows=evidence['minute_rows']
     if not isinstance(raw_rows,list) or not 1<=len(raw_rows)<=10000:raise ValueError('Intraday evidence row budget exceeded')
-    groups={day:[] for day in sessions};seen=set()
+    groups={day:[] for day in sessions};seen=set();sources={}
     for raw in raw_rows:
         if len(raw)!=14 or any(type(value) is not str for value in raw[9:13]):raise ValueError('Intraday Decimal text evidence required')
         row=PriceObservation(*raw[:4],*map(datetime.fromisoformat,raw[4:8]),raw[8],*map(Decimal,raw[9:13]),raw[13]);row.row()
         when=row.bar_start_at.astimezone(TAIPEI)
-        if ((row.exchange,row.symbol,row.timeframe,row.source)!=('TWSE','2330','1m',evidence['source'])
+        allowed={evidence['source']}
+        if policy is not None and when.date()<local.date():allowed.add(HISTORICAL_SOURCE)
+        if ((row.exchange,row.symbol,row.timeframe)!=('TWSE','2330','1m') or row.source not in allowed
+            or sources.setdefault(when.date(),row.source)!=row.source
             or row.available_at is None or row.available_at>signal or row.bar_end_at>signal or row.bar_start_at in seen
             or when.date() not in groups or when.second or when.microsecond or not time(9)<=when.time()<local.time()
             or row.volume_shares is None or row.volume_shares%1000

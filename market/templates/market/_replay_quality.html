@@ -1,0 +1,28 @@
+{% if modes %}
+<details class="legacy-research" data-blind-replay>
+  <summary>歷史遮蔽驗證 · 2330</summary>
+  <p class="status-line">{{ start }} 至 {{ end }} · 已知歷史回顧，未列入自然前瞻。所有群組維持研究模式。</p>
+  <p class="status-line">A 為 CORE，B 為新聞日截距校準，B0 使用全部合格日，D 使用結構化消息。D2、F 僅供探索。區間為相對 A 的 Brier 差值，已校正多重比較。</p>
+  {% for mode in modes %}
+  <details class="chart-help">
+    <summary>{{ mode.label }} · {{ mode.versions|length }} 個凍結版本</summary>
+    <details><summary>訓練與版本紀錄</summary>
+      {% for hash, v in mode.versions %}
+      <p class="status-line">{{ v.start }} 起 · 校準資料 {{ v.first }} 至 {{ v.last }} 到期 · {{ hash|slice:":12" }}</p>
+      {% endfor %}
+    </details>
+    {% for group in mode.groups %}
+    <details>
+      <summary>{{ group.name }} · {{ group.days }} 日 · {{ group.pairs }} 筆配對</summary>
+      {% for row in group.scores %}
+      <p class="status-line"><strong>{{ row.name }}</strong> · Brier {{ row.brier|floatformat:5 }} · Log Loss {{ row.loss|floatformat:5 }}<br>
+        預估 {{ row.estimate|floatformat:2 }}% ／ 實際獲利 {{ row.observed|floatformat:2 }}%
+        {% if row.ci %}<br>差值區間 [{{ row.ci.0|floatformat:5 }}, {{ row.ci.1|floatformat:5 }}]{% endif %}
+      </p>
+      {% endfor %}
+    </details>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</details>
+{% endif %}

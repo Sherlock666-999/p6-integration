@@ -16,6 +16,8 @@ from market.services.research_total_return import TAIPEI
 SOURCES = {
     "twse_total_return": {"url": "https://openapi.twse.com.tw/v1/indicesReport/MFI94U",
         "exchange": "TWSE", "kind": "benchmark_close", "dataset": "https://data.gov.tw/dataset/11871"},
+    "twse_2330_monthly_revenue": {"url": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
+        "exchange": "TWSE", "kind": "monthly_revenue_yoy", "dataset": "https://data.gov.tw/dataset/18420"},
     "twse_exright_forecast": {"url": "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL",
         "exchange": "TWSE", "kind": "exright_forecast", "dataset": "https://data.gov.tw/dataset/89748"},
     "tpex_exright_forecast": {"url": "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost",
@@ -95,6 +97,20 @@ def parse_feed(source_key, rows, *, fetched_at):
                 "close": decimal_text(row["TAIEXTotalReturnIndex"], required=True, positive=True),
                 "open": None, "return_basis": "total_return_index", "currency": "TWD",
                 "reference_market": "TWSE", "missing_reason": "official_feed_has_closing_level_only"}
+        elif source["kind"] == "monthly_revenue_yoy":
+            if row["公司代號"] != "2330":
+                continue
+            from market.services.research_snapshot_import import _period_end
+            period = _period_end(row["資料年月"], False)
+            report_date = source_date(row["出表日期"])
+            value = row["營業收入-去年同月增減(%)"]
+            if (not isinstance(value, (str, int, Decimal)) or type(value) is bool
+                    or re.fullmatch(r"-?\d+(\.\d+)?", str(value).strip()) is None
+                    or len(str(value)) > 32 or not period < report_date <= fetched_at.astimezone(TAIPEI).date()):
+                raise ValueError("Invalid company monthly revenue value or date")
+            payload = dict(event_key="2330:"+period.isoformat(), period_end=period.isoformat(),
+                           symbol="2330", month_yoy_pct=format(Decimal(str(value).strip()), "f"),
+                           unit="percent", published_at=None)
         else:
             twse = source["exchange"] == "TWSE"
             forecast = source["kind"] == "exright_forecast"
@@ -119,6 +135,8 @@ def parse_feed(source_key, rows, *, fetched_at):
                        parser_version=PARSER_VERSION, dataset=source["dataset"], license_url=LICENSE_URL)
         # Do not persist contact fields, issuer personnel, or other unneeded source columns.
         results.append(payload)
+    if source["kind"] == "monthly_revenue_yoy" and len(results) != 1:
+        raise ValueError("Expected one scoped 2330 monthly release")
     return results
 
 

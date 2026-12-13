@@ -142,10 +142,10 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
   element("refresh-history", "button");
   const sourceIndicator = element("provider-indicator", "span");
   Object.defineProperty(element("provider-label"), "previousElementSibling", { value: sourceIndicator, configurable: true });
-  const tabs = ["overview", "market", "news", "holdings"].map((name) => {
+  const tabs = ["overview", "market", "news", "holdings", "legacy"].map((name) => {
     const node = element(`tab-${name}`, "button"); node.dataset = { tab: name }; return node;
   });
-  const panels = ["overview", "market", "news", "holdings"].map((name) => {
+  const panels = ["overview", "market", "news", "holdings", "legacy"].map((name) => {
     const node = element(`panel-${name}`, "section"); node.dataset = { panel: name }; node.hidden = name !== "overview"; return node;
   });
   const openTab = ["market", "news", "holdings"].map((name) => {
@@ -170,6 +170,11 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
       return [];
     },
     addEventListener(type, callback) { this.listeners ??= new Map(); this.listeners.set(type, callback); },
+    dispatchEvent(event) {
+      const callback = this.listeners?.get(event.type);
+      if (callback) callback.call(this, event);
+      return true;
+    },
   };
   for (const node of elements.values()) node.ownerDocument = document;
   const listeners = new Map();
@@ -416,11 +421,14 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     constructor(...args) { super(...(args.length ? args : [clock.now])); }
     static now() { return clock.now; }
   }
+  class TestCustomEvent {
+    constructor(type, options = {}) { this.type = String(type); this.detail = options.detail ?? null; }
+  }
   const context = {
     document, window, location: { hash: "" }, history: { pushState(_a, _b, hash) { context.location.hash = hash; } },
-    fetch, AbortController, ResizeObserver, Date: TestDate,
+    fetch, AbortController, ResizeObserver, Date: TestDate, CustomEvent: TestCustomEvent,
     getComputedStyle: () => ({ getPropertyValue(name) { return ({ "--up": "#ef888c", "--down": "#73c8a4", "--flat": "#b7b7b7" })[name] || ""; } }),
-    console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, encodeURIComponent, Promise,
+    console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, URLSearchParams, encodeURIComponent, Promise,
   };
   vm.runInNewContext(appSource, context, { filename: "market/static/market/js/app.js" });
   return { clock, elements, tabs, panels, periods, chartModes, quoteCalls, delayedNews, delayedEntry, delayedRange, fetches: globalThis.__runtimeFetches, listeners };
@@ -433,6 +441,7 @@ async function testQuoteHistoryAndSymbolSwitching() {
   await clock.advance(0);
   await flush();
   assert.equal(elements.get("quote-title").textContent, "2330 台積電");
+  assert.match(elements.get("quote-change").textContent, /較 2026-11-17 收盤 2,150/);
   assert.equal(elements.get("quote-price").textContent, "2,175");
   assert.equal(elements.get("history-source").textContent, "Fugle 歷史日線");
   assert.ok(elements.get("chart-wrap").hidden === false, "real daily OHLC data should render the chart");
@@ -461,10 +470,12 @@ async function testQuoteHistoryAndSymbolSwitching() {
 
 async function testNewsSentimentFollowsSelectedSymbol() {
   const runtime = makeRuntime();
-  const { clock, elements } = runtime;
+  const { clock, elements, fetches } = runtime;
   await flush(); await clock.advance(0); await flush();
+  assert.ok(!fetches.some((url) => /\/api\/v3\/|intraday\/analysis|intraday\/next-range/.test(url)));
   assert.ok(elements.get("news-overall-reason").textContent.includes("台積電 5／3 奈米"));
   assert.ok(elements.get("news-overall-reason").textContent.includes("新聞評估 v1 · 計算 1 次"));
+  await elements.get("tab-market").click(); await flush();
   assert.equal(elements.get("entry-title").textContent, "暫不評級");
   assert.ok(elements.get("entry-preliminary").textContent.includes("個股量價暫估"));
   assert.ok(elements.get("entry-market-factor").textContent.includes("IX0001"));
@@ -493,6 +504,7 @@ async function testDelayedOldNewsResponseCannotOverwriteRapidSymbolSwitch() {
   const runtime = makeRuntime();
   const { clock, elements, delayedNews, delayedEntry } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   delayedNews.set("2603", null);
   delayedEntry.set("2603", null);
   const select = async (symbol) => {
@@ -631,6 +643,7 @@ async function testRateLimitsAreExplainedAndNotMisreportedAsDatabaseFailures() {
   const runtime = makeRuntime({ rateLimitedNews: new Set(["2330"]), rateLimitedEntry: new Set(["2330"]) });
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-market").click(); await flush();
   assert.ok(elements.get("news-overall-reason").textContent.includes("頻率限制"));
   assert.ok(!elements.get("news-overall-reason").textContent.includes("資料庫讀取失敗"));
   assert.ok(elements.get("entry-explainer").textContent.includes("頻率限制"));
@@ -641,6 +654,7 @@ async function testNextSessionRangeShowsDateAssumptionsAndSwitchesWithStock() {
   const runtime = makeRuntime();
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-legacy").click(); await flush();
   assert.equal(elements.get("next-range-value").textContent, "99 – 100 元");
   assert.equal(elements.get("next-range-title").textContent, "本日買入區間");
   assert.ok(elements.get("next-range-status").textContent.includes("2026-11-19"));
@@ -657,6 +671,7 @@ async function testDelayedOldRangeCannotOverwriteNewSelectedStock() {
   const runtime = makeRuntime({ delayedRangeSymbols: new Set(["2330"]) });
   const { clock, elements, delayedRange } = runtime;
   await flush(); await clock.advance(0); await flush();
+  await elements.get("tab-legacy").click(); await flush();
   const search = elements.get("stock-search");
   search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
   await elements.get("search-results").children[0].click(); await flush();
@@ -673,6 +688,87 @@ async function testNoCalculatorRoutesInMarkupOrFrontend() {
   assert.doesNotMatch(urls, /calculate|csrf/);
   assert.doesNotMatch(appSource, /api\/v1\/calculate|calculator-form/);
 }
+
+// Execute the actual V4 controller, without any network, registry or model files.
+async function forecastRuntime(overview, fixture) {
+  const source = fs.readFileSync(path.join(root, "market/static/market/js/probabilistic.js"), "utf8");
+  const now = Date.parse("2026-12-14T10:32:00+08:00");
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  class Control extends Element {
+    constructor() {
+      super(); this.nodes = new Map();
+      this.classList = { add() {}, remove() {}, toggle() {} };
+      this.style = { setProperty() {} };
+    }
+    querySelector(selector) {
+      if (!this.nodes.has(selector)) this.nodes.set(selector, new Control());
+      return this.nodes.get(selector);
+    }
+    get options() { return this.children; }
+  }
+  const board = new Control(), get = s => board.querySelector(s);
+  board.dataset = { symbol: "2330", market: "TWSE" };
+  const absent = overview ? ["[data-prob-api]", "[data-prob-quality-slot]"] :
+    ["[data-intraday-history]", "[data-opening-version]"];
+  for (const selector of absent) board.nodes.set(selector, null);
+  if (overview) {
+    get("[data-open-direction]").append(new Control(), new Control(), new Control());
+    get("[data-opening-version]").value = "evening";
+  } else get("[data-prob-quality-slot]").value = "10:30";
+  const calls = [];
+  const document = {querySelector: () => board, createElement: () => new Control(), addEventListener() {}, dispatchEvent() {}};
+  const window = {matchMedia: () => ({matches:true}), setInterval() {}};
+  const fetch = async url => {
+    calls.push(url);
+    return response(200, {...board.dataset, ...fixture});
+  };
+  class Option extends Control {
+    constructor(text, value) { super(); this.value = value; this.textContent = text; }
+  }
+  vm.runInNewContext(source, { document, window, fetch, Option, Intl, AbortController, URLSearchParams,
+    CustomEvent: class {}, Date: FixedDate });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(get("[data-prob-status]").textContent, /讀取失敗|讀取預測紀錄/);
+  return {get, calls};
+}
+
+async function testProspectiveCountsAndSelectedSlotAreNotInterchangeable() {
+  const {get, calls} = await forecastRuntime(false, {status: "available", historical_validation: {cohort: 9},
+    prospective_counts: {settled: 2, no_assumed_entry: 1}});
+  const slot = get("[data-prob-quality-slot]");
+  for (const value of ["09:05", "10:30", "12:00", "13:00"]) {
+    slot.value = value; await slot.dispatch("change");
+    const url = get("[data-prob-api]").href;
+    assert.equal(url, calls.at(-1));
+    assert.equal(new URL(url, "http://test").searchParams.get("intraday_slot"), value);
+    assert.match(get("[data-prob-evidence]").textContent, /全版本、全時點累計.*皆已結算 2 筆.*未假設進場 1 筆.*待結算 — 筆/);
+  }
+  const empty = await forecastRuntime(false, {status:"model_unavailable", npa_research:{forecasts:0}});
+  assert.match(empty.get("[data-npa-study]").querySelector("[data-npa-status]").textContent, /已記錄 0 筆.*—／— 筆.*尚無可用的 CORE 模型/);
+}
+
+async function testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults() {
+  const row = {target_session:"2026-12-14", data_cutoff:"2026-12-14T10:30:00+08:00", forecast:{}};
+  const {get} = await forecastRuntime(true, {status:"forecast_not_generated",
+    forecasts:{intraday:{...row, track:"current_preview", publication_mode:"manual_intraday_current"}},
+    preopen_research:{status:"available", record:{...row, target_session:"2026-12-11"}}});
+  const intraday = '[data-prob-label="intraday"]';
+  assert.match(get("[data-prob-status]").textContent, /尚待首筆排程預測/);
+  assert.match(get(intraday).textContent, /盤中試算/);
+  assert.doesNotMatch(get(intraday).textContent, /前瞻/);
+  const version = get("[data-opening-version]");
+  version.value = "preopen"; await version.dispatch("change");
+  assert.match(get('[data-prob-label="opening"]').textContent, /2026-12-11.*舊紀錄.*08:45/);
+  for (const [state, expected] of [["no_assumed_entry","未穿價，未假設進場"], ["price_only_settled","僅價格已結算"],
+    ["settled","已結算"], ["partial","部分已結算"], ["pending","前瞻驗證中"]]) {
+    const result = await forecastRuntime(true, {status:"available", forecasts:{intraday:{...row, settlement_status:state}}});
+    assert.ok(result.get(intraday).textContent.endsWith(" ／ " + expected));
+  }
+}
+
 
 (async () => {
   const closedRuntime = makeRuntime({ closedQuoteSymbols: new Set(["2330"]) });
@@ -694,7 +790,9 @@ async function testNoCalculatorRoutesInMarkupOrFrontend() {
   await testNextSessionRangeShowsDateAssumptionsAndSwitchesWithStock();
   await testDelayedOldRangeCannotOverwriteNewSelectedStock();
   await testNoCalculatorRoutesInMarkupOrFrontend();
-  process.stdout.write("frontend market regression checks passed (13 suites)\n");
+  await testProspectiveCountsAndSelectedSlotAreNotInterchangeable();
+  await testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults();
+  process.stdout.write("frontend market regression checks passed (15 suites)\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;

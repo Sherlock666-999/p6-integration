@@ -156,8 +156,10 @@ def _dot(weights: list[float], values: tuple[float, ...]) -> float:
     return sum(weight * value for weight, value in zip(weights, values))
 
 
-def _standardizer(train: list[ForecastSample]):
-    means = [mean(sample.features[column] for sample in train) for column in range(len(FEATURE_NAMES))]
+def _standardizer(train: list[ForecastSample], *, feature_count=len(FEATURE_NAMES)):
+    if any(len(sample.features) != feature_count for sample in train):
+        raise ValueError("Training feature dimension does not match")
+    means = [mean(sample.features[column] for sample in train) for column in range(feature_count)]
     scales = []
     for column, center in enumerate(means):
         scale = pstdev(sample.features[column] for sample in train)
@@ -197,9 +199,9 @@ def _fit_logistic(train: list[ForecastSample], means: list[float], scales: list[
     labels = [1.0 if sample.net_return > 0 else 0.0 for sample in train]
     if not labels or min(labels) == max(labels):
         return None
-    dimension = len(FEATURE_NAMES) + 1
+    dimension = len(means) + 1
     rows = [(1.0, *_scaled(sample, means, scales)) for sample in train]
-    parameters = [math.log((sum(labels) + 0.5) / (len(labels) - sum(labels) + 0.5))] + [0.0] * len(FEATURE_NAMES)
+    parameters = [math.log((sum(labels) + 0.5) / (len(labels) - sum(labels) + 0.5))] + [0.0] * len(means)
     for _ in range(35):
         gradient = [0.0] * dimension
         hessian = [[0.0] * dimension for _ in range(dimension)]
@@ -234,7 +236,7 @@ def _fit_ridge(train: list[ForecastSample], means: list[float], scales: list[flo
     targets = [float(getattr(sample, target_name)) for sample in train]
     if not targets:
         return None
-    dimension = len(FEATURE_NAMES) + 1
+    dimension = len(means) + 1
     gram = [[0.0] * dimension for _ in range(dimension)]
     cross = [0.0] * dimension
     for sample, target in zip(train, targets):

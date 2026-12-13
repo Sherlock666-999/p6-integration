@@ -1,0 +1,2 @@
+# Optional offline replay and research in addition to requirements.txt.
+numpy==2.2.6

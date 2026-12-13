@@ -150,7 +150,7 @@ def revision_against_prior(observation, prior):
         return observation
     metadata = observation.metadata()
     keys = ("evidence_sha256", "analysis_version", "claim_status", "evidence_level", "baseline_score",
-            "published_at", "source_url_sha256", "relation")
-    unchanged = all(prior[key] == metadata[key] for key in keys)
+            "published_at", "source_url_sha256", "relation", "event_topics")
+    unchanged = all(prior.get(key) == metadata.get(key) for key in keys)
     return replace(observation, revision=prior["revision"] if unchanged else
                    observation.revision + "." + _hash(prior["revision"]))

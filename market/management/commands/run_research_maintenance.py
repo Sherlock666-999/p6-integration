@@ -32,11 +32,15 @@ class Command(BaseCommand):
         parser.add_argument('--benchmark-exchange',choices=['TWSE','TPEX'])
         parser.add_argument('--price-source')
         parser.add_argument('--settle-entry-research',action='store_true',help='Also evaluate saved 2330 entry scores; no new source request.')
+        parser.add_argument('--retrain-ready',action='store_true',
+            help='After approved evaluation, check and fit qualified cash and forward adaptive research candidates; no model promotion.')
         mode=parser.add_mutually_exclusive_group()
         mode.add_argument('--dry-run',action='store_true');mode.add_argument('--execute',action='store_true')
 
     def handle(self,*args,**options):
         try:
+            if options['retrain_ready'] and not options['settle_entry_research']:
+                raise ValueError('Daily training requires the approved 2330 evaluation scope')
             if options['settle_entry_research'] and (
                 options['job_kind']!='evaluate' or options['exchange']!='TWSE'
                 or options['symbols']!=['2330'] or
@@ -58,12 +62,22 @@ class Command(BaseCommand):
                 profile=decode_profile(json.loads(raw.decode('utf-8-sig')))
             evaluation={key:options[key] for key in ('action_source','constraint_source','benchmark_symbol','benchmark_source','price_source')}
             evaluation.update(benchmark_exchange=options['benchmark_exchange'] or options['exchange'],profile=profile)
-            result=run_maintenance(*(kind(root/name) for name,kind in pairs),job_kind=options['job_kind'],
-                exchange=options['exchange'],symbols=options['symbols'],evaluation_options=evaluation,execute=options['execute'])
+            def maintenance(kind):
+                return run_maintenance(*(store(root/name) for name,store in pairs),job_kind=kind,
+                    exchange=options['exchange'],symbols=options['symbols'],evaluation_options=evaluation,execute=options['execute'])
+            try:
+                result=maintenance(options['job_kind'])
+            except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                if not options['settle_entry_research']:raise
+                # Even when the cash-label path is blocked, the distinct
+                # immutable entry-price archive must still be evaluated.
+                result=dict(status='failed',error_code='CASH_EVALUATION_UNAVAILABLE',
+                    requests=0,mysql_writes=0,models_trained=0,servable=False)
             if options['settle_entry_research']:
                 from market.services.research_2330_entry_settlement import run_settlement
                 try:
-                    result['entry_research_settlement']=run_settlement(root,execute=options['execute'])
+                    result['entry_research_settlement']=run_settlement(root,execute=options['execute'],
+                        reconcile_learning=options['retrain_ready'])
                 except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
                     result['entry_research_settlement']=dict(status='blocked_data',
                         missing=['entry_outcome_evidence_invalid'],requests=0,mysql_writes=0,fit_calls=0)
@@ -75,6 +89,29 @@ class Command(BaseCommand):
                 except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
                     result['entry_research_governance']=dict(status='blocked_evidence',
                         reasons=['entry_governance_input_unavailable'],requests=0,mysql_writes=0,fit_calls=0)
+
+            if options['retrain_ready']:
+                if result['status'] in {'evaluated_research_only','unchanged_inputs','no_inputs'}:
+                    try:
+                        result['daily_cash_candidate_training']=maintenance('retrain')
+                    except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
+                        result['daily_cash_candidate_training']=dict(status='blocked_data',
+                            missing=['cash_training_evidence_unavailable'],models_trained=0,servable=False)
+                else:
+                    result['daily_cash_candidate_training']=dict(status='deferred_evaluation_not_complete',
+                        models_trained=0,servable=False)
+                # Entry-price learning is a separate target, archive and gate.
+                # A cash-label failure does not invalidate retained price outcomes.
+                if result['entry_research_settlement']['status'] in {'evaluated_research_only','no_forward_scores'}:
+                    from market.services.research_2330_forward_adaptive_learning import run_forward_learning
+                    try:
+                        result['daily_adaptive_candidate_training']=run_forward_learning(root,execute=options['execute'])
+                    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error,ArithmeticError):
+                        result['daily_adaptive_candidate_training']=dict(status='blocked_data',fit_calls=0,
+                            missing=['forward_learning_evidence_unavailable'],servable=False)
+                else:
+                    result['daily_adaptive_candidate_training']=dict(status='deferred_entry_settlement_not_complete',
+                        fit_calls=0,servable=False)
             self.stdout.write(json.dumps(result,ensure_ascii=False))
             if result['status']=='failed':raise CommandError('Maintenance job failed; inspect generic local job status')
         except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,ArithmeticError):
