@@ -12,7 +12,7 @@ from market.services.bls_research_facts import SERIES
 from market.services.core_research_windows import TAIPEI
 from market.services.fed_policy_facts import METRIC as FED_METRIC, SOURCE_KEY as FOMC_KEY
 from market.services.news_intelligence import digest as news_digest, research_snapshot
-from market.services.news_intelligence_sources import SOURCES
+from market.services.news_intelligence_sources import COMPANY_ALIASES, SOURCES
 from market.services.news_probability_adjustment import (
     STRUCTURED_FEATURE_CONTRACT, TSMC_REVENUE_METRIC, Signal, clock, evaluate, evidence_scope,
     finite, fingerprint, matched_pair, news_signal, probability, research_preview,
@@ -253,8 +253,27 @@ def evidence_snapshot(path,record):
 
 def live_weights(path, market, symbol, now):
     """Use all confirmed observations at one clock, not the paginated reader feed."""
-    if (market,symbol)!=("TWSE","2330"):
+    if (market,symbol) not in COMPANY_ALIASES:
         return None
+    if (market,symbol)!=("TWSE","2330"):
+        # Descriptive evidence is not a fitted weight. No 2330 macro, earnings,
+        # SEC mapping or NPA model may become a prior for another company.
+        result=dict(as_of=now.isoformat(),coverage="unavailable",days=7,active_stories=None,
+                    announcements=None,positive=None,negative=None,applied_to_core=False)
+        if not Path(path).is_file():
+            return result
+        source=research_snapshot(path,market,symbol,now,days=7,confirmed=True)
+        health=_source_health({"twse-announcements","tpex-announcements"},source["source_attempts"],now)
+        if not health["twse-announcements"]:
+            return result
+        announcements=set()
+        for event in source["events"]:
+            if (event["market"],event["symbol"])!=(market,symbol):
+                return result
+            item=_npa_event(event,now,health)
+            if item and item["novel_information"] and item["claim_status"] in {"confirmed","reported","outlook"}:
+                announcements.add(item["story_id"])
+        return dict(result,coverage="uncalibrated",announcements=len(announcements) or None)
     record=dict(market=market,symbol=symbol,data_cutoff=now.isoformat(),forecast_type="opening")
     snapshot=evidence_snapshot(Path(path),record)
     result=dict(as_of=record["data_cutoff"],coverage=snapshot["coverage"],days=7,

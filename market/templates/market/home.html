@@ -4,18 +4,19 @@
 {% block content %}
 <main id="market-app" class="shell page-content" data-intraday-mode="{{ intraday_quote_mode }}" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
   <header class="masthead">
-    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">TWStock CORE</span></a>
-    <section class="lookup" aria-label="查詢股票">
-      <div class="search-wrap">
-        <label class="visually-hidden" for="stock-search">搜尋股票代碼或名稱</label>
-        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.75"/><path d="m15 15 5 5"/></svg>
-        <input id="stock-search" type="search" maxlength="50" autocomplete="off" placeholder="代碼或名稱" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-describedby="search-status">
-        <ul id="search-results" class="search-results" role="listbox" aria-label="股票搜尋結果" hidden></ul>
-      </div>
+    <a class="brand" id="market-link" href="{% url 'home' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">TWStock CORE</span></a>
+    <section class="lookup" aria-label="股票與行情">
+      <label class="visually-hidden" for="stock-select">選擇股票</label>
+      <select id="stock-select" autocomplete="off"{% if not stock_choices %} disabled{% endif %}>
+        {% for stock in stock_choices %}
+        <option value="{{ stock.symbol }}" data-market="{{ stock.market }}" data-name="{{ stock.name }}"{% if stock.symbol == selected_symbol and stock.market == selected_market %} selected{% endif %}>{{ stock.symbol }} {{ stock.name }}</option>
+        {% empty %}
+        <option value="" disabled>暫無可選股票</option>
+        {% endfor %}
+      </select>
       <button id="refresh-quote" class="icon-button" type="button" aria-label="更新目前行情" title="更新目前行情" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></svg></button>
     </section>
-    <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋上市、上櫃普通股。</p>
-    <a id="research-link" class="workspace-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">研究品質 <span aria-hidden="true">↗</span></a>
+    <a id="research-link" class="workspace-link" aria-label="研究品質" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}"><span>研究<span class="link-qualifier">品質</span></span><span aria-hidden="true">↗</span></a>
   </header>
   {% if readonly_acceptance %}
   <p id="readonly-acceptance-notice" class="status-line">唯讀模式 · 日線、基本面與新聞使用已保存資料。</p>
@@ -128,11 +129,11 @@
     </section>
       <section class="section-block hot-panel" aria-labelledby="hot-list-heading">
         <div class="section-heading">
-          <div><p class="eyebrow">最近可用日資料</p><h2 id="hot-list-heading">成交量排行</h2></div>
+          <div><p class="eyebrow">清單內股票 · 最新可用日線</p><h2 id="hot-list-heading">成交量排行</h2></div>
           <span class="source-tag">非盤中熱度</span>
         </div>
         <p id="hot-list-status" class="status-line" role="status" aria-live="polite">正在讀取已保存的成交量排名…</p>
-        <ol id="hot-list" class="hot-list" aria-label="最近日資料成交量排行"></ol>
+        <ol id="hot-list" class="hot-list" aria-label="清單內股票成交量排行"></ol>
       </section>
     </div>
     {% if ci_status_local %}{% include "market/_ci_status.html" %}{% endif %}
@@ -265,7 +266,7 @@
 {% endblock %}
 {% block scripts %}
 {% if ci_status_local %}<script defer src="{% static 'market/js/ci-status.js' %}?v=9f601f42530ea0e1"></script>{% endif %}
-<script defer src="{% static 'market/js/news-intelligence.js' %}?v=c8d7edc4a3a906ea"></script>
-<script defer src="{% static 'market/js/probabilistic.js' %}?v=3861ff9766d69bdf"></script>
-<script defer src="{% static 'market/js/app.js' %}?v=8793500a9b5c674e"></script>
+<script defer src="{% static 'market/js/news-intelligence.js' %}?v=a5bde4c5a20d5656"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=c53977ceb5872e0b"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=7f9ec99788cd211f"></script>
 {% endblock %}

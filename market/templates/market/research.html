@@ -11,19 +11,18 @@
     <h1 id="research-title">預測品質</h1>
     <p>查閱前瞻結算、歷史評估及模型紀錄。</p>
     <form class="research-lookup" action="{% url 'research' %}" method="get">
-      <label for="research-symbol">股票代碼
-        <input id="research-symbol" name="symbol" value="{{ research_symbol }}" maxlength="12" pattern="[A-Za-z0-9._\-]{1,12}" required>
-      </label>
-      <label for="research-market">市場
-        <select id="research-market" name="market">
-          <option value="TWSE"{% if research_market == 'TWSE' %} selected{% endif %}>上市</option>
-          <option value="TPEX"{% if research_market == 'TPEX' %} selected{% endif %}>上櫃</option>
+      <label for="research-symbol">選擇股票
+        <select id="research-symbol" name="symbol" autocomplete="off" required>
+          {% if not research_selection_valid %}<option value="" disabled selected>請選擇股票</option>{% endif %}
+          {% for stock in stock_choices %}
+          <option value="{{ stock.symbol }}"{% if research_selection_valid and stock.symbol == research_symbol and stock.market == research_market %} selected{% endif %}>{{ stock.symbol }} {{ stock.name }} · {% if stock.market == 'TPEX' %}上櫃{% else %}上市{% endif %}</option>
+          {% endfor %}
         </select>
       </label>
-      <button class="workspace-link" type="submit">查看研究</button>
+      <button class="workspace-link" type="submit"{% if not stock_choices %} disabled{% endif %}>查看研究</button>
     </form>
     {% if not research_selection_valid %}
-    <p class="status-line" data-tone="error" role="alert">請輸入有效股票代碼，並選擇上市或上櫃市場。</p>
+    <p class="status-line" data-tone="error" role="alert">此連結的股票或市場無效，請從清單選擇股票。</p>
     {% endif %}
   </section>
   {% if research_selection_valid %}
@@ -40,6 +39,6 @@
 {% if research_selection_valid %}
 <script defer src="{% static 'market/js/v3-status.js' %}?v=f3c8a65d29003023"></script>
 <script defer src="{% static 'market/vendor/chart.umd.min.js' %}"></script>
-<script defer src="{% static 'market/js/probabilistic.js' %}?v=3861ff9766d69bdf"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=c53977ceb5872e0b"></script>
 {% endif %}
 {% endblock %}

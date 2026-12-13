@@ -24,8 +24,14 @@ POLICY_VERSION = "news-intelligence-rights-v4"
 REVIEWED_DATE = "2026-12-06"
 # Market and code are a pair. Add reviewed symbols here for monthly-revenue
 # capture, rather than extending the shared classifier's vocabulary.
-REVENUE_SYMBOLS = {"TWSE": frozenset({"2330"})}
-COMPANY_ALIASES = {("TWSE","2330"): ("台積電", "臺積電", "TSMC", "Taiwan Semiconductor Manufacturing")}
+COMPANY_ALIASES = {
+    ("TWSE", "2330"): ("台積電", "臺積電", "TSMC", "Taiwan Semiconductor Manufacturing"),
+    ("TWSE", "2303"): ("聯電", "聯華電子", "UMC", "United Microelectronics"),
+    ("TWSE", "6770"): ("力積電", "力晶積成電子製造", "PSMC", "Powerchip Semiconductor Manufacturing"),
+    ("TWSE", "2454"): ("聯發科", "聯發科技", "MediaTek"),
+    ("TWSE", "3711"): ("日月光投控", "日月光投資控股", "ASE Technology Holding"),
+}
+REVENUE_SYMBOLS = {"TWSE": frozenset(s for market, s in COMPANY_ALIASES if market == "TWSE")}
 
 
 def rss(key, kind, *, enabled=True, reason="", interval=1800):

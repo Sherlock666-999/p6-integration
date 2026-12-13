@@ -5,10 +5,11 @@ import subprocess
 from unittest.mock import patch
 
 from django.conf import settings
-from django.test import Client
+from django.test import Client, override_settings
 import pytest
 
 
+@override_settings(P6_STOCK_UNIVERSE=(("2330", "TWSE", "台積電"), ("6488", "TPEX", "環球晶")))
 def test_v3_markup_keeps_rules_separate_and_has_no_javascript_fallback():
     with patch("django.db.backends.utils.CursorWrapper.execute", side_effect=AssertionError("HTML shell queried the database")):
         response = Client().get("/research/?symbol=6488&market=TPEX")
@@ -35,7 +36,7 @@ def test_invalid_research_selection_keeps_form_and_disables_lookup():
     response = client.get("/research/?symbol=<script>&market=bad")
     assert response.status_code == 400
     page = response.content.decode()
-    assert "請輸入有效股票代碼" in page and "v3-status.js" not in page
+    assert "請從清單選擇股票" in page and "v3-status.js" not in page
     assert "<script>" not in page
     assert client.post("/research/").status_code == 405
 

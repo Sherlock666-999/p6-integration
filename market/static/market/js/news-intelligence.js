@@ -24,7 +24,7 @@
       const status=facts.amendment ? "已辨識修訂申報" : "已辨識申報";
       const impact=event.relation==="direct" ?
         "目前只取得申報索引，沒有可比對的實績與事前預期。" :
-        "已確認供應鏈關係，但這份索引無法證明台積電取得新訂單或訂單減少。";
+        "已確認供應鏈關係，但這份索引無法證明本公司取得新訂單或訂單減少。";
       return {status,reason:`${facts.issuer} 提交${category}。${impact}`};
     }
     if (event.research_eligible===false) return {status:"僅供閱讀",reason:event.reason};

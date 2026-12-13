@@ -18,6 +18,7 @@ from market.services.holding_analysis import holding_payload
 from market.services.intraday_series import intraday_series_payload
 from market.services.next_day_range import next_session_range_payload
 from market.services.stock_evaluations import cached_entry_payload, cached_evaluation_payload
+from market.services.stock_universe import stock_choices
 from market.services.market_data import refresh_if_needed, retry_after_seconds
 
 _SYMBOL = re.compile(r"^[A-Za-z0-9._-]{1,12}$")
@@ -92,14 +93,21 @@ def intraday_hot_stocks(request):
     failed = _method(request, "GET")
     if failed:
         return failed
+    scopes = request.GET.getlist("scope")
+    if scopes and scopes != ["selected"]:
+        return error_response("INVALID_SCOPE", "不支援的排行範圍。", 400)
+    instruments = Q(instrument__exchange=Instrument.Exchange.TWSE)
+    if scopes:
+        instruments = Q()
+        for stock in stock_choices():
+            instruments |= Q(instrument__symbol=stock["symbol"], instrument__exchange=stock["market"])
     provider = OpenDataProvider()
     try:
         refresh_result = refresh_if_needed(provider=provider)
         eligible = DailyPrice.objects.filter(
-            source=provider.name,
+            instruments, source=provider.name,
             instrument__active=True,
             instrument__asset_type=Instrument.AssetType.ORDINARY_STOCK,
-            instrument__exchange=Instrument.Exchange.TWSE,
             volume_shares__isnull=False,
         )
         rank_date = eligible.aggregate(value=Max("trade_date"))["value"]
@@ -132,6 +140,15 @@ def intraday_hot_stocks(request):
     }, headers=headers)
 
 
+def _quote_instrument(symbol, market):
+    if market is None:
+        market = next((row["market"] for row in stock_choices() if row["symbol"] == symbol), None)
+    identity = {"exchange": market} if market else {}
+    return Instrument.objects.filter(
+        symbol=symbol, active=True, asset_type=Instrument.AssetType.ORDINARY_STOCK, **identity
+    ).order_by("exchange").first()
+
+
 def quote(request, symbol):
     failed = _method(request, "GET")
     if failed:
@@ -139,10 +156,12 @@ def quote(request, symbol):
     invalid = _symbol_error(symbol)
     if invalid:
         return invalid
+    markets = request.GET.getlist("market")
+    market = markets[0].strip().upper() if markets else None
+    if markets and (len(markets) > 1 or market not in {"TWSE", "TPEX"}):
+        return error_response("INVALID_MARKET", "請指定一個上市或上櫃市場。", 400)
     try:
-        instrument = Instrument.objects.filter(
-            symbol=symbol, active=True, asset_type=Instrument.AssetType.ORDINARY_STOCK
-        ).order_by("exchange").first()
+        instrument = _quote_instrument(symbol, market)
         if instrument is None:
             return error_response("INSTRUMENT_NOT_FOUND", "找不到可用的普通股標的。", 404)
         provider = OpenDataProvider()
@@ -181,10 +200,12 @@ def intraday_quote(request, symbol):
     invalid = _symbol_error(symbol)
     if invalid:
         return invalid
+    markets = request.GET.getlist("market")
+    market = markets[0].strip().upper() if markets else None
+    if markets and (len(markets) > 1 or market not in {"TWSE", "TPEX"}):
+        return error_response("INVALID_MARKET", "請指定一個上市或上櫃市場。", 400)
     try:
-        instrument = Instrument.objects.filter(
-            symbol=symbol, active=True, asset_type=Instrument.AssetType.ORDINARY_STOCK
-        ).order_by("exchange").first()
+        instrument = _quote_instrument(symbol, market)
         if instrument is None:
             return error_response("INSTRUMENT_NOT_FOUND", "找不到可用的普通股標的。", 404)
         result = get_intraday_quote(instrument)
@@ -456,13 +477,14 @@ def global_news(request):
             payload["news_intelligence"]=read_snapshot(cache,instrument.exchange,instrument.symbol,int(raw_limit))
         except (OSError,ValueError,sqlite3.Error):
             payload["news_intelligence"]={"status":"cache_unavailable","events":[]}
-        if (instrument.exchange,instrument.symbol)==("TWSE","2330"):
+        from market.services.news_intelligence_sources import COMPANY_ALIASES
+        if (instrument.exchange,instrument.symbol) in COMPANY_ALIASES:
             from market.services.core_v2_npa import live_weights
             from market.services.news_intelligence import utc_now
             try:
-                payload["news_intelligence"]["weights"]=live_weights(cache,"TWSE","2330",utc_now())
+                payload["news_intelligence"]["weights"]=live_weights(cache,instrument.exchange,instrument.symbol,utc_now())
             except (OSError,ValueError,KeyError,TypeError,OverflowError,sqlite3.Error):
-                payload["news_intelligence"]["weights"]={"coverage":"unavailable"}
+                payload["news_intelligence"]["weights"]={"coverage":"unavailable","applied_to_core":False}
     return _json(payload)
 
 

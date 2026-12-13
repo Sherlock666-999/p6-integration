@@ -12,10 +12,9 @@
   const realtimeEnabled = mode === "fugle" || mode === "fixture";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const api = {
-    search: "/api/v1/instruments/",
     quote: (symbol) => `/api/v1/quotes/${encodeURIComponent(symbol)}/`,
     realtime: (symbol) => `/api/v1/intraday/quotes/${encodeURIComponent(symbol)}/`,
-    hot: "/api/v1/intraday/hot/",
+    hot: "/api/v1/intraday/hot/?scope=selected",
     history: (symbol, market) => `/api/v1/history/${encodeURIComponent(symbol)}/?limit=60&market=${encodeURIComponent(market || "")}`,
     intradayCandles: (symbol, market) => `/api/v1/intraday/candles/${encodeURIComponent(symbol)}/?market=${encodeURIComponent(market || "")}`,
     holdings: (symbol, market) => `/api/v1/holdings/${encodeURIComponent(symbol)}/?market=${encodeURIComponent(market || "")}`,
@@ -25,7 +24,7 @@
   };
   const API_CLIENT_BUILD = "p6-holdings-intraday-20261119-v2";
   const ui = {
-    search: $("stock-search"), results: $("search-results"), searchStatus: $("search-status"),
+    stock: $("stock-select"),
     quoteTitle: $("quote-title"), quoteIdentityLabel: $("quote-identity-label"),
     quotePrice: $("quote-price"), quoteChange: $("quote-change"), quoteState: $("quote-market-state"),
     quoteStatus: $("quote-status"), quoteDetails: $("quote-details"), refreshQuote: $("refresh-quote"),
@@ -71,10 +70,10 @@
     marketIndexSummary: $("market-index-summary"), marketInstitutionalDate: $("market-institutional-date"),
   };
   const state = {
-    selected: null, quote: null, quoteStale: false, history: null, searchResults: [], activeOption: -1,
-    searchTimer: null, searchController: null, quoteController: null, historyController: null, newsController: null, entryController: null,
+    selected: null, quote: null, quoteStale: false, history: null,
+    quoteController: null, historyController: null, newsController: null, entryController: null,
     intradayController: null, holdingsController: null,
-    searchRequest: 0, quoteRequest: 0, historyRequest: 0, newsRequest: 0, entryRequest: 0, intradayRequest: 0, holdingsRequest: 0, rangeRequest: 0, quoteDetailNodes: new Map(),
+    quoteRequest: 0, historyRequest: 0, newsRequest: 0, entryRequest: 0, intradayRequest: 0, holdingsRequest: 0, rangeRequest: 0, quoteDetailNodes: new Map(),
     newsPollTimer: null, entryPollTimer: null, rangePollTimer: null, holdingsPollTimer: null,
     intradayPollTimer: null, rangeController: null,
     hotItems: [], hotQuotes: new Map(), hotErrors: new Map(), hotNodes: new Map(), hotEmpty: null,
@@ -289,125 +288,46 @@
     ui.quoteDetails.hidden = false;
   }
 
-  function closeSearch() {
-    ui.results.hidden = true;
-    ui.search.setAttribute("aria-expanded", "false");
-    ui.search.removeAttribute("aria-activedescendant");
-    state.activeOption = -1;
-  }
-
-  function renderSearch(items) {
-    ui.results.replaceChildren();
-    state.searchResults = items;
-    state.activeOption = -1;
-    items.forEach((item, index) => {
-      const option = document.createElement("li");
-      option.id = `stock-option-${index}`;
-      option.setAttribute("role", "option");
-      option.setAttribute("aria-selected", "false");
-      option.tabIndex = -1;
-      const name = document.createElement("span");
-      name.className = "search-result-name";
-      name.textContent = `${item.symbol} ${item.name}`;
-      const meta = document.createElement("span");
-      meta.className = "search-result-meta";
-      meta.textContent = `${item.exchange || "上市"} · 普通股`;
-      option.append(name, meta);
-      option.addEventListener("pointerdown", (event) => event.preventDefault());
-      option.addEventListener("click", () => selectInstrument(item));
-      ui.results.append(option);
-    });
-    ui.results.hidden = items.length === 0;
-    ui.search.setAttribute("aria-expanded", items.length ? "true" : "false");
-  }
-
-  async function search(query, id, controller) {
-    try {
-      const data = await fetchJson(`${api.search}?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-      if (id !== state.searchRequest || controller.signal.aborted) return;
-      if (!Array.isArray(data.results)) throw new Error("股票搜尋回應不完整。");
-      renderSearch(data.results.filter((row) => row && typeof row.symbol === "string" && typeof row.name === "string"));
-      setStatus(ui.searchStatus, state.searchResults.length ? `找到 ${state.searchResults.length} 檔股票，請選擇。` : "查無符合的上市或上櫃普通股。", state.searchResults.length ? "success" : "warning");
-    } catch (error) {
-      if (controller.signal.aborted || id !== state.searchRequest) return;
-      renderSearch([]);
-      setStatus(ui.searchStatus, error instanceof ApiFailure && error.code === "RATE_LIMITED"
-        ? `搜尋頻率已達上限，${error.retryAfter || "稍後"} 秒後再試。`
-        : "目前無法查詢股票清單，請稍後再試。", "error");
+  // Only choices rendered by Django can select or poll a stock. Ranking rows
+  // and browser history must match the configured symbol AND market.
+  const stocks = new Map();
+  for (const option of ui.stock.options) {
+    const { value: symbol, dataset: { market: exchange, name } } = option;
+    if (!option.disabled && symbol && name && ["TWSE", "TPEX"].includes(exchange)) {
+      stocks.set(symbol, { symbol, exchange, name });
     }
   }
+  const configured = (symbol, market) => {
+    const item = stocks.get(symbol);
+    return item && item.exchange === market ? item : null;
+  };
+  const initialStock = configured(app.dataset.defaultSymbol, app.dataset.defaultMarket) || stocks.values().next().value;
 
-  function clearSelection() {
-    state.selected = null;
-    state.officialDay = null;
-    document.dispatchEvent(new CustomEvent("core:instrument", {detail: null}));
-    stopMarketAnalysis();
-    if (researchLink) researchLink.href = "/research/";
-    state.quote = null;
-    state.quoteStale = false;
-    state.history = null;
-    state.pollDue.clear();
-    ui.refreshQuote.disabled = true;
-    if (state.quoteController) state.quoteController.abort();
-    if (state.historyController) state.historyController.abort();
-    if (state.rangeController) state.rangeController.abort();
-    if (state.rangePollTimer) window.clearTimeout(state.rangePollTimer);
-    state.quoteRequest += 1;
-    state.historyRequest += 1;
-    renderQuote();
-    clearHistoryView("選擇股票後載入真實日線資料。");
-    scheduleQuotePoll();
-  }
-
-  function onSearchInput() {
-    if (state.searchTimer) window.clearTimeout(state.searchTimer);
-    if (state.searchController) state.searchController.abort();
-    state.searchRequest += 1;
-    closeSearch();
-    clearSelection();
-    const query = ui.search.value.trim();
-    if (!query) {
-      renderSearch([]);
-      setStatus(ui.searchStatus, "輸入代碼或名稱搜尋上市、上櫃普通股。");
+  function selectInstrument(row, { push = true } = {}) {
+    const instrument = configured(row?.symbol, row?.exchange);
+    if (!instrument) {
+      ui.stock.value = state.selected?.symbol || "";
       return;
     }
-    if (query.length > 50) {
-      setStatus(ui.searchStatus, "搜尋內容最多 50 個字元。", "error");
-      return;
+    ui.stock.value = instrument.symbol;
+    const url = new URL(location.href);
+    url.searchParams.set("symbol", instrument.symbol);
+    url.searchParams.set("market", instrument.exchange);
+    if (url.href !== location.href) {
+      if (push) history.pushState(null, "", url);
+      else history.replaceState(null, "", url);
     }
-    setStatus(ui.searchStatus, "正在搜尋…");
-    const id = state.searchRequest;
-    state.searchTimer = window.setTimeout(() => {
-      const controller = new AbortController();
-      state.searchController = controller;
-      search(query, id, controller);
-    }, 250);
-  }
-
-  function setActiveOption(index) {
-    const options = Array.from(ui.results.querySelectorAll('[role="option"]'));
-    if (!options.length) return;
-    state.activeOption = (index + options.length) % options.length;
-    options.forEach((option, i) => option.setAttribute("aria-selected", String(i === state.activeOption)));
-    ui.search.setAttribute("aria-activedescendant", options[state.activeOption].id);
-    options[state.activeOption].scrollIntoView({ block: "nearest" });
-  }
-
-  function selectInstrument(instrument) {
-    closeSearch();
+    if (state.selected === instrument) return;
     stopMarketAnalysis();
     if (state.holdingsPollTimer) window.clearTimeout(state.holdingsPollTimer);
     if (state.intradayPollTimer) window.clearTimeout(state.intradayPollTimer);
-    ui.search.value = instrument.symbol;
-    if (state.selected?.symbol !== instrument.symbol || state.selected?.exchange !== instrument.exchange) {
-      state.officialDay = null;
-    }
+    state.officialDay = null;
+    state.probabilisticForecast = null;
     state.selected = instrument;
     document.dispatchEvent(new CustomEvent("core:instrument", {detail: {symbol: instrument.symbol, market: instrument.exchange}}));
-    if (researchLink) {
-      researchLink.href = "/research/?" + new URLSearchParams({
-        symbol: instrument.symbol, market: instrument.exchange,
-      });
+    const params = new URLSearchParams({ symbol: instrument.symbol, market: instrument.exchange });
+    for (const link of [researchLink, $("market-link")]) {
+      if (link) link.search = params.toString();
     }
     state.quote = null;
     state.quoteStale = false;
@@ -425,10 +345,10 @@
     ui.refreshQuote.disabled = false;
     renderQuote();
     clearHistoryView("正在載入來源日線…");
+    renderEntry({});
     renderNextRange(null);
     setStatus(ui.quoteStatus, "正在向行情來源查詢最後成交價…");
     state.pollDue.set(instrument.symbol, Date.now());
-    renderHoldings(null);
     loadHistory(instrument.symbol, instrument.exchange);
     loadHoldings(instrument.symbol, instrument.exchange);
     if (state.period === "intraday") loadIntraday(instrument.symbol, instrument.exchange);
@@ -521,10 +441,11 @@
       if (!Array.isArray(data.results) || data.results.length > 5) throw new Error("成交量排名回應不完整。");
       const seen = new Set();
       state.hotItems = data.results.filter((item) => {
-        if (typeof item?.symbol !== "string" || seen.has(item.symbol) || !Number.isInteger(item.volume_shares)) return false;
+        if (!configured(item?.symbol, item?.exchange) || seen.has(item.symbol) ||
+            !Number.isSafeInteger(item.volume_shares) || item.volume_shares < 0) return false;
         seen.add(item.symbol);
         return true;
-      }).map((item) => ({ ...item, rank_date: data.rank_date }));
+      }).map((item) => ({ ...item, ...stocks.get(item.symbol), rank_date: data.rank_date }));
       renderHot();
       const stale = ["failed", "provider_cooldown", "busy", "lease_lost"].includes(data.refresh_status);
       setStatus(ui.hotStatus, data.rank_date
@@ -1272,6 +1193,12 @@
 
   function describeNewsWeights(w) {
     if (!w) return null;
+    if (w.coverage === "uncalibrated") return {
+      label:"新聞未納入預測",
+      detail:Number.isSafeInteger(w.announcements) && w.announcements >= 0
+        ? `近 7 日已確認 ${w.announcements} 件公告。` : "近 7 日尚無可確認的公告資料。",
+      reason:"本股新聞權重尚未驗證，公告件數不代表股價方向。"
+    };
     if (w.coverage !== "usable") return {
       label:"新聞方向待確認", detail:"缺少可核對的最新來源。", reason:"暫不計分，資料缺漏不代表中性。"
     };
@@ -1318,7 +1245,8 @@
     if (weightSummary) {
       ui.newsOverviewSentiment.textContent = weightSummary.label;
       ui.newsOverviewReason.textContent = weightSummary.detail;
-      ui.newsOverviewEvidenceLabel.textContent = "新聞如何加權";
+      ui.newsOverviewEvidenceLabel.textContent = payload.news_intelligence.weights.coverage === "uncalibrated"
+        ? "為何未納入預測" : "新聞如何加權";
       ui.newsOverviewEvidenceReason.textContent = weightSummary.reason;
     } else if (payload.news_intelligence?.sources?.length) {
       ui.newsOverviewSentiment.textContent = currentNews.length ? `已保存 ${currentNews.length} 件關聯事件` : "本股方向待確認";
@@ -1497,7 +1425,8 @@
   }
 
   async function loadNews(symbol, { silent = false } = {}) {
-    const market = state.selected?.symbol === symbol ? state.selected.exchange : "";
+    if (state.selected?.symbol !== symbol) return;
+    const market = state.selected.exchange;
     if (state.newsPollTimer) {
       window.clearTimeout(state.newsPollTimer);
       state.newsPollTimer = null;
@@ -1507,18 +1436,22 @@
     const controller = new AbortController();
     state.newsController = controller;
     if (!silent) {
-    document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:null}));
-    ui.newsOverallLabel.textContent = "載入中";
-    ui.newsOverallReason.textContent = "正在讀取已保存的新聞與分析。";
-    ui.newsOverviewSentiment.textContent = "載入中";
-    ui.newsOverviewReason.textContent = "正依所選股票更新新聞情緒。";
-    ui.newsSyncStatus.textContent = "最近成功同步時間：讀取中";
-    ui.newsErrorStatus.hidden = true;
-    ui.newsFeed.replaceChildren();
-    const loading = document.createElement("p");
-    loading.className = "news-empty";
-    loading.textContent = "正在載入已保存新聞。";
-    ui.newsFeed.append(loading);
+      document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:null}));
+      ui.newsOverallLabel.textContent = "載入中";
+      ui.newsOverallReason.textContent = "正在讀取已保存的新聞與分析。";
+      ui.newsOverviewSentiment.textContent = "載入中";
+      ui.newsOverviewReason.textContent = "正依所選股票更新新聞情緒。";
+      ui.newsSyncStatus.textContent = "最近成功同步時間：讀取中";
+      ui.newsErrorStatus.hidden = true;
+      ui.newsErrorStatus.textContent = "";
+      ui.newsSourceStatus.replaceChildren();
+      ui.newsOverviewEvidenceLabel.textContent = ui.newsEvidenceLabel.textContent = "新聞證據：待評估";
+      ui.newsOverviewEvidenceReason.textContent = ui.newsEvidenceReason.textContent = "等待本股新聞資料。";
+      ui.newsFeed.replaceChildren();
+      const loading = document.createElement("p");
+      loading.className = "news-empty";
+      loading.textContent = "正在載入已保存新聞。";
+      ui.newsFeed.append(loading);
     }
     try {
       const payload = await fetchJson(api.news(symbol, market), { signal: controller.signal });
@@ -1980,7 +1913,13 @@
     });
     document.querySelectorAll("[data-open-tab]").forEach((button) => button.addEventListener("click", () => activateTab(button.dataset.openTab, { focus: true })));
     window.addEventListener("hashchange", () => activateTab(location.hash.slice(1), { push: false }));
-    window.addEventListener("popstate", () => activateTab(location.hash.slice(1), { push: false }));
+    window.addEventListener("popstate", () => {
+      const query = new URLSearchParams(location.search);
+      const stock = query.getAll("symbol").length === 1 && query.getAll("market").length === 1
+        ? configured(query.get("symbol"), query.get("market")) : null;
+      selectInstrument(stock || initialStock, { push: false });
+      activateTab(location.hash.slice(1), { push: false });
+    });
     const initial = panelsTabFromHash(location.hash) || "overview";
     activateTab(initial, { push: false });
     reduceMotion.addEventListener?.("change", (event) => { if (event.matches && state.animation) state.animation.cancel(); });
@@ -2042,14 +1981,10 @@
     if (stage && "ResizeObserver" in window) new ResizeObserver(drawChart).observe(stage);
   }
 
-  ui.search.addEventListener("input", onSearchInput);
-  ui.search.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" && !ui.results.hidden) { event.preventDefault(); setActiveOption(state.activeOption + 1); }
-    else if (event.key === "ArrowUp" && !ui.results.hidden) { event.preventDefault(); setActiveOption(state.activeOption < 0 ? state.searchResults.length - 1 : state.activeOption - 1); }
-    else if (event.key === "Enter" && state.activeOption >= 0 && state.searchResults[state.activeOption]) { event.preventDefault(); selectInstrument(state.searchResults[state.activeOption]); }
-    else if (event.key === "Escape") closeSearch();
+  ui.stock.addEventListener("change", () => selectInstrument(stocks.get(ui.stock.value)));
+  window.addEventListener("pageshow", () => {
+    if (state.selected) ui.stock.value = state.selected.symbol;
   });
-  ui.search.addEventListener("blur", () => window.setTimeout(closeSearch, 120));
   ui.refreshQuote.addEventListener("click", () => {
     if (!state.selected) return;
     if (realtimeEnabled) {
@@ -2113,26 +2048,13 @@
   });
   initTabs();
   initChart();
-  loadHot();
-  const initialSymbol = app.dataset.defaultSymbol || "2330";
-  const initialMarket = app.dataset.defaultMarket || "TWSE";
-  if (initialSymbol === "2330" && initialMarket === "TWSE") {
-    selectInstrument({ symbol: "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
+  if (initialStock) {
+    loadHot();
+    selectInstrument(initialStock, { push: false });
   } else {
-    const generation = state.searchRequest;
-    ui.search.value = initialSymbol;
-    fetchJson(api.search + "?q=" + encodeURIComponent(initialSymbol)).then((data) => {
-      if (state.searchRequest !== generation || state.selected) return;
-      const instrument = data.results?.find((row) => row.symbol === initialSymbol && row.exchange === initialMarket);
-      if (instrument) selectInstrument(instrument);
-      else {
-        clearSelection();
-        setStatus(ui.quoteStatus, "找不到指定市場的股票，請重新搜尋。", "warning");
-      }
-    }).catch((error) => {
-      if (state.searchRequest !== generation || state.selected) return;
-      clearSelection();
-      setStatus(ui.quoteStatus, apiFailureText("股票", error), "error");
-    });
+    ui.stock.disabled = true;
+    renderQuote();
+    setStatus(ui.quoteStatus, "暫無可選股票。", "warning");
+    setStatus(ui.hotStatus, "等待股票清單。");
   }
 })();

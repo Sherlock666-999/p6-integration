@@ -83,7 +83,8 @@ def test_market_frontend_uses_safe_dom_and_only_market_api_routes():
     source = (settings.BASE_DIR / "market" / "static" / "market" / "js" / "app.js").read_text(encoding="utf-8")
     assert "textContent" in source
     assert "innerHTML" not in source
-    assert "/api/v1/instruments/" in source
+    assert "/api/v1/instruments/" not in source
+    assert "/api/v1/intraday/hot/?scope=selected" in source
     assert "/api/v1/intraday/quotes/" in source
     assert "/api/v1/intraday/analysis/" in source
     assert "/api/v1/intraday/hot/" in source
