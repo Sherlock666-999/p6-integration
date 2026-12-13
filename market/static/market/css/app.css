@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
@@ -13,7 +13,7 @@
   --hover: #242424;
   --divider: #303030;
   --edge: #484848;
-  --muted: #909090;
+  --muted: #A3A3A7;
   --secondary: #B5B5B5;
   --text: #E5E5E5;
   --numeric: #F5F5F5;
@@ -391,220 +391,358 @@ h1, h2, h3, p { margin-top: 0; }
 .probability-desk > .section-heading { align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; }
 .probability-desk > .section-heading h2 { font-size: clamp(1.15rem,2vw,1.5rem); }
 .probability-desk [data-prob-status] { margin: 0; }
-.forecast-board {
+/* CORE market desk. Keep quote provenance, forecasts and historical studies distinct. */
+#market-app {
+  --gutter: clamp(1rem, 2.1vw, 1.875rem);
+  --desk-line: #353537;
+  --desk-muted: #b6b6bc;
+  --desk-ink: #f5f5f7;
+  --desk-surface: #171719;
+  --desk-gap: clamp(.9rem, 1.55vw, 1.4rem);
+  --desk-radius: clamp(1rem, 1.8vw, 1.5rem);
+  max-width: 1296px;
+  padding-top: .65rem;
+  font-variant-numeric: tabular-nums;
+}
+#market-app :is(.brand, .workspace-link, .text-link, summary) { min-height: 44px; }
+#market-app .masthead {
   display: grid;
-  grid-template-columns: minmax(0,1.12fr) minmax(0,1fr);
-  border: 1px solid var(--divider);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--base);
-}
-.forecast-board > .probability-panel { padding: clamp(1rem,2.7vw,2.3rem); }
-.forecast-open { background: linear-gradient(135deg,var(--surface-raised),var(--surface) 47%); }
-.forecast-intraday { border-inline-start: 1px solid var(--divider); }
-.forecast-board h3 { font-size: 1.06rem; font-weight: 670; }
-.forecast-opening-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; }
-.forecast-opening-head select { max-width: 100%; min-height: 44px; font-size: .8rem; }
-.opening-prices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .35rem 1rem; }
-.trading-workspace .opening-prices .forecast-hero { display: block; font-variant-numeric: tabular-nums; }
-.trading-workspace .opening-prices .forecast-hero[hidden] { display: none; }
-.trading-workspace .opening-prices .forecast-hero strong { font-size: clamp(1.5rem,2.15vw,2.2rem); }
-.forecast-board [data-prob-label] { margin: .3rem 0 1.15rem; overflow-wrap: anywhere; min-height: 1.5em; }
-.forecast-hero { color: var(--secondary); font-size: .83rem; min-height: 8.1rem; }
-.forecast-hero > div { display: flex; align-items: baseline; gap: .55rem; margin: .15rem 0 .2rem; }
-.forecast-hero strong {
-  color: var(--numeric);
-  font-size: clamp(2.55rem,5.4vw,4.65rem);
-  line-height: 1.04;
-  font-weight: 640;
-  letter-spacing: -.06em;
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.forecast-intraday .forecast-hero strong { font-size: clamp(2.3rem,4.55vw,3.85rem); }
-.forecast-hero small { font-size: .9rem; }
-.probability-desk.is-loading .forecast-hero strong {
-  display: inline-block;
-  width: 3.1ch;
-  border-radius: 4px;
-  height: .82em;
-  color: transparent;
-  background: var(--divider);
-}
-.forecast-interval { min-height: 6.15rem; margin: .15rem 0 .2rem; }
-.forecast-interval figcaption {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: .2rem .75rem;
-  color: var(--secondary);
-  font-size: .83rem;
-}
-.forecast-interval figcaption span { color: var(--numeric); font-weight: 620; }
-.forecast-rail { position: relative; height: 3.25rem; margin-inline: 1.15rem; }
-.forecast-rail::before, .forecast-rail > span {
-  position: absolute;
-  top: 50%;
-  border-radius: 2px;
-  content: "";
-  transform: translateY(-50%);
-}
-.forecast-rail::before { inset-inline: 0; background: var(--edge); height: 1px; }
-.forecast-rail > span {
-  left: var(--band-left);
-  width: var(--band-width);
-  min-width: 1px;
-  height: 11px;
-  background: #888;
-  transition: left 300ms ease, width 300ms ease;
-}
-.forecast-rail button {
-  position: absolute;
-  left: var(--marker);
-  top: 0;
-  transform: translateX(-50%);
-  width: 44px;
-  height: 26px;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
+  grid-template-columns: max-content minmax(0,29rem) max-content;
+  gap: 1rem;
   border: 0;
-  background: transparent;
 }
-.forecast-rail button[data-open-marker="reference"] { top: 26px; }
-.forecast-rail button[data-open-marker="actual"] { top: 13px; width: 24px; z-index: 1; }
-.forecast-rail button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.forecast-rail button::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 2px; height: 16px; background: var(--accent); }
-.forecast-rail button[data-open-marker="reference"]::after {
-  top: 0; background: transparent; border-left: 2px dashed var(--secondary);
+#market-app .brand { min-width: 44px; justify-self: start; white-space: nowrap; font-weight: 670; font-size: 1.05rem; letter-spacing: -.02em; }
+#market-app .brand-mark {
+  background: linear-gradient(148deg,#f4f4f6,#aaaab0);
+  color: #111;
+  border: 1px solid #f1f1f2;
+  font-weight: 800;
+  font-size: 1.05rem;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 3px #fafafa45;
 }
-.forecast-rail button[data-open-marker="actual"]::after { bottom: 9px; width: 8px; height: 8px; transform: translateX(-50%) rotate(45deg); }
-.forecast-marker-readout { margin: 0; color: var(--secondary); font-size: .76rem; }
-.forecast-timeline {
-  min-height: 6.15rem;
+#market-app .workspace-link { justify-self: end; padding: 0 .9rem; border-radius: 22px; white-space: nowrap; }
+#market-app .lookup { margin: 0; width: 100%; gap: .5rem; }
+#market-app .search-wrap { min-width: 0; }
+#market-app .lookup :is(input, .icon-button) { background: #18181a; border-color: #353537; border-radius: .85rem; }
+#market-app .lookup input { min-width: 0; padding-inline-start: 2.65rem; color: var(--desk-ink); }
+#market-app .lookup input::placeholder { color: #a2a2a7; }
+#market-app .icon-button { display: grid; place-items: center; width: 46px; flex: none; }
+#market-app .lookup svg { height: 20px; width: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+#market-app .search-icon { top: 50%; transform: translateY(-50%); }
+#market-app .search-results { border-radius: .875rem; }
+#market-app .search-results li { border-radius: .65rem; }
+#market-app > .tabs { overflow: visible; gap: 1.45rem; padding: .25rem 0; margin-top: .1rem; }
+#market-app .tab-button {
+  min-width: 44px; min-height: 44px; position: relative; white-space: nowrap;
+  padding: 0 .3rem;
+  font-size: .94rem;
+  border: 0; border-radius: .5rem;
+  color: var(--desk-muted);
+}
+#market-app .tab-button[aria-selected="true"] { color: var(--desk-ink); font-weight: 650; }
+#market-app .tab-button::after {
+  position: absolute; content: ""; bottom: -.25rem; inset-inline: .1rem;
+  border-radius: 2px; height: 2px;
+  background: var(--desk-ink); opacity: 0;
+}
+#market-app .tab-button[aria-selected="true"]::after { opacity: 1; }
+.short-tab { display: none; }
+
+/* Title and trade price share the baseline. Technical receipt fields stay one disclosure away. */
+#market-app > .quote-hero {
+  align-items: end;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas: "title last" "state change" "status status" "trace trace";
+  padding: 1.1rem 0 0;
+  gap: .08rem 1rem;
+}
+#market-app .quote-identity { grid-area: title; }
+#market-app .quote-last { grid-area: last; }
+#market-app .quote-identity h1, #market-app .quote-price {
+  color: var(--desk-ink); font-size: clamp(1.5rem, 2.8vw, 2.5rem);
+  line-height: 1.22; font-weight: 650; letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+#market-app :is(.quote-label,.quote-identity .eyebrow) { color: var(--desk-muted); margin: 0 0 .18rem; font-size: .8rem; letter-spacing: .025em; }
+#quote-market-state { grid-area: state; align-self: start; color: var(--desk-muted); font-size: .875rem; }
+#market-app #quote-change { grid-area: change; text-align: right; max-width: none; font-size: .94rem; overflow-wrap: anywhere; }
+#quote-status { grid-area: status; margin: .4rem 0; font-size: .875rem; overflow-wrap: anywhere; }
+#quote-status[data-tone="success"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.quote-trace { grid-area: trace; min-width: 0; }
+.quote-trace > summary {
+  list-style: none;
   display: flex;
-  align-items: start;
   flex-wrap: wrap;
-  gap: .45rem .75rem;
-  margin: .15rem 0 .2rem;
+  align-items: center;
+  gap: .15rem 1rem;
+  padding-block: .35rem;
+  color: var(--muted);
+  font-size: .8125rem;
+  cursor: pointer;
 }
-.forecast-timeline label { display: grid; gap: .35rem; font-size: .8rem; color: var(--secondary); max-width: 100%; }
-.forecast-timeline select, .forecast-timeline button {
-  max-width: 100%;
-  padding: .4rem .65rem;
-  min-height: 44px;
-  color: var(--text);
-  background: var(--surface-raised);
-  border: 1px solid var(--edge);
-  border-radius: 5px;
+.quote-trace > summary::-webkit-details-marker { display: none; }
+.quote-trace .quote-source { margin: 0; display: inline-flex; align-items: center; gap: .55rem; min-width: 0; overflow-wrap: anywhere; }
+.quote-trace .live-indicator { flex: none; }
+.trace-toggle { margin-left: auto; color: var(--desk-muted); display: inline-flex; gap: .6rem; align-items: center; }
+.trace-toggle::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); margin-right: .3rem; }
+.quote-trace[open] .trace-toggle::after { transform: rotate(225deg); }
+.quote-trace .quote-meta { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .65rem 2rem; padding: .9rem 0; margin: 0; }
+.quote-trace .quote-meta div { justify-content: space-between; font-size: .83rem; }
+
+/* The DOM and visual reading order are identical at all breakpoints. */
+#market-app > #panel-overview { padding-top: 0; }
+.market-layout.trading-workspace {
+  grid-template-columns: minmax(0,1.75fr) minmax(0,1fr);
+  grid-template-areas: "forecast forecast" "chart summary";
+  gap: var(--desk-gap); align-items: start;
 }
-.forecast-timeline button { margin-top: 1.6rem; }
-.forecast-details { border-top: 1px solid var(--divider); }
-.forecast-details summary { min-height: 44px; padding-block: .65rem; color: var(--secondary); font-size: .82rem; cursor: pointer; }
-.forecast-details[open] > :not(summary) { animation: forecast-reveal 220ms ease-out; }
-@keyframes forecast-reveal { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.trading-workspace .probability-desk { grid-area: forecast; margin: 0; }
+.trading-workspace .chart-section { grid-area: chart; min-width: 0; margin: 0; }
+.trading-workspace .overview-bars { grid-area: summary; }
+.trading-workspace .overview-bars .ohlc-summary { margin-block: 1.25rem; grid-template-columns: repeat(3,minmax(0,1fr)); row-gap: 1rem; }
+.trading-workspace .ohlc-summary div:nth-child(4) { border: 0; padding-left: 0; }
+.trading-workspace .ohlc-summary dd { overflow-wrap: anywhere; }
+.trading-workspace .section-block, .supplementary-workspace .hot-panel {
+  border-radius: var(--desk-radius);
+  padding: var(--gutter);
+  background: #131315;
+  border-color: #2d2d30;
+}
+.trading-workspace .chart-section .chart-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.trading-workspace .chart-help > summary { display: list-item; padding-block: .65rem; color: var(--desk-muted); cursor: pointer; font-size: .875rem; }
+.trading-workspace :is(.chart-heading, .overview-bars .section-heading) { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.trading-workspace :is(.chart-readout, .chart-source, .chart-key-help, .chart-legend, .source-tag) { font-size: .81rem; }
+.trading-workspace .source-tag { border-radius: .4rem; overflow-wrap: anywhere; white-space: normal; }
+.trading-workspace .chart-window { display: grid; min-width: 0; gap: .25rem; color: var(--desk-muted); }
+.trading-workspace .chart-window[hidden], [data-forecast-chart-key][hidden] { display: none; }
+.trading-workspace :is(.chart-window select,.forecast-opening-head select,[data-open-forecast-chart]) {
+  min-height: 44px; max-width: 100%; min-width: 0;
+  background: #242427; border: 1px solid #434347; border-radius: .8rem;
+  font: inherit; font-size: .875rem; padding: .3rem .7rem; color: var(--desk-ink);
+}
+.trading-workspace .segmented { display: inline-flex; gap: .5rem; padding: .125rem; border: 1px solid var(--desk-line); background: #0d0d0f; border-radius: .875rem; }
+.trading-workspace .segmented button {
+  min-height: 44px; min-width: 44px; padding-inline: .625rem;
+  border-radius: .69rem; color: var(--desk-muted);
+  font-size: .88rem; white-space: nowrap;
+}
+.trading-workspace .segmented button[aria-pressed="true"] { color: #111; font-weight: 650; background: var(--desk-ink); }
+.trading-workspace :is(#chart-title,#intraday-title) { scroll-margin-block-start: 2rem; }
+.supplementary-workspace { margin-top: var(--desk-gap); align-items: start; }
+.supplementary-workspace .summary-strip { grid-template-columns: minmax(0,1fr); margin: 0; }
+
+.trading-workspace .probability-desk > .section-heading {
+  align-items: center; justify-content: flex-start; margin-bottom: .55rem;
+}
+.trading-workspace .section-heading h2 { letter-spacing: -.02em; font-weight: 620; font-size: 1.16rem; }
+.trading-workspace [data-prob-status]:empty { display: none; }
+.trading-workspace [data-prob-status] { font-size: .86rem; color: var(--desk-muted); }
+.forecast-tools { margin-left: auto; display: inline-flex; gap: .5rem; }
+.forecast-tools button {
+  border: 0; background: transparent; color: var(--desk-muted);
+  padding: 0 .25rem; min-height: 44px; font-size: .875rem; border-radius: .5rem;
+}
+.forecast-tools [data-desk-jump="intraday-title"] { display: none; }
+.forecast-board { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--desk-gap); }
+.forecast-board > .probability-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(.8rem,1.3vw,1.25rem) var(--gutter) .55rem;
+  border: 1px solid var(--desk-line);
+  border-radius: var(--desk-radius);
+  background: linear-gradient(145deg, #212124 0%, var(--desk-surface) 47%, #141416);
+  box-shadow: inset 0 1px #ffffff08;
+}
+.forecast-opening-head { display: flex; gap: .5rem; justify-content: space-between; align-items: center; min-height: 44px; flex-wrap: wrap; }
+.forecast-opening-head h3 { color: var(--desk-ink); font-size: clamp(1.15rem,1.8vw,1.45rem); font-weight: 640; letter-spacing: -.018em; }
+.forecast-opening-head select:disabled { color: var(--desk-muted); opacity: 1; }
+.forecast-board [data-prob-label] {
+  line-height: 1.5; font-size: .85rem; margin: .4rem 0 .9rem;
+  display: flex; flex-wrap: wrap; gap: .15rem 1rem; color: var(--desk-muted); overflow-wrap: anywhere;
+}
+.forecast-board [data-prob-label][data-tone="warning"] { color: #f1c586; }
+.forecast-stamp { color: var(--desk-muted); }
+.opening-prices, .forecast-comparison {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .6rem 1rem; align-items: baseline; margin: 0;
+}
+.opening-prices:not(:has([data-opening-comparison]:not([hidden]))) { grid-template-columns: minmax(0,1fr); }
+.forecast-hero, .forecast-comparison dt { font-size: .9rem; color: var(--desk-muted); min-width: 0; }
+.forecast-hero > div { display: flex; align-items: baseline; gap: .4rem; margin-block: .25rem .15rem; flex-wrap: wrap; }
+.forecast-hero strong, .forecast-comparison dd {
+  margin: 0; font-weight: 640; color: var(--desk-ink); font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere; line-height: 1.18; letter-spacing: -.035em;
+}
+.forecast-hero strong, .forecast-comparison > :first-child dd { font-size: clamp(2rem,3.6vw,3.25rem); }
+.forecast-hero small { font-size: .88rem; color: var(--desk-muted); }
+.forecast-comparison dd { margin-top: .25rem; }
+.forecast-comparison .price-unit { margin-inline-start: .15rem; font-size: .88rem; letter-spacing: normal; font-weight: 400; color: var(--desk-muted); }
+[data-opening-comparison] strong, .forecast-comparison > :nth-child(2) dd {
+  font-size: clamp(1.25rem, 2.3vw, 2.1rem); color: #dbdbdf;
+}
+.forecast-comparison > :nth-child(n+3) dd { font-size: 1.15rem; letter-spacing: -.018em; }
+.forecast-hero > span:last-child { font-size: .85rem; line-height: 1.5; }
+.probability-desk.is-loading .forecast-hero strong { display: inline-block; width: 3.1ch; height: .82em; border-radius: .3rem; color: transparent; background: var(--divider); }
+.forecast-timeline { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-top: .9rem; justify-content: space-between; }
+.forecast-timeline .status-line { margin: 0; color: var(--desk-muted); }
+
+/* Price locations can coincide. Keep the glyphs on the scale and give each a separate target. */
+.forecast-interval { margin: .95rem 0 .2rem; }
+.forecast-interval figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .15rem .75rem; color: var(--desk-muted); font-size: .875rem; }
+.forecast-interval figcaption span { color: var(--desk-ink); font-weight: 600; }
+.forecast-track { position: relative; margin: .25rem 0 .3rem; height: 1.65rem; }
+.forecast-track::before, .forecast-track [data-open-band] { content: ""; position: absolute; top: 50%; transform: translateY(-50%); border-radius: 4px; }
+.forecast-track::before { inset-inline: 0; height: 2px; background: #48484c; }
+.forecast-track [data-open-band] { left: var(--band-left); width: var(--band-width); min-width: 1px; height: .4rem; background: linear-gradient(90deg, #737379, #b6b6bc 50%, #737379); }
+[data-open-pin] { position: absolute; left: var(--marker); top: 50%; transform: translate(-50%, -50%); background: white; width: 3px; height: 1.2rem; border-radius: 2px; }
+[data-open-pin="reference"] { width: 7px; height: 7px; box-shadow: 0 0 0 2px #18181a; border-radius: 50%; }
+[data-open-pin="actual"] { width: 8px; height: 8px; transform: translate(-50%,-50%) rotate(45deg); box-shadow: 0 0 0 2px #18181a; }
+.forecast-markers { display: flex; align-items: stretch; gap: .5rem; }
+.forecast-markers button {
+  flex: 1; min-width: 0; min-height: 44px; background: #ffffff06; border: 1px solid transparent;
+  border-radius: .7rem; padding: .28rem; color: var(--desk-muted);
+  font-size: .81rem; overflow-wrap: anywhere;
+}
+.forecast-markers strong { display: block; font-size: .94rem; font-weight: 600; color: var(--desk-ink); }
+.forecast-rail[data-selected="estimate"] [data-open-pin="estimate"],
+.forecast-rail[data-selected="reference"] [data-open-pin="reference"],
+.forecast-rail[data-selected="actual"] [data-open-pin="actual"] { z-index: 1; box-shadow: 0 0 0 3px #252527, 0 0 0 5px #c4c4ca; }
+.forecast-rail[data-selected="estimate"] [data-open-marker="estimate"],
+.forecast-rail[data-selected="reference"] [data-open-marker="reference"],
+.forecast-rail[data-selected="actual"] [data-open-marker="actual"] { border-color: #92929b; }
+.forecast-rail:not([hidden]) + .forecast-marker-readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.forecast-marker-readout { margin: .45rem 0; color: var(--muted); font-size: .86rem; }
+
+.forecast-board:has(.forecast-details[open]) { align-items: start; }
+.forecast-horizon { margin-top: auto; padding-top: .85rem; }
+.forecast-horizon header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .8rem; border-top: 1px solid var(--desk-line); padding-top: .6rem; }
+.forecast-horizon header p { margin: 0; font-size: .875rem; color: var(--desk-muted); }
+.forecast-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; margin: .6rem 0 .65rem; }
+.forecast-metrics dt { font-size: .875rem; color: var(--desk-muted); }
+.forecast-metrics dd { margin: .22rem 0 0; font-size: clamp(1.13rem,2.1vw,1.8rem); font-weight: 640; letter-spacing: -.035em; color: var(--desk-ink); }
+.forecast-meter { height: 3px; border-radius: 3px; background: var(--desk-line); margin-bottom: .85rem; }
+.forecast-meter.is-missing { visibility: hidden; }
+.forecast-meter span { display: block; height: 100%; background: #dedee3; border-radius: inherit; transform-origin: left; transform: scaleX(var(--fraction,0)); }
+.forecast-details { margin: 0; border-top: 1px solid var(--desk-line); }
+.forecast-details summary { cursor: pointer; color: var(--desk-muted); padding-block: .7rem; font-size: .91rem; }
+.forecast-details[open] > summary { color: var(--desk-ink); }
 .forecast-direction-bar { display: flex; gap: 2px; height: 7px; margin: .35rem 0 .65rem; }
 .forecast-direction-bar span { flex-basis: 0; background: var(--numeric); }
 .forecast-direction-bar span:nth-child(2) { background: var(--muted); }
 .forecast-direction-bar span:nth-child(3) { background: #646464; }
-.forecast-facts { margin: .1rem 0 .7rem; font-size: .8rem; }
+.forecast-facts { margin: .1rem 0 .75rem; font-size: .9rem; }
 .forecast-facts div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: .65rem; padding-block: .3rem; }
-.forecast-facts dt { color: var(--secondary); }
+.forecast-facts dt { color: var(--desk-muted); }
 .forecast-facts dd { margin: 0; text-align: end; }
-.forecast-horizon { margin-top: .5rem; border-top: 1px solid var(--edge); padding-top: .8rem; }
-.forecast-horizon header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .35rem .6rem; }
-.forecast-horizon header p { margin: 0; font-size: .83rem; color: var(--secondary); }
-.forecast-switch button { min-height: 44px; min-width: 48px; transition: background-color 160ms ease,color 160ms ease; }
-.forecast-switch button[aria-pressed="true"] { background: var(--numeric); color: var(--bg); }
-.forecast-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .45rem; margin: .75rem 0 .45rem; }
-.forecast-metrics dt { color: var(--secondary); font-size: .76rem; }
-.forecast-metrics dd { margin: 0; font-size: clamp(1rem,2.3vw,1.6rem); font-weight: 650; color: var(--numeric); }
-.forecast-meter { background: var(--divider); height: 4px; margin-bottom: .8rem; border-radius: 2px; }
-.forecast-meter.is-missing { visibility: hidden; }
-.forecast-meter span { display: block; height: 100%; background: var(--secondary); transform-origin: left; transform: scaleX(var(--fraction,0)); transition: transform 220ms ease; }
-.forecast-risk summary { padding-bottom: .2rem; }
-.probability-quality h3 { margin: .7rem 0 .3rem; font-size: 1rem; }
-.probability-desk :is(button,select,summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.probability-desk button:hover:not([aria-pressed="true"]) { background-color: var(--hover); }
-.probability-desk [hidden] { display: none !important; }
-.forecast-quality-link { display: inline-flex; align-items: center; min-height: 44px; }
-.chart-window { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; font-size: .76rem; color: var(--secondary); }
-.chart-window[hidden], [data-forecast-chart-key][hidden] { display: none; }
-.chart-window select, [data-calibration-horizon] { min-height: 44px; background: var(--surface-raised); color: var(--text); border: 1px solid var(--edge); }
-@media (max-width: 740px) {
-  .forecast-board { grid-template-columns: minmax(0,1fr); }
-  .forecast-intraday { border-inline-start: 0; border-top: 1px solid var(--divider); }
-  .forecast-hero, .forecast-timeline { min-height: 0; margin-bottom: .85rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .probability-desk *, .probability-desk *::after { animation: none !important; transition: none !important; }
-}
-
-#market-app > .lookup { margin-block: 1rem .5rem; }
-#market-app > .tabs { margin-bottom: .5rem; gap: clamp(.25rem,2vw,1.5rem); }
-#market-app > .tabs button { min-height: 44px; white-space: nowrap; }
-#market-app > .quote-hero { padding-bottom: .6rem; }
-#market-app > #panel-overview { padding-top: .65rem; }
-.market-layout.trading-workspace {
-  grid-template-columns: minmax(0,1.8fr) minmax(19.5rem,1fr);
-  grid-template-areas: "chart forecast" "summary forecast";
-  grid-template-rows: auto 1fr;
-  align-items: start;
-  gap: clamp(.75rem,1.8vw,1.5rem);
-}
-.trading-workspace .chart-section {
-  grid-area: chart;
-  margin: 0;
-  min-width: 0;
-  background: var(--base);
-}
-.trading-workspace .overview-bars { grid-area: summary; }
-.trading-workspace .overview-bars .ohlc-summary { margin-block: .8rem; }
-.supplementary-workspace { margin-top: 1rem; align-items: start; }
-.supplementary-workspace .summary-strip { grid-template-columns: minmax(0,1fr); margin: 0; }
-.trading-workspace .probability-desk { grid-area: forecast; margin: 0; }
-.trading-workspace .probability-desk > .section-heading { margin-bottom: .65rem; }
-.trading-workspace .probability-desk > .section-heading h2 { font-size: 1rem; }
-.trading-workspace .forecast-board { grid-template-columns: minmax(0,1fr); border-radius: 6px; }
-.trading-workspace .forecast-board > .probability-panel { padding: .8rem clamp(.7rem,1.4vw,1.15rem); }
-.trading-workspace .forecast-intraday { border-inline-start: 0; border-top: 1px solid var(--divider); }
-.trading-workspace .forecast-board [data-prob-label] { margin-block: .2rem .5rem; }
-.trading-workspace .forecast-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .7rem; min-height: 0; margin-bottom: .45rem; }
-.trading-workspace .forecast-hero strong { font-size: clamp(2rem,3vw,2.85rem); }
-.trading-workspace .forecast-interval { min-height: 0; margin-bottom: .55rem; }
-.trading-workspace .forecast-horizon { margin-top: .15rem; padding-top: .35rem; }
-.trading-workspace .forecast-metrics { margin-block: .4rem .35rem; }
-.trading-workspace .forecast-metrics dd { font-size: clamp(.95rem,1.65vw,1.35rem); }
-.trading-workspace .forecast-timeline { min-height: 0; align-items: center; margin-block: .4rem; }
-.trading-workspace .forecast-timeline label { display: flex; flex-wrap: wrap; align-items: center; }
-.trading-workspace .forecast-timeline button { margin: 0; }
-.forecast-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem .8rem; margin: 0; }
-.forecast-comparison dt { font-size: .75rem; color: var(--secondary); }
-.forecast-comparison dd { color: var(--numeric); margin: 0; font-weight: 650; overflow-wrap: anywhere; }
-.forecast-comparison > :nth-child(-n+2) dd { font-size: 1.15rem; }
-.minimum-range { margin: .25rem 0 .65rem; font-size: .77rem; }
-.minimum-range-axis { height: .4rem; margin-block: .4rem; background: var(--muted); border-radius: 2px; }
+.minimum-range { margin: .25rem 0 .65rem; font-size: .88rem; }
+.minimum-range-axis { height: .35rem; margin-block: .4rem; background: var(--muted); border-radius: 2px; }
 .minimum-range.is-missing .minimum-range-axis { visibility: hidden; }
 .minimum-range-values { display: flex; justify-content: space-between; gap: .4rem; color: var(--numeric); }
-.chart-help > summary { min-height: 36px; padding-block: .4rem; color: var(--secondary); cursor: pointer; }
-.chart-help > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.trading-workspace .chart-controls button { min-height: 44px; white-space: nowrap; }
-@media (min-width: 740px) {
-  .trading-workspace .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; }
-}
+.probability-desk [hidden] { display: none !important; }
+.chart-help > summary { min-height: 44px; padding-block: .6rem; color: var(--secondary); cursor: pointer; }
+.research-page .probability-quality h3 { margin: .7rem 0 .3rem; font-size: 1rem; }
 .research-page .probability-quality { margin-block: .4rem 1rem; }
 .research-page .probability-figure { padding: .7rem; border-top: 1px solid var(--divider); }
-@media (max-width: 960px) {
-  .market-layout.trading-workspace {
-    grid-template-columns: minmax(0,1fr);
-    grid-template-areas: "chart" "forecast" "summary";
-    grid-template-rows: auto;
+.research-page .probability-quality select { font: inherit; color: var(--text); min-height: 44px; border: 1px solid var(--edge); border-radius: .65rem; background: var(--surface-raised); padding: .4rem; }
+
+@media (hover:hover) {
+  #market-app :is(.icon-button, .workspace-link, .tab-button, [data-open-marker], [data-desk-jump], [data-open-forecast-chart], .segmented button:not([aria-pressed="true"])):hover:not(:disabled) {
+    background-color: #303034; color: white;
   }
-  .chart-stage { aspect-ratio: 1.85; min-height: 240px; max-height: 420px; }
+  #market-app summary:hover { color: white; }
 }
-@media (max-width: 600px) {
+@media (prefers-reduced-motion: no-preference) {
+  .forecast-meter span { transition: transform 180ms ease; }
+  #market-app .tab-button::after { transition: opacity 160ms ease; }
+  #market-app :is(button, a, summary) { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
+}
+@media (min-width: 1150px) {
+  #market-app {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+  }
+  #market-app > * { grid-column: 1 / -1; min-width: 0; }
+  #market-app > .masthead {
+    grid-column: 1; grid-row: 1; grid-template-columns: auto minmax(0, 26rem) auto;
+    justify-content: start; padding-right: 2rem;
+    padding-block: .3rem .85rem; border-bottom: 1px solid var(--divider);
+  }
+  #market-app > .tabs {
+    grid-column: 2; grid-row: 1; padding-block: .3rem .85rem;
+    margin: 0; gap: clamp(.75rem,1.35vw,1.45rem);
+  }
+  #market-app .tab-button::after { bottom: -.85rem; }
+}
+@media (max-width: 960px) {
+  .market-layout.trading-workspace { grid-template-columns: minmax(0,1fr); grid-template-areas: "forecast" "chart" "summary"; }
+  .chart-stage { aspect-ratio: 1.85; min-height: 240px; max-height: 420px; }
+  #market-app :is(.forecast-opening-head,.chart-window) select { font-size: 1rem; }
+  .forecast-comparison > :first-child dd { font-size: 1.85rem; }
+  .forecast-comparison > :nth-child(n+3) dd { font-size: clamp(.96rem, 2.3vw, 1.05rem); }
+  .forecast-hero > span:last-child, .forecast-metrics dt { font-size: .81rem; }
+  .forecast-horizon header p { flex: 1 1 9rem; text-wrap: balance; }
+}
+@media (max-width: 739px) {
+  #market-app .masthead { grid-template-columns: auto minmax(0,1fr) auto; gap: .5rem; }
+  #market-app .brand { justify-content: center; }
+  #market-app .brand-mark { width: 36px; height: 36px; border-radius: 11px; }
+  #market-app .brand-name { display: none; }
+  #market-app .workspace-link { padding-inline: .75rem; }
+  #market-app .lookup input { text-overflow: ellipsis; }
+  #market-app > .tabs { justify-content: space-between; gap: .5rem; }
+  .forecast-board { grid-template-columns: minmax(0,1fr); }
+  .forecast-tools [data-desk-jump="intraday-title"] { display: inline-block; }
+  .forecast-board > .probability-panel { padding-block-start: .8rem; }
+  .forecast-hero strong, .forecast-comparison > :first-child dd { font-size: clamp(1.6rem,7.5vw,2.2rem); }
+  [data-opening-comparison] strong { font-size: clamp(1.22rem, 5.65vw, 1.75rem); }
+  .forecast-hero > span:last-child { font-size: .81rem; }
+  .forecast-opening-head h3 { font-size: 1.12rem; }
+  .forecast-board [data-prob-label] { margin: .35rem 0 .8rem; }
+}
+@media (max-width: 580px) {
+  #market-app { padding-top: .45rem; }
+  #market-app .brand { gap: 0; }
+  #market-app .lookup { gap: .4rem; }
+  #market-app .workspace-link { padding-inline: .65rem; font-size: .82rem; }
+  #market-app > .tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); }
+  #market-app .tab-button { padding-inline: 0; font-size: .91rem; }
+  .tab-button .full-tab { display: none; }
+  .tab-button .short-tab { display: inline; }
+  #market-app > .quote-hero { grid-template-areas: "title last" "state state" "change change" "status status" "trace trace"; padding-top: .8rem; gap: .15rem .5rem; }
+  #market-app #quote-change { text-align: left; font-size: .84rem; }
+  .quote-trace > summary { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .2rem .6rem; padding-block: .25rem; }
+  .quote-trace .quote-source { grid-column: 1 / -1; }
+  .quote-trace #quote-asof { grid-row: 2; }
+  .trading-workspace .section-heading h2 { font-size: 1.02rem; }
+  .trading-workspace .probability-desk > .section-heading { margin-bottom: .4rem; }
+  .trading-workspace [data-prob-status]:not(:empty) { flex-basis: 100%; }
+  .trading-workspace .chart-section .chart-controls { width: 100%; justify-content: space-between; }
+  .trading-workspace .segmented button { padding-inline: .25rem; }
+  .trading-workspace .chart-window { flex-basis: 100%; display: flex; align-items: center; gap: .7rem; }
   .chart-stage { aspect-ratio: 1.4; min-height: 205px; max-height: 300px; }
 }
+@media (max-width: 374px) {
+  #market-app { --gutter: .825rem; }
+  #market-app .tab-button { font-size: .875rem; }
+  #market-app .lookup .search-icon { display: none; }
+  #market-app .lookup input { padding-inline: .625rem; }
+  #market-app .workspace-link > span { display: none; }
+  .forecast-tools { gap: .25rem; }
+  .forecast-tools button { padding: 0 .2rem; min-width: 44px; }
+  .forecast-opening-head select { width: 100%; }
+  .forecast-metrics div { min-width: 0; overflow-wrap: anywhere; }
+  .forecast-opening-head select[data-opening-version] { width: auto; }
+  .opening-prices, .forecast-comparison { column-gap: .55rem; }
+  [data-opening-comparison] strong { font-size: 1.3rem; }
+  .forecast-hero > span:last-child, .forecast-metrics dt { font-size: .79rem; }
+  .forecast-horizon header p { flex-basis: 6rem; }
+  .forecast-markers button { padding-inline: .1rem; }
+  .forecast-metrics dd { font-size: 1.03rem; }
+  .forecast-comparison > :first-child dd { font-size: 1.55rem; }
+  .trading-workspace .ohlc-summary div { padding-inline: .3rem; }
+}
+
 
 .news-intelligence { color: var(--text); padding: clamp(1rem, 2.5vw, 2rem); }
 .news-intelligence-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; }
@@ -624,7 +762,3 @@ h1, h2, h3, p { margin-top: 0; }
 .intelligence-item h3 a { color: var(--numeric); text-decoration-thickness: 1px; text-underline-offset: .16em; }
 .news-history { margin-top: 1rem; }
 #market-app[data-active-tab="news"] > .quote-hero { display: none; }
-@media (max-width: 450px) {
-  #market-app > .tabs { flex-wrap: wrap; }
-  #market-app > .tabs button { font-size: .76rem; }
-}

@@ -1,12 +1,12 @@
 <section class="forecast-horizon" data-horizon-panel="{{ kind }}" aria-label="{{ entry_caption }}的報酬與風險">
   <header>
     <p>{{ entry_caption }}</p>
-    <div class="segmented forecast-switch" role="group" aria-label="持有期間">
+    <div class="segmented forecast-switch" role="group" aria-label="{% if kind == 'opening' %}開盤{% else %}盤中{% endif %}持有期間">
       <button type="button" data-horizon="3" aria-pressed="true">3 日</button>
       <button type="button" data-horizon="5" aria-pressed="false">5 日</button>
     </div>
   </header>
-  <dl class="forecast-metrics" aria-live="polite">
+  <dl class="forecast-metrics" aria-live="polite" aria-atomic="true">
     <div><dt>{% if kind == "intraday" %}條件獲利機率{% else %}獲利機率{% endif %}</dt><dd data-metric="win">—</dd></div>
     <div><dt>預估淨報酬</dt><dd data-metric="net">—</dd></div>
     <div><dt>不利情境 P10</dt><dd data-metric="tail">—</dd></div>

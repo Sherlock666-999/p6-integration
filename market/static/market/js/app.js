@@ -241,11 +241,16 @@
     ui.quoteIdentityLabel.textContent = `${instrument?.exchange === "TPEX" ? "上櫃" : "上市"}普通股 · TWD`;
     ui.quotePrice.textContent = quote?.price ? priceText(quote.price) : "—";
     ui.quoteDetails.hidden = !instrument || !quote;
+    $("quote-trace").hidden = !instrument || !quote;
+    $("quote-asof").textContent = quote?.last_trade_at ? "成交 " + taipeiTime(quote.last_trade_at) :
+      quote?.trade_date ? "交易日 " + quote.trade_date : "成交時間未提供";
     renderQuoteChange();
     const live = quoteIsFresh(quote) && !state.quoteStale;
     const closed = ["closed", "delayed_close"].includes(quote?.market_state);
+    const quoteMode = quote?.data_mode === "realtime"
+      ? (live ? "即時來源" : "非即時報價") : quoteStatusText(quote?.data_mode);
     ui.quoteState.textContent = !instrument ? "等待選股" : quote?.market_state
-      ? `${quoteStatusText(quote.market_state)} · ${closed ? "來源最後成交" : quote.data_mode === "realtime" ? "即時來源" : quoteStatusText(quote.data_mode)}`
+      ? `${quoteStatusText(quote.market_state)} · ${closed ? "來源最後成交" : quoteMode}`
       : "等待行情";
     $("provider-label").textContent = quote?.source
       ? `${quote.source}${closed ? " · 已收盤（來源最後成交）" : live ? " · 即時更新中" : " · 顯示最近有效資料"}`
@@ -1973,7 +1978,7 @@
         activateTab(tabs[target].dataset.tab, { focus: true });
       });
     });
-    document.querySelectorAll("[data-open-tab]").forEach((button) => button.addEventListener("click", () => activateTab(button.dataset.openTab)));
+    document.querySelectorAll("[data-open-tab]").forEach((button) => button.addEventListener("click", () => activateTab(button.dataset.openTab, { focus: true })));
     window.addEventListener("hashchange", () => activateTab(location.hash.slice(1), { push: false }));
     window.addEventListener("popstate", () => activateTab(location.hash.slice(1), { push: false }));
     const initial = panelsTabFromHash(location.hash) || "overview";
