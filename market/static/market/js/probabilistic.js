@@ -107,6 +107,32 @@
     value(`${kind}Cutoff`,row?.data_cutoff ? taipeiTime(row.data_cutoff) : "—");
     const generated = Number.isFinite(Date.parse(row?.generated_at)) ? row.generated_at : null;
     value(kind + "Generated",generated ? taipeiTime(generated) : "—");
+    if (kind === "opening") {
+      const explanation = find("openingEvidence");
+      const scope = lastQuality?.prospective_quality_scope;
+      const details = [
+        row && ({settled:"已結算",price_only_settled:"價格已結算",partial:"部分已結算",
+          pending:"前瞻驗證中"})[row.settlement_status],
+        row?.blocked_reason,
+        row && scope?.model_version && (row.model_version !== scope.model_version ||
+          (scope.calibration_version && row.calibration_version !== scope.calibration_version))
+          && "舊模型或校準版本",
+        row?.forecast?.reference_conditional_on_known_actions &&
+          row.forecast.reference_action_coverage !== "complete" &&
+          "參考價的除權息等公司行動資料未確認",
+      ].filter(Boolean);
+      setText(explanation,details.join("。"));
+      explanation.hidden = !details.length;
+      const notices = row ? [
+        pastSession(row) && "舊紀錄",
+        row.blocked_reason ? "資料不足" :
+          !finite(row.forecast?.predicted_open) ? "無可用預測" :
+          rangeText(row.forecast.opening_price_quantiles) === "—" && "區間資料不足"
+      ].filter(Boolean) : ["尚無開盤預測"];
+      label.dataset.tone = row && notices.length ? "warning" : "";
+      setText(label,[row?.target_session, ...notices].filter(Boolean).join(" · "));
+      return;
+    }
     label.dataset.tone = "";
     if (!row) {
       label.textContent = kind === "intraday" ? "尚無盤中預測" : "尚無開盤預測";
@@ -136,11 +162,7 @@
       label.dataset.tone = "warning";
       state.textContent += " ／ 舊模型或校準版本";
     }
-    if (kind === "opening" && row.forecast?.reference_conditional_on_known_actions &&
-        row.forecast.reference_action_coverage !== "complete") {
-      label.dataset.tone = "warning";
-      state.textContent += " ／ 公司行動覆蓋未確認";
-    }
+
   }
 
   function renderIntraday() {
@@ -187,7 +209,7 @@
     if (!overview) return;
     if (openingVersion) openingVersion.hidden = true;
     root.querySelector("[data-opening-comparison]").hidden=true;
-    for (const name of ["priorOpen","comparisonMethod","baselineMethod"]) find(name).hidden=true;
+    for (const name of ["priorOpen","comparisonMethod","baselineMethod","openingEvidence","openChange"]) find(name).hidden=true;
     historyControl.replaceChildren(new Option("最新預測",""));
     historyControl.disabled=true;
     latestIntraday=null;
@@ -287,9 +309,10 @@
     renderLabel("opening",opening);
     if (preopen) {
       const messages = {not_observed:"等待首筆 08:45 紀錄",source_unavailable:"暫時無法讀取 08:45 紀錄",
-        blocked:"08:45 資料不足",available:"08:45 量價研究基準 · 隔夜修正尚未驗證"};
+        blocked:"08:45 資料不足",available:"08:45 研究版"};
       const label=root.querySelector('[data-prob-label="opening"]');
-      const detail=[opening?.target_session,pastSession(opening) && "舊紀錄",messages[research?.status],opening?.blocked_reason].filter(Boolean);
+      const detail=[opening?.target_session,pastSession(opening) && "舊紀錄",messages[research?.status]].filter(Boolean);
+      if (research?.status === "available" && !finite(o?.predicted_open)) detail.push("無可用預測");
       label.textContent=detail.join(" · ") || "等待 08:45 資料";
     }
     value("openReference",number(o?.reference));
@@ -299,7 +322,7 @@
     const flatShare=o?.opening_direction?.flat;
     value("openChange",change===0 && finite(flatShare) ? `同參考價 · 平開占 ${percent(flatShare)}` :
       finite(change) ? `相對參考價 ${signed(change)}` : "—");
-    value("baselineTitle",preopen ? "08:45 研究中位數" : "基準中位數");
+    find("openChange").hidden = !finite(change);
     const context=payload?.opening_context;
     const day=!preopen && context?.daily;
     const study=!preopen && context?.comparison;
@@ -316,7 +339,7 @@
       const paired = finite(errors.conditional) && finite(errors.v1);
       value("researchTitle","相似日研究均值");
       value("researchOpen",number(trial.predicted_open));
-      value("researchNote",!paired ? "研究中 · 尚無成對誤差" : errors.conditional>=errors.v1 ? "研究中 · 未優於基準" : "研究中 · 待前瞻驗證");
+      value("researchNote",!paired ? "（尚無比較資料）" : errors.conditional>=errors.v1 ? "（未優於基準）" : "（待驗證）");
       value("comparisonMethod",`試算時間 ${study.generated_at ? taipeiTime(study.generated_at) : "未提供"}。依前一日開盤至收盤的漲跌、振幅和收盤位置選出 ${trial.samples ?? "—"} 個相似日，取隔日開盤相對參考價的平均變動。歷史 ${errors.samples ?? "—"} 筆平均絕對誤差，試算 ${percent(errors.conditional,3)}，基準 ${percent(errors.v1,3)}。試算不參與持有報酬估計。`);
     }
     find("baselineMethod").hidden=!finite(o?.opening_direction?.flat);

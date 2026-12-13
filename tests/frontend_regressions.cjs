@@ -782,6 +782,32 @@ async function testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults
 }
 
 
+async function testOpeningSummaryOnlySurfacesActionableStates() {
+  const forecast={predicted_open:2010,reference:2010,opening_price_quantiles:{p10:1978.47,p90:2049.80},
+    reference_conditional_on_known_actions:true,reference_action_coverage:"missing"};
+  const row={target_session:"2026-12-14",forecast,settlement_status:"pending"};
+  const label='[data-prob-label="opening"]';
+  const field='[data-prob="openingEvidence"]';
+  const getFor=async opening=>(await forecastRuntime(true,{status:"available",forecasts:{opening}})).get;
+  const clean=await getFor(row);
+  assert.equal(clean(label).textContent,"2026-12-14");
+  assert.equal(clean(label).dataset.tone,"");
+  assert.match(clean(field).textContent,/前瞻驗證中.*公司行動資料未確認/);
+  assert.equal(clean('[data-prob="range"]').textContent,"1,978.47–2,049.8 元");
+  const old=await getFor({...row,target_session:"2026-12-11"});
+  assert.match(old(label).textContent,/2026-12-11 · 舊紀錄/);
+  assert.equal(old(label).dataset.tone,"warning");
+  const noRange=await getFor({...row,forecast:{predicted_open:2010}});
+  assert.match(noRange(label).textContent,/區間資料不足/);
+  const blocked=await getFor({...row,forecast:null,blocked_reason:"SOURCE_DETAIL"});
+  assert.match(blocked(label).textContent,/資料不足/);
+  assert.doesNotMatch(blocked(label).textContent,/SOURCE_DETAIL/);
+  assert.match(blocked(field).textContent,/SOURCE_DETAIL/);
+  const absent=await getFor(null);
+  assert.equal(absent(label).textContent,"尚無開盤預測");
+  assert.equal(absent(field).hidden,true);
+}
+
 async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   const forecast = {predicted_open:101, reference:101, opening_price_quantiles:{p10:98,p90:104}};
   const opening = {target_session:"2026-12-14", generated_at:"2026-12-11T20:00:04+08:00",
@@ -794,10 +820,10 @@ async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   assert.equal(get('[data-prob="open"]').textContent, "101");
   assert.equal(get('[data-prob="researchOpen"]').textContent, "102");
   assert.match(get('[data-prob="researchTitle"]').textContent, /研究/);
-  assert.match(get('[data-prob="researchNote"]').textContent, /尚無成對誤差/);
+  assert.match(get('[data-prob="researchNote"]').textContent, /尚無比較資料/);
   assert.doesNotMatch(get('[data-prob="comparisonMethod"]').textContent, /undefined|Invalid Date/);
   assert.match(get('[data-prob="openingGenerated"]').textContent, /20:00:04/);
-  assert.match(get('[data-prob-label="opening"]').textContent, /產生/);
+  assert.equal(get('[data-prob-label="opening"]').textContent, "2026-12-14");
   assert.doesNotMatch(get('[data-prob-label="opening"]').textContent, /發布/);
   assert.match(get('[data-prob="openingCutoff"]').textContent, /20:00:00/);
   const rail = get("[data-open-rail]");
@@ -818,7 +844,7 @@ async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   assert.equal(get('[data-prob="researchOpen"]').textContent, "—");
   assert.equal(get('[data-prob="openingGenerated"]').textContent, "—");
   assert.equal(get('[data-prob-label="opening"]').dataset.tone, "warning");
-  assert.match(get('[data-prob="baselineTitle"]').textContent, /研究/);
+  assert.match(get('[data-prob-label="opening"]').textContent, /08:45 研究版/);
   version.value = "evening"; await version.dispatch("change");
   assert.equal(markers[2].hidden, false);
   assert.equal(get("[data-opening-comparison]").hidden, false);
@@ -854,6 +880,7 @@ async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   await testProspectiveCountsAndSelectedSlotAreNotInterchangeable();
   await testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults();
   await testOpeningRailAndStudyNeverLeakAcrossVersions();
+  await testOpeningSummaryOnlySurfacesActionableStates();
   process.stdout.write("frontend market regression checks passed (16 suites)\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);

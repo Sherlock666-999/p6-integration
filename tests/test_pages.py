@@ -19,7 +19,7 @@ def test_homepage_renders_market_shell_without_database_queries():
     assert 'id="research-link"' in page
     assert 'id="v3-status-panel"' not in page
     overview = page.split('id="panel-overview"', 1)[1].split('id="panel-market"', 1)[0]
-    assert "T+1 開盤" in overview and "盤中評估" in overview
+    assert "開盤預測" in overview and "盤中評估" in overview
     assert 'data-opening-version' in overview and 'data-intraday-history' in overview
     for kind in ("opening", "intraday"):
         horizon = overview.split(f'data-horizon-panel="{kind}"', 1)[1].split("</section>", 1)[0]

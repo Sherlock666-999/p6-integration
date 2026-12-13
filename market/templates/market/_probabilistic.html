@@ -14,43 +14,46 @@
   <div class="forecast-board">
     <article class="probability-panel forecast-open" aria-labelledby="opening-title">
       <div class="forecast-opening-head">
-        <h3 id="opening-title">T+1 開盤</h3>
+        <h3 id="opening-title">開盤預測</h3>
+      </div>
+      <p class="status-line" data-prob-label="opening">等待資料</p>
+      <div class="forecast-hero opening-primary">
+        <div><strong data-prob="open">—</strong><small>元</small></div>
+      </div>
+      <p class="opening-range">80% 預測區間 <strong data-prob="range">—</strong></p>
+      <details class="forecast-details">
+        <summary>模型與風險</summary>
         <select data-opening-version aria-label="開盤預測版本" hidden>
           <option value="evening">盤後版</option>
           <option value="preopen">08:45 研究版</option>
         </select>
-      </div>
-      <p class="status-line" data-prob-label="opening">等待資料</p>
-      <div class="opening-prices">
-        <div class="forecast-hero">
-          <span data-prob="baselineTitle">基準中位數</span>
-          <div><strong data-prob="open">—</strong><small>元</small></div>
-          <span data-prob="openChange">—</span>
-        </div>
-        <div class="forecast-hero" data-opening-comparison hidden>
-          <span data-prob="researchTitle">相似日研究均值</span>
-          <div><strong data-prob="researchOpen">—</strong><small>元</small></div>
-          <span data-prob="researchNote">—</span>
-        </div>
-      </div>
-      <figure class="forecast-interval">
-        <figcaption>基準中央 80% 區間 <span data-prob="range">—</span></figcaption>
-        <div class="forecast-rail" data-open-rail hidden>
-          <div class="forecast-track" aria-hidden="true">
-            <span data-open-band></span>
-            <i data-open-pin="estimate"></i><i data-open-pin="reference"></i><i data-open-pin="actual"></i>
+        <p class="status-line">模型估計，不是成交價或買賣建議。</p>
+        <p class="status-line" data-prob="openingEvidence" hidden></p>
+        <p class="status-line" data-prob="openChange" hidden></p>
+        <p class="status-line" data-opening-comparison hidden>
+          <span data-prob="researchTitle">相似日試算</span>：
+          <strong data-prob="researchOpen">—</strong> 元<span data-prob="researchNote"></span>
+        </p>
+        <figure class="forecast-interval">
+          <figcaption>區間與價格標記</figcaption>
+          <div class="forecast-rail" data-open-rail hidden>
+            <div class="forecast-track" aria-hidden="true">
+              <span data-open-band></span>
+              <i data-open-pin="estimate"></i><i data-open-pin="reference"></i><i data-open-pin="actual"></i>
+            </div>
+            <div class="forecast-markers" role="group" aria-label="開盤價格標記">
+              <button type="button" data-open-marker="estimate"><span>基準中位數</span><strong></strong></button>
+              <button type="button" data-open-marker="reference"><span>參考價</span><strong></strong></button>
+              <button type="button" data-open-marker="actual"><span>實際開盤</span><strong></strong></button>
+            </div>
           </div>
-          <div class="forecast-markers" role="group" aria-label="開盤價格標記">
-            <button type="button" data-open-marker="estimate"><span>基準中位數</span><strong></strong></button>
-            <button type="button" data-open-marker="reference"><span>參考價</span><strong></strong></button>
-            <button type="button" data-open-marker="actual"><span>實際開盤</span><strong></strong></button>
-          </div>
-        </div>
-        <p class="forecast-marker-readout" data-open-marker-readout aria-live="polite">等待價格區間</p>
-      </figure>
-      {% include "market/_forecast_horizon.html" with kind="opening" entry_caption="基準模型，假設以官方開盤價進場" %}
-      <details class="forecast-details">
-        <summary>開盤方向與試算依據</summary>
+          <p class="forecast-marker-readout" data-open-marker-readout aria-live="polite">等待價格區間</p>
+        </figure>
+        {% include "market/_forecast_horizon.html" with kind="opening" entry_caption="基準模型，假設以官方開盤價進場" %}
+        <details class="forecast-details" data-news-effect hidden>
+          <summary>新聞加權試算 · 未套用至獲利機率</summary>
+          <div data-news-effect-body></div>
+        </details>
         <p class="status-line" data-prob="priorOpen" hidden></p>
         <p class="status-line" data-prob="comparisonMethod" hidden></p>
         <p class="status-line" data-prob="baselineMethod" hidden></p>
@@ -67,10 +70,6 @@
           <div><dt>產生時間（台北）</dt><dd data-prob="openingGenerated">—</dd></div>
           <div><dt>資料截止</dt><dd data-prob="openingCutoff">—</dd></div>
         </dl>
-      </details>
-      <details class="forecast-details" data-news-effect hidden>
-        <summary>新聞加權試算 · 未套用至獲利機率</summary>
-        <div data-news-effect-body></div>
       </details>
     </article>
     <article class="probability-panel forecast-intraday" aria-labelledby="intraday-title">
