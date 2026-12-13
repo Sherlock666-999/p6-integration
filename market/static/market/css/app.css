@@ -564,11 +564,10 @@ h1, h2, h3, p { margin-top: 0; }
 }
 .forecast-board [data-prob-label][data-tone="warning"] { color: #f1c586; }
 .forecast-stamp { color: var(--desk-muted); }
-.opening-prices, .forecast-comparison {
+.forecast-comparison {
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
   gap: .6rem 1rem; align-items: baseline; margin: 0;
 }
-.opening-prices:not(:has([data-opening-comparison]:not([hidden]))) { grid-template-columns: minmax(0,1fr); }
 .forecast-hero, .forecast-comparison dt { font-size: .9rem; color: var(--desk-muted); min-width: 0; }
 .forecast-hero > div { display: flex; align-items: baseline; gap: .4rem; margin-block: .25rem .15rem; flex-wrap: wrap; }
 .forecast-hero strong, .forecast-comparison dd {
@@ -579,11 +578,14 @@ h1, h2, h3, p { margin-top: 0; }
 .forecast-hero small { font-size: .88rem; color: var(--desk-muted); }
 .forecast-comparison dd { margin-top: .25rem; }
 .forecast-comparison .price-unit { margin-inline-start: .15rem; font-size: .88rem; letter-spacing: normal; font-weight: 400; color: var(--desk-muted); }
-[data-opening-comparison] strong, .forecast-comparison > :nth-child(2) dd {
+.forecast-comparison > :nth-child(2) dd {
   font-size: clamp(1.25rem, 2.3vw, 2.1rem); color: #dbdbdf;
 }
 .forecast-comparison > :nth-child(n+3) dd { font-size: 1.15rem; letter-spacing: -.018em; }
-.forecast-hero > span:last-child { font-size: .85rem; line-height: 1.5; }
+.opening-range { margin: .28rem 0 .8rem; color: var(--desk-ink); font-size: .9rem; }
+.opening-range strong { margin-inline-start: .35em; font-variant-numeric: tabular-nums; }
+.forecast-open > .forecast-details > summary { color: var(--desk-ink); }
+.forecast-open .forecast-details [data-opening-version] { min-height: 44px; max-width: 100%; }
 .probability-desk.is-loading .forecast-hero strong { display: inline-block; width: 3.1ch; height: .82em; border-radius: .3rem; color: transparent; background: var(--divider); }
 .forecast-timeline { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-top: .9rem; justify-content: space-between; }
 .forecast-timeline .status-line { margin: 0; color: var(--desk-muted); }
@@ -733,7 +735,7 @@ h1, h2, h3, p { margin-top: 0; }
   .forecast-opening-head select { width: 100%; }
   .forecast-metrics div { min-width: 0; overflow-wrap: anywhere; }
   .forecast-opening-head select[data-opening-version] { width: auto; }
-  .opening-prices, .forecast-comparison { column-gap: .55rem; }
+  .forecast-comparison { column-gap: .55rem; }
   [data-opening-comparison] strong { font-size: 1.3rem; }
   .forecast-hero > span:last-child, .forecast-metrics dt { font-size: .79rem; }
   .forecast-horizon header p { flex-basis: 6rem; }
