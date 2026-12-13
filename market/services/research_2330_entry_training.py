@@ -117,8 +117,13 @@ def sample(sessions,daily,minutes,i,slot,horizon,event_days):
         pre=[b for b in bars if b.completed_at<=signal and b.volume_lots>0]
         reference=pre[-1].close
         start=signal+timedelta(minutes=1);end=start+timedelta(minutes=30)
-        entry=next((b for b in bars if start<=b.started_at<start+timedelta(minutes=2) and b.volume_lots>0),None)
-    if entry is None:return None,'missing_entry'
+        # Match forward settlement: only a recorded zero-volume first minute
+        # permits the second. Missing first-minute evidence is not a no-trade.
+        entry=next((b for b in bars if b.started_at==start),None)
+        if entry is not None and entry.volume_lots==0:
+            second=start+timedelta(minutes=1)
+            entry=next((b for b in bars if b.started_at==second),None)
+    if entry is None or entry.volume_lots<=0:return None,'missing_entry'
     # For the immediate-entry comparison, match the historical minute target.
     net=compute_roundtrip_net_return(entry.open,terminal,1000,entry_date=day,exit_date=last,
         unit='board',buy_profile=PROFILE,sell_profile=PROFILE)['net_return']

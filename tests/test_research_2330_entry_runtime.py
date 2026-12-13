@@ -57,3 +57,35 @@ def test_missing_training_archives_fail_closed(tmp_path):
         as_of=datetime(2026,11,24,tzinfo=timezone.utc),horizon=3)
     assert result['status']=='blocked_data' and result['fit_calls']==0
     assert not list(tmp_path.iterdir())
+
+
+def test_entry_day_one_and_january_rollover_block_unverified_costs(tmp_path):
+    """Synthetic closure dates; no new cost review, registrations or executions."""
+    from market.services import research_2330_entry_settlement as settlement
+    from market.services.research_calendar import ResearchCalendarStore
+
+    calendar = ResearchCalendarStore(tmp_path / training.CALENDAR)
+    calendar.initialize()
+    observed = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for year, closed in [(2026, '2026-12-25'), (2027, '2027-01-01')]:
+        calendar.append_calendar(dict(exchange='TWSE', year=year, closed_dates=[closed],
+            source_url='https://www.twse.com.tw/synthetic-calendar', fetched_at=_utc(observed)),
+            observed_at=observed)
+    for slot, signal_day, horizon, entry in [('next_session', 24, 5, 28), ('next_session', 29, 3, 30),
+                                              ('10:30', 28, 5, 28), ('10:30', 30, 3, 30)]:
+        signal = datetime.combine(date(2026, 12, signal_day),
+                                  time(20) if slot == 'next_session' else time(10, 30), TAIPEI)
+        context = runtime.context_for_horizon(tmp_path, slot, signal, horizon)
+        assert context['entry_date'] == date(2026, 12, entry).isoformat()
+        assert context['exit_date'] == '2027-01-04'
+        assert context['status'] == 'blocked_cost_window'
+        record = dict(slot=slot, signal_at=_utc(signal), created_at=_utc(signal+timedelta(seconds=1)),
+                      horizon=horizon, context=context)
+        days, _ = settlement._schedule(calendar, record, signal)
+        assert len(days) == horizon and str(days[0]) == context['entry_date']
+        assert str(days[-1]) == context['exit_date']
+        result = settlement.evaluate(tmp_path, record, datetime(2027, 1, 4, 20, tzinfo=TAIPEI))
+        assert result['status'] == 'blocked_data' and result['immediate'] is None
+        assert result['limit_scenario']['net_per_signal'] is None
+    assert not (tmp_path / settlement.COST_REVIEW).exists()
+    assert not (tmp_path / runtime.ARCHIVE).exists()
