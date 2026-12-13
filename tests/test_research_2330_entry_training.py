@@ -100,3 +100,42 @@ def test_offline_sqlite_fit_and_immutable_registry(tmp_path,monkeypatch):
                           execute=True,confirmed=True)
     assert repeat['status']=='existing_adaptive_model' and repeat['fit_calls']==0
     assert all((tmp_path/name).read_bytes()==data for name,data in before.items())
+
+
+def test_immediate_intraday_labels_match_forward_evidence_rules():
+    """A missing minute is not proof of zero volume. Exercise both real paths."""
+    from types import SimpleNamespace
+    from market.services import research_2330_entry_settlement as settlement
+    from market.services.intraday_entry_model import MinuteBar
+
+    sessions = [date(2026, 5, 4) + timedelta(days=i) for i in range(34)]
+    sessions = [d for d in sessions if d.weekday() < 5][:24]
+    daily = {d: SimpleNamespace(open=Decimal(1000), high=Decimal(1010), low=Decimal(995),
+                                close=Decimal(1000), volume_shares=266000) for d in sessions}
+    day = sessions[21]
+    signal = datetime.combine(day, time(10, 30), TAIPEI)
+    start = signal + timedelta(minutes=1)
+    record = dict(slot='10:30', created_at=_utc(signal + timedelta(seconds=30)))
+
+    def bar(d, offset, volume):
+        p = Decimal(1005 if offset == 92 else 1000)
+        return MinuteBar(datetime.combine(d, time(9), TAIPEI) + timedelta(minutes=offset),
+                         p, p, p, p, volume)
+
+    minutes = {d: [bar(d, offset, 1) for offset in [*range(265), 270]]
+               for d in sessions[11:]}
+    terminal = minutes[sessions[-1]][-1]
+    for first, second, expected in [(None, 1, None), (0, 1, '1005'), (1, None, '1000'),
+                                    (1, 1, '1000'), (0, None, None), (0, 0, None)]:
+        volumes = {91: first, 92: second}
+        bars = [bar(day, i, volumes.get(i, 1)) for i in [*range(265), 270]
+                if volumes.get(i, 1) is not None]
+        minutes[day] = bars
+        row, reason = training.sample(sessions, daily, minutes, 21, '10:30', 3, set())
+        actual = settlement._immediate(record, bars, terminal, start, training.PROFILE, sessions[21:])
+        if expected is None:
+            assert actual is None
+            assert (row, reason) == (None, 'missing_entry'), (first, second)
+        else:
+            assert actual['entry_price'] == expected
+            assert reason is None and row['net'] == float(actual['net_proxy_return'])
