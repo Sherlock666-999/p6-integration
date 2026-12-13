@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
 from market.services.probabilistic_registry import ForecastRegistry, digest
+from market.services.stock_universe import DEFAULT_STOCK, stock_choices
 from market.services.probabilistic_opening import prior_session, read_comparison
 from market.services.probabilistic_core import MAPPED_CALIBRATION, MAPPED_EVALUATION, matches_mapped_evaluation
 
@@ -21,19 +22,19 @@ def store_root():
 
 def selected_model(root,symbol,market):
     path=root/f"{symbol}-validation-v1.json"
-    if not path.is_file():
+    if path.is_symlink() or not path.is_file():
         return None
     metadata=json.loads(path.read_text(encoding="utf-8"))
-    if metadata.get("symbol")!=symbol or metadata.get("market","TWSE")!=market:
+    if not isinstance(metadata,dict) or (metadata.get("symbol"),metadata.get("market"))!=(symbol,market):
         return None
     replay=root/f"{symbol}-validation-v1-mapped-ticks.json"
     skill=root/f"{symbol}-validation-v1-fixed-50-skill.json"
-    if replay.is_file() and metadata.get("model_sha256"):
+    if not replay.is_symlink() and replay.is_file() and metadata.get("model_sha256"):
         updated=json.loads(replay.read_text(encoding="utf-8"))
-        if matches_mapped_evaluation(metadata,updated):
-            if skill.is_file():
+        if isinstance(updated,dict) and matches_mapped_evaluation(metadata,updated):
+            if not skill.is_symlink() and skill.is_file():
                 comparison=json.loads(skill.read_text(encoding="utf-8"))
-                if matches_mapped_evaluation(metadata,comparison):
+                if isinstance(comparison,dict) and matches_mapped_evaluation(metadata,comparison):
                     return comparison
             return updated
     return metadata
@@ -200,32 +201,52 @@ def opening_context(root, history, now):
     return result
 
 
+def _record_status(record):
+    if not record:
+        return "not_observed"
+    if record.get("blocked_reason") or not record.get("forecast"):
+        return "blocked"
+    if record.get("publication_mode")=="manual_intraday_current":
+        return "preview"
+    # A dated ledger entry is not an assertion of freshness or future availability.
+    return "recorded"
+
+
 @require_GET
 def forecasts(request,symbol):
     symbol=symbol.upper()
     market=request.GET.get("market","TWSE").upper()
     intraday_slot=request.GET.get("intraday_slot","10:30")
-    if not re.fullmatch(r"[A-Z0-9._-]{1,12}",symbol) or market not in ("TWSE","TPEX"):
+    if (not re.fullmatch(r"[A-Z0-9._-]{1,12}",symbol) or market not in ("TWSE","TPEX")
+            or len(request.GET.getlist("market"))>1):
         return JsonResponse({"status":"invalid_instrument"},status=400)
     if intraday_slot not in ("09:05","10:30","12:00","13:00"):
         return JsonResponse({"status":"invalid_intraday_slot"},status=400)
     summary=request.GET.get("view")=="summary"
     root=store_root()
     try:
-        metadata=selected_model(root,symbol,market)
+        listed=any((symbol,market)==(row["symbol"],row["market"]) for row in stock_choices())
+        # The cycle, fees, action evidence and research stores are still 2330-only.
+        # A renamed artifact, even paired with a ledger row, is not a registration.
+        adapter=(symbol,market)==DEFAULT_STOCK[:2]
+        metadata=selected_model(root,symbol,market) if adapter else None
         registry=ForecastRegistry(root/"forecasts.sqlite3")
-        history=registry.list(symbol,market,limit=40)
+        history=registry.list(symbol,market,limit=40) if adapter else []
+        if any((r.get("symbol"),r.get("market"),r.get("track"))!=(symbol,market,"prospective")
+               for r in history):
+            raise ValueError("Cross-instrument forecast")
         version=(metadata or {}).get("model_sha256")
         calibration=MAPPED_CALIBRATION if (metadata or {}).get("evaluation_version")==MAPPED_EVALUATION else None
         if not summary:
-            cumulative=registry.prospective_counts(symbol,market)
-            capture_health=registry.capture_health(symbol,market)
+            cumulative=registry.prospective_counts(symbol,market) if adapter else None
+            capture_health=registry.capture_health(symbol,market) if adapter else None
             prospective_quality=(registry.prospective_quality(symbol,market,model_version=version,
                                  calibration_version=calibration,intraday_slot=intraday_slot) if version and calibration else None)
             view_path=root/f"{symbol}-quality-v1.json"
-            quality=json.loads(view_path.read_text(encoding="utf-8")) if metadata and view_path.is_file() else None
-            if quality and (quality["symbol"]!=symbol or quality["market"]!=market
-                            or quality["model_sha256"]!=metadata["model_sha256"]):
+            quality=(json.loads(view_path.read_text(encoding="utf-8"))
+                     if version and not view_path.is_symlink() and view_path.is_file() else None)
+            if not isinstance(quality,dict) or (quality.get("symbol"),quality.get("market"),
+                                               quality.get("model_sha256"))!=(symbol,market,version):
                 quality=None
     except (OSError,ValueError,sqlite3.Error):
         return JsonResponse({"symbol":symbol,"market":market,"status":"source_unavailable"},status=503)
@@ -243,7 +264,17 @@ def forecasts(request,symbol):
     preview=manual_intraday(root,symbol,market,now,slots["intraday"])
     if preview:
         slots["intraday"]={k:v for k,v in preview.items() if k in fields}
+    unavailable="adapter_unavailable" if listed else "outside_selection"
+    capabilities={
+        "listed":listed,
+        "validation":("mapped" if calibration else "baseline_only" if metadata else "not_observed")
+                     if adapter else unavailable,
+        "opening":_record_status(slots["opening"]) if adapter else unavailable,
+        "intraday":_record_status(slots["intraday"]) if adapter else unavailable,
+        "news_adjustment":"research_only" if adapter else "uncalibrated" if listed else unavailable,
+    }
     response={
+        "capabilities":capabilities,
         "symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
             else "forecast_not_generated" if not history else "available",
         "as_of":now.isoformat(),"forecasts":slots,"history":output,

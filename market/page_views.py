@@ -1,4 +1,3 @@
-import re
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
@@ -10,6 +9,7 @@ from django.views.decorators.http import require_GET
 
 from market.services.ci_status import snapshot
 from market.services.local_ci_evidence import read_records
+from market.services.stock_universe import selected_stock, stock_choices
 
 
 def _is_local(request):
@@ -38,31 +38,31 @@ def ci_status(request):
     return response
 
 
-def _selected_stock(request):
-    symbol = request.GET.get("symbol", "2330").strip().upper()
-    market = request.GET.get("market", "TWSE").strip().upper()
-    valid = bool(re.fullmatch(r"[A-Z0-9._-]{1,12}", symbol)) and market in {"TWSE", "TPEX"}
-    return symbol, market, valid
-
-
 @require_GET
 def home(request):
-    symbol, market, valid = _selected_stock(request)
+    choices = stock_choices()
+    selected = selected_stock(request.GET, choices) or choices[0]
     return render(request, "market/home.html", {
         "ci_status_local": _is_local(request),
         "intraday_quote_mode": settings.INTRADAY_QUOTE_MODE,
         "readonly_acceptance": getattr(settings, "INTRADAY_READ_ONLY_CACHE", False),
-        "selected_symbol": symbol if valid else "2330",
-        "selected_market": market if valid else "TWSE",
+        "stock_choices": choices,
+        "selected_symbol": selected["symbol"],
+        "selected_market": selected["market"],
     })
 
 
 @require_GET
 def research(request):
-    symbol, market, valid = _selected_stock(request)
+    choices = stock_choices()
+    selected = selected_stock(request.GET, choices)
+    valid = selected is not None
+    symbol = selected["symbol"] if valid else ""
+    market = selected["market"] if valid else ""
     query = urlencode({"symbol": symbol, "market": market}) if valid else ""
     return render(request, "market/research.html", {
-        "research_symbol": symbol[:12],
+        "stock_choices": choices,
+        "research_symbol": symbol,
         "research_market": market,
         "research_selection_valid": valid,
         "market_url": reverse("home") + ("?" + query if query else ""),

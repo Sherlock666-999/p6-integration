@@ -4,6 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 from config.database_tls import build_mysql_tls_options
+from market.services.stock_universe import FOCUS_STOCKS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env", override=False)
@@ -173,6 +174,8 @@ if not 5 <= INTRADAY_AFTER_CLOSE_RETRY_SECONDS <= 600:
 if INTRADAY_REFRESH_LEASE_SECONDS <= INTRADAY_TIMEOUT_SECONDS or INTRADAY_REFRESH_LEASE_SECONDS > 60:
     raise ImproperlyConfigured("INTRADAY_REFRESH_LEASE_SECONDS must exceed the provider timeout and be at most 60.")
 V3_RESEARCH_ROOT = BASE_DIR / "work"
+# Website picker, not a provider grant or a model allowlist.
+P6_STOCK_UNIVERSE = FOCUS_STOCKS
 
 if INTRADAY_STALE_RESPONSE_BACKOFF_SECONDS < 1:
     raise ImproperlyConfigured("INTRADAY_STALE_RESPONSE_BACKOFF_SECONDS must be positive.")

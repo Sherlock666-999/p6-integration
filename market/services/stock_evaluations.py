@@ -587,6 +587,18 @@ def cached_evaluation_payload(instrument, limit=NEWS_RESULT_LIMIT):
         yahoo_articles_for(instrument, MAX_ARTICLES_PER_INSTRUMENT)
         state = _queue_state(instrument)
         state.refresh_from_db()
+    # Do not retag another issuer's cached payload. Older rows without either
+    # field still have the instrument foreign key and remain read-only history.
+    if state.news_result and (
+        not isinstance(state.news_result, dict)
+        or state.news_result.get("symbol", instrument.symbol) != instrument.symbol
+        or state.news_result.get("market", instrument.exchange) != instrument.exchange
+    ):
+        result = _pending_payload(instrument)
+        result["instrument_name"] = instrument.name
+        result["overall_explanation"] = "新聞快取標的不符，暫不提供評估。"
+        result["evaluation"] = {"news": {"status": "unavailable", "stale": True}}
+        return result
     result = deepcopy(state.news_result) if state.news_result else _pending_payload(instrument)
     if state.news_result and limit < len(result.get("results", [])):
         result["results"] = result["results"][:limit]

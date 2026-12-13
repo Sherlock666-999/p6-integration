@@ -68,6 +68,9 @@ BEGIN
 END;
 """
 ANALYSIS_REVISION="core-news-announcement-impact-v3"
+# Reprocess unchanged market-wide responses after expanding the issuer scope.
+# Existing items retain their fingerprints and original first-observation clock.
+RESPONSE_SCOPE = ANALYSIS_REVISION + ".five-issuers-v1"
 
 
 def digest(value):
@@ -528,7 +531,7 @@ def sync_source(connection,source,*,clock=utc_now,transport=fetch,scheduled=()):
             raise ValueError("unexpected_status")
         body_hash=digest(body) if http==200 else None
         previous=connection.execute("SELECT observed FROM last_analyzed_response WHERE source=? AND body_hash=? "
-                                    "AND analysis_version=?",(key,body_hash,ANALYSIS_REVISION)).fetchone()
+                                    "AND analysis_version=?",(key,body_hash,RESPONSE_SCOPE)).fetchone()
         events=list(prepare(source,body,received)) if http==200 and previous is None else []
         observed=previous[0] if previous else len(events)
     except (FeedError,OSError,ValueError,TypeError,KeyError) as error:
@@ -568,7 +571,7 @@ def sync_source(connection,source,*,clock=utc_now,transport=fetch,scheduled=()):
             (stamp(available),status,http,observed,added,research,body_hash,run))
         if body_hash and previous is None:
             connection.execute("INSERT OR REPLACE INTO last_analyzed_response VALUES(?,?,?,?)",
-                               (key,body_hash,ANALYSIS_REVISION,observed))
+                               (key,body_hash,RESPONSE_SCOPE,observed))
     confirm_publications(connection,clock=clock)
     return dict(source=key,status=status,http_status=http,observed=observed,new_events=added,research_events=research)
 
@@ -587,11 +590,18 @@ def current_events(connection, market, symbol, *, as_of, limit, research_only=Fa
     SELECT source,payload FROM displayed WHERE display_rank=1
     ORDER BY market IS NULL,COALESCE(NULLIF(published_at,''),json_extract(payload,'$.received_at')) DESC,id DESC LIMIT ?""",
         (market,symbol,stamp(as_of),limit))
-    return [dict(json.loads(row["payload"]),source_key=row["source"]) for row in rows]
+    result=[]
+    for row in rows:
+        event=dict(json.loads(row["payload"]),source_key=row["source"])
+        identity=(event.get("market"),event.get("symbol"))
+        if identity==(market,symbol) or (not research_only and identity==(None,None)
+                                        and event.get("research_eligible") is False):
+            result.append(event)
+    return result
 
 
 def chart_events(connection,path,market,symbol,now):
-    if (market,symbol)!=("TWSE","2330") or not connection.execute(
+    if symbol not in REVENUE_SYMBOLS.get(market,()) or not connection.execute(
         "SELECT 1 FROM sqlite_master WHERE name='publication_receipt'"
     ).fetchone():
         return []
@@ -608,9 +618,12 @@ def chart_events(connection,path,market,symbol,now):
     ORDER BY confirmed_at DESC LIMIT 20""",(market,symbol,stamp(start),stamp(now))).fetchall()
     if not items:
         return []
+    # The current reaction file has no instrument field: only the original
+    # 2330 adapter may consume it. Other issuers still get confirmed markers.
     report=Path(path).parent/"core-v2"/"news-reactions"/f"{day.isoformat()}-observed.json"
     try:
-        reactions={row["input_hash"]:row for row in json.loads(report.read_bytes())["events"] if "input_hash" in row}
+        reactions=({row["input_hash"]:row for row in json.loads(report.read_bytes())["events"] if "input_hash" in row}
+                   if (market,symbol)==("TWSE","2330") else {})
     except (OSError,ValueError,TypeError,KeyError):
         reactions={}
     fields=("event_id","title","url","relation","event_impact","direction_score","received_at","published_at",
@@ -619,7 +632,11 @@ def chart_events(connection,path,market,symbol,now):
     for item in items:
         event=json.loads(item["payload"])
         received=datetime.fromisoformat(event["received_at"])
-        if news_window(received)!="intraday":
+        if ((event.get("market"),event.get("symbol"))!=(market,symbol)
+                or event.get("research_eligible") is not True
+                or received.astimezone(TAIPEI).date()!=day or news_window(received)!="intraday"):
+            continue
+        if not received<=datetime.fromisoformat(event["available_at"])<=datetime.fromisoformat(item["confirmed_at"])<=now:
             continue
         reaction=reactions.get(event["input_hash"],{})
         result.append(dict({field:event.get(field) for field in fields},source_key=item["source"],
@@ -694,6 +711,8 @@ def research_snapshot(path,market,symbol,as_of,*,days=7,confirmed=False):
     evidence=[]
     for row in rows:
         event=dict(json.loads(row["payload"]),source_key=row["source"])
+        if (event.get("market"),event.get("symbol"))!=(market,symbol):
+            raise ValueError("Cross-instrument news payload")
         if confirmed:
             receipt=row["confirmed_at"]
             event.update(analyzed_at=event["available_at"],available_at=receipt,commit_observed_at=receipt)
@@ -703,7 +722,7 @@ def research_snapshot(path,market,symbol,as_of,*,days=7,confirmed=False):
         evidence.append(event)
     directions=[row["direction_score"] for row in evidence if row["direction_score"] is not None]
     expected={source.feed.key for source in SOURCES if source.enabled and source.research and
-              (source.kind==market or (market=="TWSE" and source.kind=="monthly_revenue"))}
+              (source.kind==market or (symbol in REVENUE_SYMBOLS.get(market,()) and source.kind=="monthly_revenue"))}
     successful={row["source"] for row in checks if row["status"] in {"checked","new_events","not_modified"}}
     by_day={}
     for check in checks:

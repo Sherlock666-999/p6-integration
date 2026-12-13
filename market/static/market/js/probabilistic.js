@@ -294,7 +294,7 @@
       item.textContent=text;
       body.append(item);
     };
-    const names={"fed-fomc-target":"聯準會利率","twse-monthly-revenue":"台積電月營收",
+    const names={"fed-fomc-target":"聯準會利率","twse-monthly-revenue":"上市公司月營收",
       "bls-cpi-research":"美國 CPI","bls-payroll-research":"美國非農就業"};
     const sources=study.sources.map(key=>names[key] || key).join("、");
     line(`${study.target_session} 開盤研究 · ${taipeiTime(study.captured_at)} 記錄。量化資料${sources ? "採用"+sources : "不足，沿用基準"}。個股方向訊號 ${study.directional_stories} 件，另行觀察。`);
@@ -593,7 +593,13 @@
       if (!response.ok) throw new Error("unavailable");
       const payload = await response.json();
       if (current !== epoch) return;
-      if (payload.symbol !== selection.symbol || payload.market !== selection.market) throw new Error("instrument mismatch");
+      const foreign = row => (row?.symbol != null && row.symbol !== selection.symbol) ||
+        (row?.market != null && row.market !== selection.market);
+      const rows = [payload.forecasts?.opening, payload.forecasts?.intraday, payload.preopen_research?.record,
+        payload.opening_context?.comparison, ...(payload.history || [])];
+      if (payload.symbol !== selection.symbol || payload.market !== selection.market || rows.some(foreign)) {
+        throw new Error("instrument mismatch");
+      }
       render(payload);
     } catch (error) {
       if (current === epoch && error.name !== "AbortError") {
@@ -606,8 +612,14 @@
     }
   }
   document.addEventListener("core:instrument", event => {
+    // The research page follows its server-rendered stock, never a page event.
+    if (!overview) return;
+    const active = document.getElementById("stock-select")?.selectedOptions[0];
+    if (!active || event.detail?.symbol !== active.value || event.detail?.market !== active.dataset.market) return;
     if (event.detail?.symbol === selection?.symbol && event.detail?.market === selection?.market) return;
     selection = event.detail;
+    root.dataset.symbol = selection?.symbol || "";
+    root.dataset.market = selection?.market || "";
     if (openingVersion) openingVersion.value="evening";
     document.dispatchEvent(new CustomEvent("core:forecast", {detail:null}));
     load();

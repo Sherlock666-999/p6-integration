@@ -26,6 +26,9 @@ class CompanyProfile:
 
 PROFILES = {
     "2330": CompanyProfile("2330", "台積電", "半導體製造", ("tsmc", "taiwan semiconductor manufacturing", "台積電")),
+    "2303": CompanyProfile("2303", "聯電", "晶圓代工", ("umc", "united microelectronics", "聯華電子", "聯電")),
+    "6770": CompanyProfile("6770", "力積電", "晶圓代工", ("psmc", "powerchip semiconductor manufacturing", "力積電")),
+    "2454": CompanyProfile("2454", "聯發科", "IC 設計", ("mediatek", "聯發科技", "聯發科")),
     "2317": CompanyProfile("2317", "鴻海", "電子代工", ("foxconn", "hon hai", "鴻海", "富士康")),
     "3189": CompanyProfile("3189", "景碩", "IC 載板", ("kinsus", "景碩")),
     "3711": CompanyProfile("3711", "日月光投控", "半導體封測", ("spil", "siliconware precision industries", "日月光")),

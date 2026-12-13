@@ -110,7 +110,16 @@ function response(status, payload, retryAfter = null) {
   };
 }
 
-function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set(), delayedRangeSymbols = new Set(), closedQuoteSymbols = new Set(), readonlyNewsSymbols = new Set() } = {}) {
+const namesByCode = {"2330":"台積電","2409":"友達","2317":"鴻海","2603":"長榮","2618":"長榮航",
+  "2881":"富邦金","2886":"兆豐金","6488":"環球晶","2303":"聯電","6770":"力積電","2454":"聯發科","3711":"日月光投控"};
+async function choose(elements, symbol) {
+  const picker = elements.get("stock-select");
+  picker.value = symbol;
+  await picker.dispatch("change");
+  await flush();
+}
+
+function makeRuntime({ choices = ["2330","2409","2317","2886","6488"], ranked = [], rateLimitedNews = new Set(), rateLimitedEntry = new Set(), delayedRangeSymbols = new Set(), closedQuoteSymbols = new Set(), readonlyNewsSymbols = new Set() } = {}) {
   const clock = new Clock();
   const elements = new Map();
   const element = (id, tag = "div") => {
@@ -118,9 +127,9 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     return elements.get(id);
   };
   const app = element("market-app", "main");
-  app.dataset = { intradayMode: "fugle", defaultSymbol: "2330" };
+  app.dataset = { intradayMode: "fugle", defaultSymbol: "2330", defaultMarket: "TWSE" };
   const ids = [
-    "stock-search", "search-results", "search-status", "quote-title", "quote-identity-label", "quote-price", "quote-change",
+    "quote-title", "quote-identity-label", "quote-price", "quote-change",
     "quote-market-state", "quote-status", "quote-details", "refresh-quote", "provider-label", "hot-list",
     "hot-list-status", "history-status", "history-source", "history-details", "chart-source", "history-chart",
     "chart-wrap", "chart-readout", "chart-unpin", "intraday-unavailable", "history-table-wrap", "history-table-body",
@@ -135,9 +144,10 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     const step = new Element("span"); step.textContent = label; element("entry-grade-track").append(step);
   });
   element("history-chart", "canvas");
-  element("search-results", "ul");
   element("hot-list", "ol");
-  element("stock-search", "input");
+  const picker = element("stock-select", "select");
+  picker.options = choices.map(value => ({value, dataset:{market:value === "6488" ? "TPEX" : "TWSE", name:namesByCode[value]}}));
+  element("market-link", "a"); element("research-link", "a");
   element("refresh-quote", "button");
   element("refresh-history", "button");
   const sourceIndicator = element("provider-indicator", "span");
@@ -346,27 +356,15 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
   };
   const fetch = async (url) => {
     globalThis.__runtimeFetches.push(url);
-    if (url.startsWith("/api/v1/instruments/")) {
-      const q = new URL(url, "http://localhost").searchParams.get("q");
-      const searchItems = {
-        "2317": { symbol: "2317", name: "鴻海", exchange: "TWSE", asset_type: "ordinary_stock" },
-        "2603": { symbol: "2603", name: "長榮", exchange: "TWSE", asset_type: "ordinary_stock" },
-        "2618": { symbol: "2618", name: "長榮航", exchange: "TWSE", asset_type: "ordinary_stock" },
-        "2881": { symbol: "2881", name: "富邦金", exchange: "TWSE", asset_type: "ordinary_stock" },
-        "2886": { symbol: "2886", name: "兆豐金", exchange: "TWSE", asset_type: "ordinary_stock" },
-      };
-      const item = searchItems[q] || (q === "6488" ? { symbol: "6488", name: "環球晶", exchange: "TPEX", asset_type: "ordinary_stock" }
-        : q === "2409" || q === "友達"
-          ? { symbol: "2409", name: "友達", exchange: "TWSE", asset_type: "ordinary_stock" }
-          : { symbol: "2330", name: "台積電", exchange: "TWSE", asset_type: "ordinary_stock" });
-      return response(200, { results: [item], count: 1 });
-    }
     if (url.startsWith("/api/v1/news/")) {
       const query = new URL(url, "http://localhost").searchParams;
       const symbol = query.get("symbol");
       if (rateLimitedNews.has(symbol)) return response(429, { error: { code: "RATE_LIMITED", message: "請稍後重試。" } }, "12");
       if (delayedNews.has(symbol)) return new Promise((resolve) => delayedNews.set(symbol, () => resolve(response(200, newsPayload(symbol, query.get("market"))))));
       const payload = newsPayload(symbol, query.get("market"));
+      if (["2303","6770","2454","3711"].includes(symbol)) {
+        payload.news_intelligence = {weights:{coverage:"uncalibrated", announcements:symbol === "2303" ? 0 : null}};
+      }
       if (readonlyNewsSymbols.has(symbol)) {
         payload.readonly_acceptance = true;
         payload.evaluation.news.stale = true;
@@ -393,12 +391,8 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
       const symbol = url.split("/")[5], query = new URL(url, "http://localhost").searchParams;
       return response(200, intradayPayload(symbol, query.get("market")));
     }
-    if (url === "/api/v1/intraday/hot/") return response(200, {
-      count: 2, rank_date: "2026-11-17", source: "OpenDataProvider", refresh_status: "cached",
-      results: [
-        { symbol: "2330", name: "台積電", exchange: "TWSE", volume_shares: 15234000, close: "2150.00" },
-        { symbol: "2409", name: "友達", exchange: "TWSE", volume_shares: 1523400, close: "27.60" },
-      ],
+    if (url.startsWith("/api/v1/intraday/hot/?scope=selected&")) return response(200, {
+      count: ranked.length, rank_date: "2026-11-17", source: "OpenDataProvider", refresh_status: "cached", results: ranked,
     });
     if (url.startsWith("/api/v1/history/")) {
       const symbol = url.split("/")[4], query = new URL(url, "http://localhost").searchParams, rows = historicalRows(symbol);
@@ -425,13 +419,16 @@ function makeRuntime({ rateLimitedNews = new Set(), rateLimitedEntry = new Set()
     constructor(type, options = {}) { this.type = String(type); this.detail = options.detail ?? null; }
   }
   const context = {
-    document, window, location: { hash: "" }, history: { pushState(_a, _b, hash) { context.location.hash = hash; } },
+    document, window, location: new URL("http://localhost/"), history: {
+      pushState(_a, _b, url) { context.location.href = new URL(url, context.location); },
+      replaceState(_a, _b, url) { context.location.href = new URL(url, context.location); },
+    },
     fetch, AbortController, ResizeObserver, Date: TestDate, CustomEvent: TestCustomEvent,
     getComputedStyle: () => ({ getPropertyValue(name) { return ({ "--up": "#ef888c", "--down": "#73c8a4", "--flat": "#b7b7b7" })[name] || ""; } }),
     console, Intl, Map, Set, BigInt, Math, Number, String, Array, URL, URLSearchParams, encodeURIComponent, Promise,
   };
   vm.runInNewContext(appSource, context, { filename: "market/static/market/js/app.js" });
-  return { clock, elements, tabs, panels, periods, chartModes, quoteCalls, delayedNews, delayedEntry, delayedRange, fetches: globalThis.__runtimeFetches, listeners };
+  return { clock, elements, tabs, panels, periods, chartModes, quoteCalls, location:context.location, delayedNews, delayedEntry, delayedRange, fetches: globalThis.__runtimeFetches, listeners };
 }
 
 async function testQuoteHistoryAndSymbolSwitching() {
@@ -447,14 +444,7 @@ async function testQuoteHistoryAndSymbolSwitching() {
   assert.ok(elements.get("chart-wrap").hidden === false, "real daily OHLC data should render the chart");
   assert.ok(elements.get("chart-readout").textContent.includes("2026-11-17"));
 
-  const search = elements.get("stock-search");
-  search.value = "2409";
-  await search.dispatch("input");
-  await clock.advance(250);
-  await flush();
-  assert.equal(elements.get("search-results").children.length, 1);
-  await elements.get("search-results").children[0].click();
-  await flush();
+  await choose(elements, "2409");
   await clock.advance(2_100);
   await flush();
   assert.equal(elements.get("quote-title").textContent, "2409 友達");
@@ -466,6 +456,54 @@ async function testQuoteHistoryAndSymbolSwitching() {
     new URL(url, "http://localhost").searchParams.get("client_build") === "p6-holdings-intraday-20261119-v2"),
   "every API request should bypass cached redirects from the former HTTPS redirect");
   assert.ok(!fetches.some((url) => url.includes("calculate")), "v1.1 must not send calculator requests");
+}
+
+async function testOnlyConfiguredSymbolsCanBeSelectedOrPolled() {
+  const ranked = [
+    {symbol:"0000", exchange:"TWSE", name:"not configured", volume_shares:101},
+    {symbol:"2303", exchange:"TPEX", name:"wrong market", volume_shares:99},
+    {symbol:"2303", exchange:"TWSE", name:"stale name", volume_shares:73},
+    {symbol:"2303", exchange:"TWSE", name:"duplicate", volume_shares:67},
+    {symbol:"2454", exchange:"TWSE", volume_shares:-1},
+  ];
+  const {elements, fetches, clock, location, listeners} = makeRuntime({
+    choices:["2330","2303","6770","2454","3711"], ranked,
+  });
+  await flush(); await clock.advance(0);
+  const picker = elements.get("stock-select"), list = elements.get("hot-list");
+  assert.equal(picker.value, "2330");
+  assert.equal(list.children.length, 1);
+  assert.equal(list.firstElementChild.firstElementChild.getAttribute("aria-label"), "選擇 2303 聯電，成交量排行第 1");
+  await list.firstElementChild.firstElementChild.click(); await flush();
+  assert.equal(picker.value, "2303");
+  assert.equal(elements.get("quote-title").textContent,"2303 聯電");
+  assert.equal(location.search, "?symbol=2303&market=TWSE");
+  assert.equal(elements.get("overview-news-sentiment").textContent, "新聞未納入預測");
+  assert.match(elements.get("overview-news-reason").textContent, /已確認 0 件公告/);
+  assert.match(elements.get("overview-news-evidence-reason").textContent, /權重尚未驗證/);
+  await elements.get("tab-news").click();
+  await choose(elements, "3711");
+  assert.equal(location.hash,"#news");
+  assert.match(elements.get("overview-news-reason").textContent, /尚無可確認的公告資料/);
+  assert.equal(elements.get("research-link").search,"symbol=3711&market=TWSE");
+  const count=fetches.length;
+  await choose(elements, "0000");
+  assert.equal(picker.value,"3711");
+  assert.equal(fetches.length,count);
+  location.search="?symbol=2303&market=TWSE"; listeners.get("popstate")(); await flush();
+  assert.equal(picker.value,"2303");
+  assert.equal(elements.get("quote-title").textContent, "2303 聯電");
+  location.search="?symbol=3711&market=TPEX"; listeners.get("popstate")(); await flush();
+  assert.equal(picker.value,"2330");
+  assert.equal(location.search,"?symbol=2330&market=TWSE");
+  assert.equal(elements.get("market-link").search,"symbol=2330&market=TWSE");
+  await clock.advance(22000);
+  assert.ok(!fetches.some(url => /0000|market=TPEX|instruments/.test(url)));
+  const single=makeRuntime({choices:["2330"],ranked});
+  await flush();
+  assert.ok(single.elements.get("hot-list").textContent.includes("沒有可核實"));
+  await choose(single.elements, "2303");
+  assert.equal(single.elements.get("stock-select").value,"2330");
 }
 
 async function testNewsSentimentFollowsSelectedSymbol() {
@@ -486,10 +524,7 @@ async function testNewsSentimentFollowsSelectedSymbol() {
   assert.ok(elements.get("news-feed").textContent.includes("新聞發布時間"));
   assert.ok(elements.get("news-feed").textContent.includes("閱讀原文"));
 
-  const search = elements.get("stock-search");
-  search.value = "2317";
-  await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "2317");
   assert.equal(elements.get("quote-title").textContent, "2317 鴻海");
   assert.equal(elements.get("entry-grade-track").getAttribute("aria-label"), "綜合評級：極度不推薦");
   assert.equal(elements.get("entry-grade-track").children.find((step) => step.textContent === "極度不推薦").dataset.active, "true");
@@ -501,19 +536,16 @@ async function testNewsSentimentFollowsSelectedSymbol() {
 }
 
 async function testDelayedOldNewsResponseCannotOverwriteRapidSymbolSwitch() {
-  const runtime = makeRuntime();
+  const runtime = makeRuntime({choices:["2330","2603","2618","2881"]});
   const { clock, elements, delayedNews, delayedEntry } = runtime;
   await flush(); await clock.advance(0); await flush();
   await elements.get("tab-market").click(); await flush();
   delayedNews.set("2603", null);
   delayedEntry.set("2603", null);
-  const select = async (symbol) => {
-    const search = elements.get("stock-search");
-    search.value = symbol;
-    await search.dispatch("input"); await clock.advance(250); await flush();
-    await elements.get("search-results").children[0].click(); await flush();
-  };
+  const select = symbol => choose(elements, symbol);
   await select("2603");
+  assert.equal(elements.get("news-source-status").children.length,0);
+  assert.equal(elements.get("overview-news-evidence-label").textContent,"新聞證據：待評估");
   assert.equal(typeof delayedNews.get("2603"), "function", "first selected symbol should have an intentionally delayed response");
   await select("2618");
   await select("2881");
@@ -533,10 +565,7 @@ async function testOverTheCounterSelectionUpdatesMarketLabelAndNews() {
   const runtime = makeRuntime();
   const { clock, elements, fetches } = runtime;
   await flush(); await clock.advance(0); await flush();
-  const search = elements.get("stock-search");
-  search.value = "6488";
-  await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "6488");
   assert.equal(elements.get("quote-title").textContent, "6488 環球晶");
   assert.equal(elements.get("quote-identity-label").textContent, "上櫃普通股 · TWD");
   assert.ok(fetches.some((url) => url.includes("/api/v1/news/?symbol=6488&market=TPEX")), "stock selection should fetch market-scoped news");
@@ -546,10 +575,7 @@ async function testLastGoodQuoteFailureAndRecovery() {
   const runtime = makeRuntime();
   const { clock, elements } = runtime;
   await flush(); await clock.advance(0); await flush();
-  const search = elements.get("stock-search");
-  search.value = "2409";
-  await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "2409");
   await clock.advance(2_100); await flush();
   assert.equal(elements.get("quote-price").textContent, "27.6");
 
@@ -616,9 +642,7 @@ async function testTabsPeriodsChartKeyboardAndMissingMinuteData() {
   assert.ok(elements.get("chart-readout").textContent.includes("2026-11-17"));
   assert.ok(elements.get("chart-readout").textContent.includes("開 "));
 
-  const search = elements.get("stock-search");
-  search.value = "2886"; await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "2886");
   await periods[0].click(); await flush();
   assert.equal(elements.get("intraday-unavailable").hidden, false, "stocks without saved minute bars must show a clear missing-data state");
   assert.ok(elements.get("intraday-empty-message").textContent.includes("沒有已保存"));
@@ -632,13 +656,10 @@ async function testHoldingsSummaryFollowsMarketAndSymbol() {
   assert.ok(elements.get("holding-long-summary").textContent.includes("2330"));
   assert.equal(elements.get("holding-short-title").textContent, "維持觀察");
   assert.equal(elements.get("holding-long-sources").children.length, 1, "official source should be clickable");
-  const search = elements.get("stock-search");
-  search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "6488");
   assert.ok(elements.get("holding-short-summary").textContent.includes("6488"));
   assert.ok(elements.get("holding-long-summary").textContent.includes("TPEX"));
-  search.value = "2330"; await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "2330");
   assert.ok(elements.get("holding-long-summary").textContent.includes("2330"), "switching back reads the matching instrument snapshot");
 }
 
@@ -664,9 +685,7 @@ async function testNextSessionRangeShowsDateAssumptionsAndSwitchesWithStock() {
   assert.ok(elements.get("next-range-backtest").textContent.includes("觸及 10/24"));
   assert.ok(elements.get("next-range-backtest").textContent.includes("合理成交 6/24"));
   assert.ok(elements.get("next-range-backtest").textContent.includes("最大不利幅度"));
-  const search = elements.get("stock-search");
-  search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "6488");
   assert.ok(elements.get("next-range-status").textContent.includes("TPEX"));
 }
 
@@ -675,9 +694,7 @@ async function testDelayedOldRangeCannotOverwriteNewSelectedStock() {
   const { clock, elements, delayedRange } = runtime;
   await flush(); await clock.advance(0); await flush();
   await elements.get("tab-legacy").click(); await flush();
-  const search = elements.get("stock-search");
-  search.value = "6488"; await search.dispatch("input"); await clock.advance(250); await flush();
-  await elements.get("search-results").children[0].click(); await flush();
+  await choose(elements, "6488");
   assert.ok(elements.get("next-range-status").textContent.includes("TPEX"));
   delayedRange.get("2330")(); await flush();
   assert.ok(elements.get("next-range-status").textContent.includes("TPEX"));
@@ -728,13 +745,19 @@ async function forecastRuntime(overview, fixture) {
       return button;
     });
     rail.querySelectorAll = s => s === "button" ? buttons : [];
-    board.querySelectorAll = s => s === "[data-open-marker]" ? buttons : [];
+    board.querySelectorAll = s => s === "[data-open-marker]" ? buttons :
+      s === "[data-prob]" ? [...board.nodes].filter(([selector])=>selector.startsWith("[data-prob=")).map(([,node])=>node) : [];
   } else get("[data-prob-quality-slot]").value = "10:30";
   const calls = [];
-  const document = {querySelector: () => board, createElement: () => new Control(), addEventListener() {}, dispatchEvent() {}};
+  const handlers=new Map();
+  const active={value:"2330",dataset:{market:"TWSE"}};
+  const document = {querySelector: () => board, createElement: () => new Control(),
+    getElementById: () => ({selectedOptions:[active]}),
+    addEventListener(type,handler) { handlers.set(type,handler); }, dispatchEvent() {}};
   const window = {matchMedia: () => ({matches:true}), setInterval() {}};
   const fetch = async url => {
     calls.push(url);
+    if (typeof fixture === "function") return fixture({...board.dataset});
     return response(200, {...board.dataset, ...fixture});
   };
   class Option extends Control {
@@ -744,7 +767,41 @@ async function forecastRuntime(overview, fixture) {
     CustomEvent: class {}, Date: FixedDate });
   await new Promise(resolve => setImmediate(resolve));
   assert.doesNotMatch(get("[data-prob-status]").textContent, /讀取失敗|讀取預測紀錄/);
-  return {get, calls};
+  const dispatch = (symbol,market="TWSE") => handlers.get("core:instrument")({detail:{symbol,market}});
+  return {get, calls, dispatch, select:(symbol,market="TWSE") => {
+    active.value=symbol;
+    active.dataset.market=market;
+    dispatch(symbol,market);
+  }};
+}
+
+async function testRapidForecastSwitchCannotLeakAcrossSymbols() {
+  const opening={forecast:{predicted_open:100,returns:{"3":{win_probability:.75, mean:.01}}}};
+  let late;
+  const {get,select,dispatch,calls}=await forecastRuntime(true, stock => {
+    const data={...stock, status:"available", forecasts:{opening:{...stock,...opening}}};
+    if (stock.symbol==="2303") return new Promise(resolve=>{late=()=>resolve(response(200,data));});
+    if (stock.symbol==="2454") return response(200,{...stock,status:"model_unavailable",forecasts:{}});
+    if (stock.symbol==="3711") data.forecasts.opening.symbol="2330";
+    return response(200,data);
+  });
+  const read=()=>get('[data-prob="opening-3-win"]').textContent;
+  assert.equal(read(),"75.0%");
+  dispatch("9999"); dispatch("2330","TPEX"); await flush();
+  assert.equal(calls.length,1);
+  select("2303");
+  assert.equal(read(),"—");
+  select("2454"); await flush();
+  assert.equal(read(),"—");
+  assert.equal(get("[data-prob-status]").textContent,"此股票尚無模型");
+  late(); await flush();
+  assert.equal(read(),"—");
+  assert.equal(get("[data-prob-status]").textContent,"此股票尚無模型");
+  select("3711"); await flush();
+  assert.equal(read(),"—");
+  assert.match(get("[data-prob-status]").textContent,/讀取失敗/);
+  select("2330"); await flush();
+  assert.equal(read(),"75.0%");
 }
 
 async function testProspectiveCountsAndSelectedSlotAreNotInterchangeable() {
@@ -910,7 +967,9 @@ async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
   await testOpeningRailAndStudyNeverLeakAcrossVersions();
   await testOpeningSummaryOnlySurfacesActionableStates();
   await testOpeningReturnsComparePeriodsAndClearMissingValues();
-  process.stdout.write("frontend market regression checks passed (17 suites)\n");
+  await testOnlyConfiguredSymbolsCanBeSelectedOrPolled();
+  await testRapidForecastSwitchCannotLeakAcrossSymbols();
+  process.stdout.write("frontend market regression checks passed (19 suites)\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
