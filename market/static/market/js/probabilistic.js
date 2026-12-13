@@ -70,6 +70,7 @@
       actual:row?.settlements?.opening?.actual_open};
     value("actualOpen",number(marks.actual));
     readout.textContent = rail.hidden ? "尚無可用價格區間" : "選取標記查看價格";
+    if (rail.hidden || !finite(marks[rail.dataset.selected])) delete rail.dataset.selected;
     if (rail.hidden) return;
     const numbers = [q.p10,q.p90,...Object.values(marks).filter(finite)];
     const min = Math.min(...numbers), max = Math.max(...numbers);
@@ -78,11 +79,19 @@
     rail.style.setProperty("--band-width", `${position(q.p90)-position(q.p10)}%`);
     for (const button of rail.querySelectorAll("button")) {
       const price = marks[button.dataset.openMarker];
-      button.hidden = !finite(price);
-      if (button.hidden) continue;
-      button.style.setProperty("--marker", `${position(price)}%`);
-      button.dataset.readout = `${button.textContent.trim()} ${number(price)} 元`;
+      const pin = rail.querySelector('[data-open-pin="' + button.dataset.openMarker + '"]');
+      pin.hidden = button.hidden = !finite(price);
+      if (button.hidden) {
+        button.querySelector("strong").textContent = "";
+        button.removeAttribute("aria-label");
+        delete button.dataset.readout;
+        continue;
+      }
+      pin.style.setProperty("--marker", `${position(price)}%`);
+      button.querySelector("strong").textContent = number(price);
+      button.dataset.readout = button.querySelector("span").textContent + " " + number(price) + " 元";
       button.setAttribute("aria-label",button.dataset.readout);
+      if (rail.dataset.selected === button.dataset.openMarker) readout.textContent = button.dataset.readout;
     }
   }
 
@@ -96,6 +105,9 @@
     const label = root.querySelector(`[data-prob-label="${kind}"]`);
     value(`${kind}Model`,row?.model_version || "—");
     value(`${kind}Cutoff`,row?.data_cutoff ? taipeiTime(row.data_cutoff) : "—");
+    const generated = Number.isFinite(Date.parse(row?.generated_at)) ? row.generated_at : null;
+    value(kind + "Generated",generated ? taipeiTime(generated) : "—");
+    label.dataset.tone = "";
     if (!row) {
       label.textContent = kind === "intraday" ? "尚無盤中預測" : "尚無開盤預測";
       return;
@@ -104,21 +116,30 @@
       (kind === "intraday" && Date.now()-Date.parse(row.data_cutoff)>20*60000);
     const evidence = historical ? "歷史時點" : stale ? "舊紀錄" : !row.forecast ? "未產生預測" :
       isPreview(row) ? "盤中試算" : row.publication_mode === "launch_preopen" ? "上線盤前預測" : "前瞻預測";
-    label.textContent = `${row.target_session} ／ ${taipeiTime(row.generated_at || row.data_cutoff)} ／ ${evidence}`;
-    if (row.blocked_reason) label.textContent += ` ／ ${row.blocked_reason}`;
+    const stamp = document.createElement("span");
+    stamp.className = "forecast-stamp";
+    stamp.textContent = "目標 " + (row.target_session || "未提供") +
+      (generated ? " · " + openingTime(generated) + " 產生" : " · 產生時間未提供");
+    const state = document.createElement("span");
+    state.textContent = evidence;
+    label.dataset.tone = stale || row.blocked_reason || historical ? "warning" : "";
+    label.replaceChildren(stamp,state);
+    if (row.blocked_reason) state.textContent += ` ／ ${row.blocked_reason}`;
     if (row.forecast && !historical && !isPreview(row)) {
       const states = {settled:"已結算",no_assumed_entry:"未穿價，未假設進場",
         price_only_settled:"僅價格已結算",partial:"部分已結算",pending:"前瞻驗證中"};
-      label.textContent += " ／ " + (states[row.settlement_status] || "結算狀態待確認");
+      state.textContent += " ／ " + (states[row.settlement_status] || "結算狀態待確認");
     }
     const scope = lastQuality?.prospective_quality_scope;
     if (scope?.model_version && (row.model_version !== scope.model_version ||
         (scope.calibration_version && row.calibration_version !== scope.calibration_version))) {
-      label.textContent += " ／ 舊模型或校準版本";
+      label.dataset.tone = "warning";
+      state.textContent += " ／ 舊模型或校準版本";
     }
     if (kind === "opening" && row.forecast?.reference_conditional_on_known_actions &&
         row.forecast.reference_action_coverage !== "complete") {
-      label.textContent += " ／ 公司行動覆蓋未確認";
+      label.dataset.tone = "warning";
+      state.textContent += " ／ 公司行動覆蓋未確認";
     }
   }
 
@@ -130,9 +151,9 @@
     const priceTime = row?.current_market_price_at;
     const market=row?.current_market_price, reference=forecast?.reference_buy;
     const delta=finite(market) && market>0 && finite(reference) ? reference-market : null;
-    value("current",finite(market) ? `${number(market)} 元` : "—");
+    value("current",number(market));
     value("marketTime",priceTime ? taipeiTime(priceTime) : "—");
-    value("limit",finite(reference) ? `${number(reference)} 元` : "—");
+    value("limit",number(reference));
     value("priceDelta",delta===null ? "—" : delta===0 ? "同價" :
       `${delta>0 ? "+" : ""}${number(delta)} 元（${signed(delta/market)}）`);
     value("touch",percent(forecast?.touch_probability));
@@ -152,7 +173,7 @@
     const newsPanel=root.querySelector("[data-news-effect]");
     if (newsPanel) newsPanel.hidden=true;
     root.querySelectorAll("[data-prob]").forEach(el => { el.textContent = "—"; });
-    root.querySelectorAll("[data-prob-label]").forEach(el => { el.textContent = "等待有效紀錄"; });
+    root.querySelectorAll("[data-prob-label]").forEach(el => { el.dataset.tone = ""; el.textContent = "等待有效紀錄"; });
     root.querySelector("[data-prob-validation]")?.replaceChildren();
     setText(root.querySelector("[data-prob-evidence]"),"等待驗證資料");
     if (root.querySelector("[data-prob-prospective]")) root.querySelector("[data-prob-prospective]").textContent = "等待前瞻結算資料";
@@ -164,6 +185,7 @@
     lastQuality = null;
     updateCharts();
     if (!overview) return;
+    if (openingVersion) openingVersion.hidden = true;
     root.querySelector("[data-opening-comparison]").hidden=true;
     for (const name of ["priorOpen","comparisonMethod","baselineMethod"]) find(name).hidden=true;
     historyControl.replaceChildren(new Option("最新預測",""));
@@ -277,7 +299,7 @@
     const flatShare=o?.opening_direction?.flat;
     value("openChange",change===0 && finite(flatShare) ? `同參考價 · 平開占 ${percent(flatShare)}` :
       finite(change) ? `相對參考價 ${signed(change)}` : "—");
-    value("baselineTitle",`基準中位數 ${openingTime(opening?.generated_at)}`);
+    value("baselineTitle",preopen ? "08:45 研究中位數" : "基準中位數");
     const context=payload?.opening_context;
     const day=!preopen && context?.daily;
     const study=!preopen && context?.comparison;
@@ -286,16 +308,20 @@
       study.target_session===opening.target_session && study.research_only && study.servable===false);
     root.querySelector("[data-opening-comparison]").hidden=!showTrial;
     find("comparisonMethod").hidden=!showTrial;
+    if (!showTrial) {
+      for (const field of ["researchOpen","researchNote","comparisonMethod"]) value(field,"—");
+    }
     if (showTrial) {
-      const errors=study.historical_mae;
-      value("researchTitle",`相似日均值 ${openingTime(study.generated_at)}`);
+      const errors=study.historical_mae || {};
+      const paired = finite(errors.conditional) && finite(errors.v1);
+      value("researchTitle","相似日研究均值");
       value("researchOpen",number(trial.predicted_open));
-      value("researchNote",errors.conditional>=errors.v1 ? "研究中 · 未優於基準" : "研究中 · 待前瞻驗證");
-      value("comparisonMethod",`試算於 ${taipeiTime(study.generated_at)}。依前一日開盤至收盤的漲跌、振幅和收盤位置選出 ${trial.samples} 個相似日，取隔日開盤相對參考價的平均變動。歷史 ${errors.samples} 筆平均絕對誤差，試算 ${percent(errors.conditional,3)}，基準 ${percent(errors.v1,3)}。試算不參與下方持有報酬估計。`);
+      value("researchNote",!paired ? "研究中 · 尚無成對誤差" : errors.conditional>=errors.v1 ? "研究中 · 未優於基準" : "研究中 · 待前瞻驗證");
+      value("comparisonMethod",`試算時間 ${study.generated_at ? taipeiTime(study.generated_at) : "未提供"}。依前一日開盤至收盤的漲跌、振幅和收盤位置選出 ${trial.samples ?? "—"} 個相似日，取隔日開盤相對參考價的平均變動。歷史 ${errors.samples ?? "—"} 筆平均絕對誤差，試算 ${percent(errors.conditional,3)}，基準 ${percent(errors.v1,3)}。試算不參與持有報酬估計。`);
     }
     find("baselineMethod").hidden=!finite(o?.opening_direction?.flat);
     if (!find("baselineMethod").hidden) {
-      value("baselineMethod",`基準取 ${o.samples} 筆歷史開盤變動的中位數。平開占 ${percent(o.opening_direction.flat)}，中位數等於參考價也可能有明顯波動。`);
+      value("baselineMethod",`基準取 ${o.samples ?? "—"} 筆歷史開盤變動的中位數。平開占 ${percent(o.opening_direction.flat)}，中位數等於參考價也可能有明顯波動。`);
     }
     find("priorOpen").hidden=!day;
     if (day) {
@@ -562,7 +588,10 @@
     });
   }
   for (const marker of root.querySelectorAll("[data-open-marker]")) {
-    const read=()=>{ root.querySelector("[data-open-marker-readout]").textContent=marker.dataset.readout; };
+    const read=()=>{
+      root.querySelector("[data-open-marker-readout]").textContent=marker.dataset.readout;
+      root.querySelector("[data-open-rail]").dataset.selected=marker.dataset.openMarker;
+    };
     for (const type of ["focus","pointerenter","click"]) marker.addEventListener(type,read);
   }
   historyControl?.addEventListener("change",renderIntraday);
@@ -573,10 +602,19 @@
     historyControl.value=id;
     renderIntraday();
   });
+  function jumpTo(id) {
+    const destination = document.getElementById(id);
+    if (!destination) return;
+    destination.focus({preventScroll:true});
+    destination.scrollIntoView({block:"start"});
+  }
+  for (const link of root.querySelectorAll("[data-desk-jump]")) {
+    link.addEventListener("click",()=>jumpTo(link.dataset.deskJump));
+  }
   root.querySelector("[data-open-forecast-chart]")?.addEventListener("click",()=>{
     const intradayButton=document.querySelector('[data-period="intraday"]');
     if (intradayButton?.getAttribute("aria-pressed")!=="true") intradayButton?.click();
-    document.querySelector("#chart-title")?.scrollIntoView({block:"start"});
+    jumpTo("chart-title");
   });
   load();
   qualitySlot?.addEventListener("change", () => load());

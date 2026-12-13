@@ -4,55 +4,59 @@
 {% block content %}
 <main id="market-app" class="shell page-content" data-intraday-mode="{{ intraday_quote_mode }}" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
   <header class="masthead">
-    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span>TWStock CORE</a>
+    <a class="brand" href="{% url 'home' %}?symbol=2330&amp;market=TWSE" aria-label="TWStock CORE 首頁"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">TWStock CORE</span></a>
+    <section class="lookup" aria-label="查詢股票">
+      <div class="search-wrap">
+        <label class="visually-hidden" for="stock-search">搜尋股票代碼或名稱</label>
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.75"/><path d="m15 15 5 5"/></svg>
+        <input id="stock-search" type="search" maxlength="50" autocomplete="off" placeholder="代碼或名稱" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-describedby="search-status">
+        <ul id="search-results" class="search-results" role="listbox" aria-label="股票搜尋結果" hidden></ul>
+      </div>
+      <button id="refresh-quote" class="icon-button" type="button" aria-label="更新目前行情" title="更新目前行情" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></svg></button>
+    </section>
+    <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋上市、上櫃普通股。</p>
     <a id="research-link" class="workspace-link" href="{% url 'research' %}?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">研究品質 <span aria-hidden="true">↗</span></a>
   </header>
   {% if readonly_acceptance %}
   <p id="readonly-acceptance-notice" class="status-line">唯讀模式 · 日線、基本面與新聞使用已保存資料。</p>
   {% endif %}
 
-  <section class="lookup" aria-label="查詢股票">
-    <div class="search-wrap">
-      <label class="visually-hidden" for="stock-search">搜尋股票代碼或名稱</label>
-      <span class="search-icon" aria-hidden="true">⌕</span>
-      <input id="stock-search" type="search" maxlength="50" autocomplete="off" placeholder="搜尋股票代碼或名稱，例如 2330" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-describedby="search-status">
-      <ul id="search-results" class="search-results" role="listbox" aria-label="股票搜尋結果" hidden></ul>
-    </div>
-    <button id="refresh-quote" class="icon-button" type="button" aria-label="更新目前行情" title="更新目前行情" disabled><span aria-hidden="true">↻</span></button>
-  </section>
-  <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋上市、上櫃普通股。</p>
-
   <nav class="tabs" role="tablist" aria-label="觀測室功能">
     <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
-    <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market">量價明細</button>
-    <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news">全球新聞</button>
-    <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings">基本面與持有</button>
-    <button id="tab-legacy" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-legacy" tabindex="-1" data-tab="legacy">歷史研究</button>
+    <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market" aria-label="量價明細"><span class="full-tab">量價明細</span><span class="short-tab" aria-hidden="true">量價</span></button>
+    <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news" aria-label="全球新聞"><span class="full-tab">全球新聞</span><span class="short-tab" aria-hidden="true">新聞</span></button>
+    <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings" aria-label="基本面與持有"><span class="full-tab">基本面與持有</span><span class="short-tab" aria-hidden="true">基本面</span></button>
+    <button id="tab-legacy" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-legacy" tabindex="-1" data-tab="legacy" aria-label="歷史研究"><span class="full-tab">歷史研究</span><span class="short-tab" aria-hidden="true">歷史</span></button>
   </nav>
 
   <section class="quote-hero" aria-labelledby="quote-title">
     <div class="quote-identity">
       <p id="quote-identity-label" class="eyebrow">上市普通股 · TWD</p>
       <h1 id="quote-title">正在載入 {{ selected_symbol }}</h1>
-      <p id="quote-status" class="status-line" role="status" aria-live="polite">正在向即時行情來源查詢…</p>
-      <p class="header-source quote-source"><span class="live-indicator" aria-hidden="true"></span><span id="provider-label">行情來源確認中</span></p>
     </div>
     <div class="quote-last">
       <span class="quote-label">最後成交</span>
       <strong id="quote-price" class="quote-price">—</strong>
-      <span id="quote-change" class="quote-change" data-direction="flat">—</span>
-      <span id="quote-market-state" class="market-state">等待行情</span>
     </div>
-    <dl id="quote-details" class="quote-meta" aria-label="報價來源與時間"></dl>
+    <span id="quote-market-state" class="market-state">等待行情</span>
+    <span id="quote-change" class="quote-change" data-direction="flat">—</span>
+    <p id="quote-status" class="status-line" role="status">正在向行情來源查詢…</p>
+    <details id="quote-trace" class="quote-trace" hidden>
+      <summary>
+        <span class="quote-source"><span class="live-indicator" aria-hidden="true"></span><span id="provider-label">行情來源確認中</span></span>
+        <span id="quote-asof"></span>
+        <span class="trace-toggle">報價明細</span>
+      </summary>
+      <dl id="quote-details" class="quote-meta" aria-label="報價來源與時間"></dl>
+    </details>
   </section>
-
-
 
   <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" data-panel="overview">
     <div class="market-layout trading-workspace">
+      {% include "market/_probabilistic.html" with forecast_symbol=selected_symbol forecast_market=selected_market %}
       <figure class="section-block chart-section" aria-labelledby="chart-title">
         <figcaption class="section-heading chart-heading">
-          <div><p class="eyebrow">價格／元・成交量／張</p><h2 id="chart-title">量價圖</h2></div>
+          <div><p class="eyebrow">價格／元・成交量／張</p><h2 id="chart-title" tabindex="-1">量價圖</h2></div>
           <div class="chart-controls">
             <label class="chart-window" data-chart-window hidden>分時範圍
               <select id="chart-span" data-chart-span><option value="all">全日</option><option value="60">最近 60 分鐘</option></select>
@@ -92,7 +96,6 @@
         <div class="chart-legend" aria-label="圖例：紅漲、綠跌、灰平；成交量以張顯示。"><span class="legend-up">紅漲</span><span class="legend-down">綠跌</span><span class="legend-flat">灰平</span><span>價格／元</span><span>成交量／張</span></div>
       </figure>
 
-      {% include "market/_probabilistic.html" with forecast_symbol=selected_symbol forecast_market=selected_market %}
       <section class="section-block overview-bars" aria-labelledby="daily-summary-title">
         <div class="section-heading">
           <div><p class="eyebrow">最新可用日線</p><h2 id="daily-summary-title">行情摘要</h2></div>
@@ -263,6 +266,6 @@
 {% block scripts %}
 {% if ci_status_local %}<script defer src="{% static 'market/js/ci-status.js' %}?v=9f601f42530ea0e1"></script>{% endif %}
 <script defer src="{% static 'market/js/news-intelligence.js' %}?v=c8d7edc4a3a906ea"></script>
-<script defer src="{% static 'market/js/probabilistic.js' %}?v=d064942f5a626f05"></script>
-<script defer src="{% static 'market/js/app.js' %}?v=55ce6d22e5ce0b1b"></script>
+<script defer src="{% static 'market/js/probabilistic.js' %}?v=da33108829693f4b"></script>
+<script defer src="{% static 'market/js/app.js' %}?v=8793500a9b5c674e"></script>
 {% endblock %}

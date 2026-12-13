@@ -558,6 +558,9 @@ async function testLastGoodQuoteFailureAndRecovery() {
   assert.equal(elements.get("quote-price").textContent, "27.6", "failed update must retain the last successful price");
   assert.equal(elements.get("quote-status").dataset.tone, "error");
   assert.ok(elements.get("quote-status").textContent.includes("保留最近有效報價"));
+  assert.equal(elements.get("quote-trace").hidden, false);
+  assert.match(elements.get("quote-asof").textContent, /成交 .*12:20:00/);
+  assert.doesNotMatch(elements.get("quote-market-state").textContent, /即時來源/);
 
   await elements.get("refresh-quote").click();
   await clock.advance(5_100); await flush();
@@ -717,6 +720,15 @@ async function forecastRuntime(overview, fixture) {
   if (overview) {
     get("[data-open-direction]").append(new Control(), new Control(), new Control());
     get("[data-opening-version]").value = "evening";
+    const rail = get("[data-open-rail]");
+    const buttons = ["estimate", "reference", "actual"].map((marker) => {
+      const button = new Control();
+      button.dataset.openMarker = marker;
+      button.querySelector("span").textContent = marker;
+      return button;
+    });
+    rail.querySelectorAll = s => s === "button" ? buttons : [];
+    board.querySelectorAll = s => s === "[data-open-marker]" ? buttons : [];
   } else get("[data-prob-quality-slot]").value = "10:30";
   const calls = [];
   const document = {querySelector: () => board, createElement: () => new Control(), addEventListener() {}, dispatchEvent() {}};
@@ -770,6 +782,55 @@ async function testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults
 }
 
 
+async function testOpeningRailAndStudyNeverLeakAcrossVersions() {
+  const forecast = {predicted_open:101, reference:101, opening_price_quantiles:{p10:98,p90:104}};
+  const opening = {target_session:"2026-12-14", generated_at:"2026-12-11T20:00:04+08:00",
+    data_cutoff:"2026-12-11T20:00:00+08:00", forecast, settlements:{opening:{actual_open:101}}};
+  const comparison = {forecast:{predicted_open:102,reference:101}, target_session:opening.target_session,
+    research_only:true, servable:false};
+  const fixture = {status:"available", forecasts:{opening}, opening_context:{comparison},
+    preopen_research:{status:"available", record:{target_session:"2026-12-11",forecast}}};
+  const {get} = await forecastRuntime(true, fixture);
+  assert.equal(get('[data-prob="open"]').textContent, "101");
+  assert.equal(get('[data-prob="researchOpen"]').textContent, "102");
+  assert.match(get('[data-prob="researchTitle"]').textContent, /研究/);
+  assert.match(get('[data-prob="researchNote"]').textContent, /尚無成對誤差/);
+  assert.doesNotMatch(get('[data-prob="comparisonMethod"]').textContent, /undefined|Invalid Date/);
+  assert.match(get('[data-prob="openingGenerated"]').textContent, /20:00:04/);
+  assert.match(get('[data-prob-label="opening"]').textContent, /產生/);
+  assert.doesNotMatch(get('[data-prob-label="opening"]').textContent, /發布/);
+  assert.match(get('[data-prob="openingCutoff"]').textContent, /20:00:00/);
+  const rail = get("[data-open-rail]");
+  const markers = rail.querySelectorAll("button");
+  for (const marker of markers) {
+    assert.equal(marker.hidden, false);
+    assert.equal(marker.querySelector("strong").textContent, "101");
+    await marker.dispatch("focus");
+    assert.equal(rail.dataset.selected, marker.dataset.openMarker);
+    assert.equal(get("[data-open-marker-readout]").textContent, marker.getAttribute("aria-label"));
+  }
+  const version = get("[data-opening-version]");
+  version.value = "preopen"; await version.dispatch("change");
+  assert.equal(markers[2].hidden, true);
+  assert.equal(markers[2].getAttribute("aria-label"), null);
+  assert.equal(rail.dataset.selected, undefined);
+  assert.equal(get("[data-opening-comparison]").hidden, true);
+  assert.equal(get('[data-prob="researchOpen"]').textContent, "—");
+  assert.equal(get('[data-prob="openingGenerated"]').textContent, "—");
+  assert.equal(get('[data-prob-label="opening"]').dataset.tone, "warning");
+  assert.match(get('[data-prob="baselineTitle"]').textContent, /研究/);
+  version.value = "evening"; await version.dispatch("change");
+  assert.equal(markers[2].hidden, false);
+  assert.equal(get("[data-opening-comparison]").hidden, false);
+  assert.equal(get('[data-prob-label="opening"]').dataset.tone, "");
+  for (const mismatch of [{target_session:"2026-12-15"}, {servable:true}, {research_only:false}]) {
+    const other = await forecastRuntime(true, {...fixture, opening_context:{comparison:{...comparison,...mismatch}}});
+    assert.equal(other.get("[data-opening-comparison]").hidden, true);
+    assert.equal(other.get('[data-prob="open"]').textContent, "101");
+  }
+}
+
+
 (async () => {
   const closedRuntime = makeRuntime({ closedQuoteSymbols: new Set(["2330"]) });
   await flush(); await closedRuntime.clock.advance(0); await flush();
@@ -792,7 +853,8 @@ async function testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults
   await testNoCalculatorRoutesInMarkupOrFrontend();
   await testProspectiveCountsAndSelectedSlotAreNotInterchangeable();
   await testForecastLabelsDistinguishPreviewOldResearchAndTerminalResults();
-  process.stdout.write("frontend market regression checks passed (15 suites)\n");
+  await testOpeningRailAndStudyNeverLeakAcrossVersions();
+  process.stdout.write("frontend market regression checks passed (16 suites)\n");
 })().catch((error) => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;

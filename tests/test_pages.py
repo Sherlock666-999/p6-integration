@@ -31,6 +31,23 @@ def test_homepage_renders_market_shell_without_database_queries():
     assert "next-range-value" in legacy and "next-range-backtest" in legacy
 
 
+def test_homepage_forecast_order_jump_targets_and_distinct_marker_controls():
+    page = Client().get("/").content.decode("utf-8")
+    assert 'id="quote-trace"' in page and 'id="quote-asof"' in page
+    overview = page.split('id="panel-overview"', 1)[1].split('id="panel-market"', 1)[0]
+    assert overview.index('data-prob="open"') < overview.index('data-opening-comparison') < overview.index('id="chart-title"')
+    for target in ("intraday-title", "chart-title"):
+        assert f'data-desk-jump="{target}" aria-controls="{target}"' in overview
+        assert f'id="{target}" tabindex="-1"' in overview
+    for kind in ("opening", "intraday"):
+        assert f'data-prob="{kind}Generated"' in overview and f'data-prob="{kind}Cutoff"' in overview
+    track, controls = overview.split('class="forecast-markers"', 1)
+    for marker in ("estimate", "reference", "actual"):
+        assert f'data-open-pin="{marker}"' in track
+        assert f'data-open-marker="{marker}"' not in track
+        assert f'<button type="button" data-open-marker="{marker}"' in controls
+
+
 def test_local_styles_and_market_script_are_served_and_versioned():
     client = Client()
     response = client.get("/")
