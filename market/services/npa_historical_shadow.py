@@ -1,12 +1,13 @@
 """Immutable historical coefficients used only for prospective shadow measurement."""
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import math
 from pathlib import Path
 from statistics import mean
 
 from market.services import news_probability_adjustment as npa
+from market.services import npa_evening_increment as increment
 from market.services.core_research_windows import TAIPEI
 
 PRIORITY={"preopen/H3","09:05/H3","09:05/H5","13:00/H5"}
@@ -101,6 +102,43 @@ def capture(work,ledger,record,signal,captured):
     return output
 
 
+def evening_capture(work,ledger,record,snapshot,captured):
+    """Return G measurements only for the current, pre-registered evening forecast."""
+    if (grouping(record,ledger)!="evening" or record.get("track")!="prospective"
+            or (record["market"],record["symbol"])!=("TWSE","2330")
+            or record["data_quality_status"]!="inputs_verified"):
+        return {}
+    cutoff=npa.clock(record["data_cutoff"])
+    bundle=load_manifest(work,"G")
+    if not bundle:
+        return {}
+    model=bundle["model"]
+    if (model.get("increment_version")!=increment.VERSION
+            or model["core_versions"].get("core")!=[record["model_version"],record["calibration_version"]]
+            or not npa.clock(model["frozen_at"])<cutoff<=npa.clock(record["generated_at"])<=captured
+            <cutoff+timedelta(minutes=1)):
+        return {}
+    if (snapshot.get("feature_contract")!=npa.STRUCTURED_FEATURE_CONTRACT
+            or snapshot["coverage"]!="usable"):
+        return {}
+    npa.news_signal(record,snapshot)
+    events=increment.releases(snapshot["macro"],cutoff)
+    rows={}
+    for horizon in ("3","5"):
+        scope=f"evening/H{horizon}"
+        params=model["groups"].get(scope)
+        base=npa.probability(record,horizon)
+        if base is None or params is None:
+            continue
+        features=increment.signal(events,params["centers"])
+        candidate,terms=increment.predict(base,features,params["coefficients"])
+        rows[horizon]=dict(scope=scope,model_sha256=bundle["sha256"],generated_at=captured.isoformat(),
+                           core=base,shadow=candidate,stories=features.stories,log_odds=terms,
+                           delta_pp=100*(candidate-base),
+                           reason="structured_news" if features.active else "fallback_core_no_fresh_release")
+    return rows
+
+
 def metrics(observations):
     by_date=defaultdict(list)
     for day,item,outcome in observations:
@@ -117,7 +155,7 @@ def metrics(observations):
 
 def status(work,db=None):
     ready={}
-    for kind in ("D","B0"):
+    for kind in ("D","B0","G"):
         bundle=load_manifest(work,kind)
         if bundle:
             ready[kind]={"model_sha256":bundle["sha256"],"frozen_at":bundle["model"]["frozen_at"],
@@ -137,8 +175,8 @@ def status(work,db=None):
                           "candidates":{kind:{h:{key:value for key,value in entry.items() if key!="stories"}
                               for h,entry in by_h.items()} for kind,by_h in item["historical_shadow"].items()},
                           "sources":sorted({event["source_key"] for event in item["evidence"]["macro"]
-                              if any(event["story_id"] in entry.get("stories",()) for entry in
-                                     item["historical_shadow"].get("D",{}).values())})}
+                              if any(event["story_id"] in entry.get("stories",())
+                                     for group in item["historical_shadow"].values() for entry in group.values())})}
         for kind,by_horizon in item["historical_shadow"].items():
             for entry in by_horizon.values():
                 key=(kind,entry["scope"],entry["model_sha256"])

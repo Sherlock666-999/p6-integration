@@ -14,7 +14,29 @@
     checking:"檢查中",interrupted:"上次檢查中斷"};
   const claims={confirmed:"已發生或確認",reported:"官方發布",outlook:"展望",rumour:"傳聞",
     denied:"已否認",corrected:"更正",retracted:"撤回",negotiating:"進行中",unknown:"未確認"};
-  const directions={positive:"正向",negative:"負向",neutral:"中性",unknown:"待確認"};
+  const directions={positive:"正向",negative:"負向",neutral:"中性",unknown:"方向未評分"};
+  const filingTypes={issuer_revenue_release:"營收公告",periodic_financial_report:"定期財報",
+    results_of_operations:"營運成果公告"};
+  function interpretation(event) {
+    const facts=event.facts || {};
+    if (event.event_impact==="filing_metadata" && facts.form && facts.sec_accepted_at) {
+      const category=(facts.categories || []).map(key=>filingTypes[key]).filter(Boolean).join("、") || facts.form;
+      const status=facts.amendment ? "已辨識修訂申報" : "已辨識申報";
+      const impact=event.relation==="direct" ?
+        "目前只取得申報索引，沒有可比對的實績與事前預期。" :
+        "已確認供應鏈關係，但這份索引無法證明台積電取得新訂單或訂單減少。";
+      return {status,reason:`${facts.issuer} 提交${category}。${impact}`};
+    }
+    if (event.research_eligible===false) return {status:"僅供閱讀",reason:event.reason};
+    if (facts.revenue_thousand_twd!=null) return {status:"已擷取營收",
+      reason:`官方申報營收 ${displayNumber.format(facts.revenue_thousand_twd)} 仟元${facts.month_yoy_pct == null ? "" : `，年增率 ${displayNumber.format(facts.month_yoy_pct)}%`}。${event.surprise==null ? "尚無同期間公告前共識可供比對。" : ""}`};
+    if (event.event_impact==="macro_release" && facts.metric) return {status:"已擷取總經數據",reason:event.reason};
+    if (event.direction_score!=null) return {status:"已判讀",reason:event.reason};
+    if (event.source_quality==="official" && event.claim_status==="reported")
+      return {status:"已辨識公告",reason:event.financial_facts?.length ? event.reason :
+        "已核對公告身分，缺少可判定個股影響的具體證據。"};
+    return {status:claims[event.claim_status] || "待核對",reason:event.reason};
+  }
   const timeFormat=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",dateStyle:"short",timeStyle:"short"});
   const dayFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"});
   const date=value=>value && Number.isFinite(Date.parse(value)) ? timeFormat.format(new Date(value)) : "—";
@@ -63,16 +85,16 @@
       article.append(node("p",`${tag}${sourceNames.get(event.source_key) || event.source_key} · ${when}`,"intelligence-meta"));
       const title=node("h3");
       title.append(link(event.url,event.title) || document.createTextNode(event.title));
-      const reason=event.facts?.revenue_thousand_twd ?
-        `官方申報營收 ${displayNumber.format(event.facts.revenue_thousand_twd)} 仟元${event.facts.month_yoy_pct == null ? "" : `，年增率 ${displayNumber.format(event.facts.month_yoy_pct)}%`}。市場事前預期未知。` : event.reason;
-      article.append(title,node("p",`${relationLabels[event.relation] || "關聯待確認"} · ${directions[eventDirection]}`,"intelligence-classification"),
+      const {status,reason}=interpretation(event);
+      article.append(title,node("p",`${relationLabels[event.relation] || "關聯待確認"} · ${status} · ${directions[eventDirection]}`,"intelligence-classification"),
         node("p",reason,"intelligence-reason"));
       const detail=node("details");
       detail.dataset.eventKey=event.source_key+":"+event.event_id;
       detail.open=open.has(detail.dataset.eventKey);
       detail.append(node("summary","取得時間與分析依據"),
         node("p",`取得 ${date(event.received_at)} · 可用 ${date(event.available_at)} · ${event.source_quality==="publisher" ? "媒體發布" : claims[event.claim_status] || "未確認"}`),
-        node("p",`證據 ${({strong:"強",medium:"中",weak:"弱",insufficient:"不足"})[event.evidence_strength] || "待確認"} · 市場預期差 ${event.surprise ?? "未知"}`));
+        node("p",`${event.event_impact==="filing_metadata" ? "申報身分證據" : "證據"} ${({strong:"強",medium:"中",weak:"弱",insufficient:"不足"})[event.evidence_strength] || "未分級"} · 市場預期差 ${event.surprise ?? "尚無配對"}`));
+      if (event.facts?.sec_accepted_at) detail.append(node("p",`SEC 受理 ${date(event.facts.sec_accepted_at)}（台北時間） · 實際對外發布時間未提供`));
       if (event.first_seen_at && event.first_seen_at!==event.received_at) detail.append(node("p",`首次取得 ${date(event.first_seen_at)}`));
       if (event.corrected_at) detail.append(node("p",`更正觀測 ${date(event.corrected_at)}`));
       if (event.evidence_terms?.length) detail.append(node("p",`內文依據：${event.evidence_terms.join("、")}`));
@@ -129,7 +151,9 @@
     const positive=rated.some(score=>score>0), negative=rated.some(score=>score<0);
     const lean=positive&&negative ? "方向分歧" : positive ? "有正向證據" : negative ? "有負向證據" :
       rated.length ? "有中性證據" : "方向待確認";
-    scalar("[data-news-sentiment]",snapshot ? `個股近七日 · ${lean} · ${latest.length} 件直接事件` : "等待個股新聞證據");
+    const summary=snapshot?.weightSummary;
+    scalar("[data-news-sentiment]",summary ? `${summary.label} · ${summary.detail}` :
+      snapshot ? `個股近七日 · ${lean} · ${latest.length} 件直接事件` : "等待個股新聞證據");
     renderEvents();
   });
   for (const filter of Object.values(filters)) filter.addEventListener("change",renderEvents);

@@ -456,6 +456,13 @@ def global_news(request):
             payload["news_intelligence"]=read_snapshot(cache,instrument.exchange,instrument.symbol,int(raw_limit))
         except (OSError,ValueError,sqlite3.Error):
             payload["news_intelligence"]={"status":"cache_unavailable","events":[]}
+        if (instrument.exchange,instrument.symbol)==("TWSE","2330"):
+            from market.services.core_v2_npa import live_weights
+            from market.services.news_intelligence import utc_now
+            try:
+                payload["news_intelligence"]["weights"]=live_weights(cache,"TWSE","2330",utc_now())
+            except (OSError,ValueError,KeyError,TypeError,OverflowError,sqlite3.Error):
+                payload["news_intelligence"]["weights"]={"coverage":"unavailable"}
     return _json(payload)
 
 

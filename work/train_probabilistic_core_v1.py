@@ -155,6 +155,51 @@ def validate(config,opening,intraday,boundaries,buy_profile):
     return records
 
 
+def build_opening_comparison():
+    """Use the original labelled dates and verified T-1 OHLC, without refitting V1."""
+    from market.services.probabilistic_opening import VERSION, features, compare_folds
+    from market.services.probabilistic_registry import digest
+
+    raw=(OUT/"2330-empirical-v1.json").read_bytes()
+    base=json.loads(raw)
+    version=hashlib.sha256(raw).hexdigest()
+    if version!=json.loads((OUT/"2330-validation-v1.json").read_bytes())["model_sha256"]:
+        raise ValueError("Unverified base model")
+    a=old.archive
+    now=datetime.now(timezone.utc)
+    last=date.fromisoformat(base["last_label_date"])
+    sessions,sources=a.reviewed_sessions(WORK,a.WARMUP_START,last,now)
+    daily={}
+    for start,end in a.date_windows(a.WARMUP_START,last,365):
+        daily.update(a.entry.daily_rows(WORK,[d for d in sessions if start<=d<=end],now))
+    if (a.sha([sources,[d.isoformat() for d in sessions]])!=base["source_proofs"]["calendar_sha256"]
+            or a.sha([list(daily[d].row()) for d in sessions])!=base["source_proofs"]["daily_sha256"]):
+        raise ValueError("Original development calendar or daily archive changed")
+    rows=[]
+    for item in base["opening"]:
+        i=item["pos"]
+        if i<1 or sessions[i].isoformat()!=item["date"] or abs(
+                float(daily[sessions[i]].open/Decimal(item["reference"])-1)-item["gap"])>1e-12:
+            raise ValueError("Opening label does not match official session")
+        prior=daily[sessions[i-1]]
+        rows.append(dict(pos=i,date=item["date"],gap=item["gap"],
+                         x=features((prior.open,prior.high,prior.low,prior.close))))
+    folds=compare_folds(rows,json.loads(PRIOR.read_bytes())["blocks"])
+    artifact=dict(version=VERSION,base_sha256=version,rows=rows,folds=folds,
+                  track="historical_reconstructed_development",last_label_date=base["last_label_date"])
+    path=OUT/f"2330-{VERSION}.json"
+    if path.exists():
+        existing=json.loads(path.read_bytes())
+        if existing["sha256"]!=digest(existing["model"]) or digest(artifact)!=digest(
+                {k:v for k,v in existing["model"].items() if k!="created_at"}):
+            raise ValueError("Existing comparison differs, use a new version")
+    else:
+        artifact["created_at"]=datetime.now(timezone.utc).isoformat()
+        with path.open("x",encoding="utf-8") as f:
+            json.dump(dict(model=artifact,sha256=digest(artifact)),f,allow_nan=False)
+    print(json.dumps(folds))
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     now=datetime.now(timezone.utc)
@@ -186,4 +231,9 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    if sys.argv[1:]==["--build-opening-comparison"]:
+        build_opening_comparison()
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("Expected --build-opening-comparison or no arguments")

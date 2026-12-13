@@ -28,6 +28,40 @@ def bulletin(entries):
     return output.getvalue().encode()
 
 
+@pytest.mark.parametrize("title,body,impact",[
+    ("一般公告","本公司今日已正式簽約，取得訂單並依約交貨。","material_operations"),
+    ("月營收報告","本公司本月合併營收年成長百分之十。","financial_release"),
+    ("取得訂單","本公司僅公告下次董事會召開日期。","official_disclosure"),
+])
+def test_impact_matches_real_body_topics_without_guessing_direction(title,body,impact):
+    from market.services.news_intelligence import prepare
+    item,=prepare(SOURCES[0],bulletin([("2330",title,body)]),START)
+    assert item["event_impact"]==impact
+    if impact!="material_operations":
+        assert item["direction_score"] is None
+
+
+def test_upgrade_is_not_a_revenue_correction_and_revisions_do_not_restore_direction(tmp_path):
+    source="twse-monthly-revenue"
+    facts=dict(period_end="2026-11-30",revenue_thousand_twd="120",month_yoy_pct="1.5")
+    old=dict(event_id="a",market="TWSE",symbol="2330",title="營收",published_at=None,
+             analysis_version="revenue-facts-v1",facts=facts,evidence_hash="v1",research_eligible=True)
+    upgrade=dict(old,analysis_version="revenue-facts-v2",facts=dict(facts,month_mom_pct="2.1"),
+                 evidence_hash="v2")
+    revised=dict(upgrade,facts=dict(upgrade["facts"],month_yoy_pct="1.1"),evidence_hash="v3")
+    with closing(connect(tmp_path/"cache.db")) as db:
+        db.executescript(SCHEMA)
+        for offset,item in enumerate((old,upgrade,revised,dict(revised,reason="解析器升級"))):
+            now=START+timedelta(hours=offset)
+            persist_event(db,source,item,now,now)
+            latest=current_events(db,"TWSE","2330",as_of=now,limit=1)[0]
+            assert datetime.fromisoformat(latest["first_seen_at"])==START
+            if offset<2:
+                assert not latest.get("corrected_at")
+            else:
+                assert datetime.fromisoformat(latest["corrected_at"])==START+timedelta(hours=2)
+
+
 def test_sync_pit_isolation_and_304(tmp_path):
     path=tmp_path/"news.sqlite3"
     source=SOURCES[0]

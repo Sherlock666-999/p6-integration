@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
 from market.services.probabilistic_registry import ForecastRegistry, digest
+from market.services.probabilistic_opening import prior_session, read_comparison
 from market.services.probabilistic_core import MAPPED_CALIBRATION, MAPPED_EVALUATION, matches_mapped_evaluation
 
 
@@ -171,6 +172,34 @@ def manual_intraday(root, symbol, market, now, scheduled):
         return None
 
 
+def opening_context(root, history, now):
+    """Only expose dated OHLCV and a matched comparison, never raw input proofs."""
+    openings = [row for row in history if row["forecast_type"] == "opening"]
+    if not openings or (openings[0]["market"], openings[0]["symbol"]) != ("TWSE", "2330"):
+        return {}
+    result = {}
+    try:
+        day = prior_session(openings[0])
+        result["daily"] = day
+        # Match the preceding close by exchange target, never by array adjacency.
+        previous = next((row for row in openings if row["target_session"] == day["trade_date"]), None)
+        if previous:
+            prior = prior_session(previous)
+            day["previous"] = {"trade_date": prior["trade_date"], "close": prior["close"]}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
+    try:
+        result["comparison"] = read_comparison(root, openings[0], now)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        result["comparison"] = None
+    try:
+        from market.services.core_v2_npa import opening_attribution
+        result["news_research"] = opening_attribution(root.parent, openings[0])
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, sqlite3.Error):
+        result["news_research"] = None
+    return result
+
+
 @require_GET
 def forecasts(request,symbol):
     symbol=symbol.upper()
@@ -218,6 +247,7 @@ def forecasts(request,symbol):
         "symbol":symbol,"market":market,"status":"model_unavailable" if metadata is None
             else "forecast_not_generated" if not history else "available",
         "as_of":now.isoformat(),"forecasts":slots,"history":output,
+        "opening_context":opening_context(root,history,now),
         "preopen_research":preopen_research(symbol,market),
         "prospective_quality_scope":{"model_version":version,"calibration_version":calibration,
                                      "intraday_slot":intraday_slot},

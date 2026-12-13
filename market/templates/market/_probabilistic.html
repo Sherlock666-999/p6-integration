@@ -10,28 +10,38 @@
       <div class="forecast-opening-head">
         <h3>T+1 開盤</h3>
         <select data-opening-version aria-label="開盤預測版本" hidden>
-          <option value="evening">正式版</option>
+          <option value="evening">盤後版</option>
           <option value="preopen">08:45 研究版</option>
         </select>
       </div>
       <p class="status-line" data-prob-label="opening">等待資料</p>
-      <div class="forecast-hero">
-        <span>預估開盤</span>
-        <div><strong data-prob="open">—</strong><small>元</small></div>
-        <span data-prob="openChange">—</span>
+      <div class="opening-prices">
+        <div class="forecast-hero" data-opening-comparison hidden>
+          <span data-prob="researchTitle">相似日均值</span>
+          <div><strong data-prob="researchOpen">—</strong><small>元</small></div>
+          <span data-prob="researchNote">—</span>
+        </div>
+        <div class="forecast-hero">
+          <span data-prob="baselineTitle">基準中位數</span>
+          <div><strong data-prob="open">—</strong><small>元</small></div>
+          <span data-prob="openChange">—</span>
+        </div>
       </div>
+      <p class="status-line" data-prob="priorOpen" hidden></p>
       <figure class="forecast-interval">
-        <figcaption>中央 80% 預測區間 <span data-prob="range">—</span></figcaption>
+        <figcaption>基準中央 80% 區間 <span data-prob="range">—</span></figcaption>
         <div class="forecast-rail" data-open-rail hidden>
           <span data-open-band></span>
-          <button type="button" data-open-marker="estimate"><span>預估開盤</span></button>
+          <button type="button" data-open-marker="estimate"><span>基準中位數</span></button>
           <button type="button" data-open-marker="reference"><span>參考價</span></button>
           <button type="button" data-open-marker="actual"><span>實際開盤</span></button>
         </div>
         <p class="forecast-marker-readout" data-open-marker-readout aria-live="polite">等待價格區間</p>
       </figure>
       <details class="forecast-details">
-        <summary>開盤方向與發布依據</summary>
+        <summary>試算方式與基準開盤方向</summary>
+        <p class="status-line" data-prob="comparisonMethod" hidden></p>
+        <p class="status-line" data-prob="baselineMethod" hidden></p>
         <div class="forecast-direction-bar" aria-hidden="true" data-open-direction hidden>
           <span></span><span></span><span></span>
         </div>
@@ -45,7 +55,11 @@
           <div><dt>資料截止</dt><dd data-prob="openingCutoff">—</dd></div>
         </dl>
       </details>
-      {% include "market/_forecast_horizon.html" with kind="opening" entry_caption="假設以官方開盤價進場" %}
+      {% include "market/_forecast_horizon.html" with kind="opening" entry_caption="基準模型，假設以官方開盤價進場" %}
+      <details class="forecast-details" data-news-effect hidden>
+        <summary>新聞加權試算 · 未套用至獲利機率</summary>
+        <div data-news-effect-body></div>
+      </details>
     </article>
     <article class="probability-panel forecast-intraday">
       <h3>盤中評估</h3>
@@ -93,6 +107,7 @@
     <details class="chart-help" data-npa-study hidden>
       <summary>新聞獲利機率研究</summary>
       <p class="status-line" data-npa-status></p>
+      <div data-news-effect hidden><div data-news-effect-body></div></div>
       <p class="status-line">按開盤與盤中時點獨立比較 3／5 日條件獲利。候選模型在 CORE 的機率對數勝算加入已確認故事的正負強度，與原機率及只校準基準比較 Brier 與 Log Loss。</p>
       <ul data-npa-models></ul>
       <details data-npa-shadow hidden>

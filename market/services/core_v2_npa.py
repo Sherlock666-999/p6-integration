@@ -202,7 +202,8 @@ def evidence_snapshot(path,record):
                         and 0<(observed.astimezone(TAIPEI).date()-date.fromisoformat(period)).days<=15
                         and observed<=analyzed<=confirmed<=cutoff and finite(value) and -100<=value<=500):
                     macro.append(dict(metric=TSMC_REVENUE_METRIC,value=value,reference_period=period,
-                        story_id=event["event_id"],received_at=observed.isoformat(),confirmed_at=confirmed.isoformat(),
+                        story_id=event["event_id"],first_seen_at=observed.isoformat(),
+                        received_at=observed.isoformat(),confirmed_at=confirmed.isoformat(),
                         input_hash=event["input_hash"],source_key=key))
                 continue
             if key==FOMC_KEY and health.get(key):
@@ -220,6 +221,7 @@ def evidence_snapshot(path,record):
                         and event.get("claim_status")=="reported" and not event.get("corrected_at")):
                     macro.append(dict(metric=FED_METRIC,value=facts["value"],reference_period=period,
                         story_id=event["event_id"],published_at=released.isoformat(),received_at=received.isoformat(),
+                        first_seen_at=event.get("first_seen_at"),superseded_by=event.get("superseded_by"),
                         confirmed_at=confirmed.isoformat(),input_hash=event["input_hash"],source_key=key))
                 continue
             if key not in SERIES or not health.get(key):
@@ -233,7 +235,10 @@ def evidence_snapshot(path,record):
                     or facts.get("release_clock")!="not_provided_by_series_api"
                     or not received<=confirmed<=cutoff):
                 continue
-            macro.append(dict(metric=metric,value=facts["value"],reference_period=facts["reference_period"],
+                macro.append(dict(metric=metric,value=facts["value"],reference_period=facts["reference_period"],
+                    first_seen_at=event.get("first_seen_at"),corrected_at=event.get("corrected_at"),
+                    claim_status=event.get("claim_status"),superseded_by=event.get("superseded_by"),
+                    research_eligible=event.get("research_eligible"),
                 story_id=event["event_id"],received_at=received.isoformat(),confirmed_at=confirmed.isoformat(),
                 input_hash=event["input_hash"],source_key=key))
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
@@ -244,6 +249,69 @@ def evidence_snapshot(path,record):
     if not health.get("twse-announcements") and not (events or macro):
         return base
     return dict(base,coverage="usable",events=events,macro=macro)
+
+
+def live_weights(path, market, symbol, now):
+    """Use all confirmed observations at one clock, not the paginated reader feed."""
+    if (market,symbol)!=("TWSE","2330"):
+        return None
+    record=dict(market=market,symbol=symbol,data_cutoff=now.isoformat(),forecast_type="opening")
+    snapshot=evidence_snapshot(Path(path),record)
+    result=dict(as_of=record["data_cutoff"],coverage=snapshot["coverage"],days=7,
+                active_stories=None,positive=None,negative=None,applied_to_core=False)
+    if snapshot["coverage"]!="usable":
+        return result
+    signal=news_signal(record,snapshot)
+    active=set(signal.stories)-set(signal.macro_stories)
+    return dict(result,active_stories=len(active),positive=signal.positive,negative=signal.negative,
+                announcements=len({e["story_id"] for e in snapshot["events"]}),
+                structured_stories=len(signal.macro_stories),
+                twse_covered=snapshot["source_health"].get("twse-announcements",False))
+
+
+def opening_attribution(work,record):
+    """Reproduce the saved D estimate; isolate the intercept without relabelling CORE."""
+    path=store_path(work)
+    if not path.is_file() or not record.get("forecast"):
+        return None
+    with closing(_open(path)) as db:
+        row=db.execute("SELECT payload,sha256 FROM capture WHERE ledger='core' AND forecast_id=?",
+                       (record["forecast_id"],)).fetchone()
+    if not row:
+        return None
+    stored=_checked(*row)
+    evidence=stored["evidence"]
+    captured=clock(stored["captured_at"])
+    if (stored["forecast_id"]!=record["forecast_id"] or stored["target_session"]!=record["target_session"]
+            or stored["evidence_sha256"]!=fingerprint(evidence)
+            or not clock(record["data_cutoff"])<=clock(record["generated_at"])<=captured
+            <clock(record["data_cutoff"])+timedelta(minutes=1)):
+        return None
+    signal=news_signal(record,evidence)
+    saved=stored.get("historical_shadow",{}).get("D")
+    bundle=shadow.load_manifest(work,"D")
+    if not saved or not bundle:
+        return None
+    reproduced=shadow.capture(work,"core",record,signal,captured).get("D")
+    if (not reproduced or fingerprint(reproduced)!=fingerprint(saved)
+            or any(v["model_sha256"]!=bundle["sha256"] for v in saved.values())):
+        return None
+    # This is a within-model contrast, not B0, a causal effect or a live trading signal.
+    from market.services.news_probability_adjustment import sigmoid, logit
+    horizons={}
+    for h,entry in saved.items():
+        core=entry["core"]
+        intercept=bundle["model"]["groups"][entry["scope"]][0]
+        active=entry["reason"]=="structured_news"
+        intercept_only=sigmoid(logit(core)+intercept) if active else core
+        horizons[h]=dict(core=core,intercept_only=intercept_only,shadow=entry["shadow"],
+                         feature_delta_pp=100*(entry["shadow"]-intercept_only) if active else None)
+    return dict(target_session=stored["target_session"],captured_at=stored["captured_at"],
+                directional_stories=len(set(signal.stories)-set(signal.macro_stories)),
+                structured_stories=len(signal.macro_stories),
+                sources=sorted({m["source_key"] for m in evidence["macro"]
+                                if m["story_id"] in signal.macro_stories}),
+                horizons=horizons,research_only=True,servable=False)
 
 
 def capture_forecast(work,ledger,record,*,now=None):
@@ -288,11 +356,20 @@ def capture_forecast(work,ledger,record,*,now=None):
             historical=shadow.capture(work,ledger,normalized,signal,captured)
         except (ValueError,KeyError,TypeError,OverflowError):
             historical={}
+        try:
+            increment=shadow.evening_capture(work,ledger,normalized,snapshot,captured)
+            if increment:
+                historical["G"]=increment
+        except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
+            # A malformed G bundle or snapshot cannot invalidate the original forecast.
+            increment=None
         payload=dict(evidence=snapshot,evidence_sha256=fingerprint(snapshot),features=features,previews=previews,
                      forecast_id=original["forecast_id"],target_session=original["target_session"],
                      scopes={h:evidence_scope(normalized,h,snapshot) for h in HORIZONS},captured_at=captured.isoformat())
         if historical:
             payload["historical_shadow"]=historical
+        if increment is None:
+            payload["increment_status"]="invalid_evidence_or_model"
         db.execute("INSERT OR IGNORE INTO capture VALUES(?,?,?,?,?)",
                    (original["forecast_id"],ledger,captured.isoformat(),canonical(payload),fingerprint(payload)))
     return "npa_recorded"
@@ -381,6 +458,7 @@ def reconcile(work, *, now, fitted_clock=None):
     scope_labels={}
     new=[]
     rejected=0
+    outcomes={}
     historical_pairs={}
     for ident,ledger,body,sha in rows:
         source=by_id.get((ledger,ident))
@@ -394,13 +472,6 @@ def reconcile(work, *, now, fitted_clock=None):
                 or clock(capture["captured_at"])<clock(record["generated_at"])):
             raise ValueError("NPA evidence no longer matches authoritative forecast")
         observed=record.get("settlements",{})
-        for h,result in observed.items():
-            if not _mature_outcome(result,now):
-                continue
-            if (ident,h) not in existing:
-                new.append((ident,h,canonical(result),fingerprint(result)))
-            elif _checked(*existing[(ident,h)])!=result:
-                raise ValueError("NPA settlement evidence mismatch")
         for h in HORIZONS:
             base=probability(record,h)
             scoped=evidence_scope(record,h,snapshot)
@@ -413,14 +484,21 @@ def reconcile(work, *, now, fitted_clock=None):
             scope_labels[key]=scoped
             if h not in observed or not _mature_outcome(observed[h],now):
                 continue
+            # Opening and touch are entry evidence, never 3/5-session outcomes.
+            # Preserve a valid settlement even if its news source was offline.
+            if (ident,h) in existing and _checked(*existing[(ident,h)])!=observed[h]:
+                raise ValueError("NPA settlement evidence mismatch")
+            try:
+                neutral=Signal(0.0,0.0,(),capture["evidence_sha256"])
+                verified=matched_pair(record,snapshot,h,as_of=now,verified_signal=neutral)
+            except (ValueError,TypeError,KeyError):
+                rejected+=1
+                continue
+            outcomes[ident,h]=(verified,observed[h])
             if (ident,h) not in shadow_existing and any(
                 entry.get(h,{}).get("core")==base for entry in capture.get("historical_shadow",{}).values()
             ):
-                try:
-                    neutral=Signal(0.0,0.0,(),capture["evidence_sha256"])
-                    historical_pairs[ident,h]=matched_pair(record,snapshot,h,as_of=now,verified_signal=neutral)
-                except (ValueError,TypeError,KeyError):
-                    pass
+                historical_pairs[ident,h]=verified
             try:
                 pairs[key].append(matched_pair(record,snapshot,h,as_of=now))
                 previews[key][ident]=capture["previews"][h]
@@ -431,9 +509,14 @@ def reconcile(work, *, now, fitted_clock=None):
     freezes=[]
     validations=[]
     all_pairs=[row for group in pairs.values() for row in group]
-    calendar_pairs=[*all_pairs,*historical_pairs.values()]
+    calendar_pairs=[pair for pair,_ in outcomes.values()]
     calendar,evidence=(_calendar_sessions(work,min(row.session for row in calendar_pairs),
                                         max(row.exit_session for row in calendar_pairs),now) if calendar_pairs else ({},[]))
+    for row in _calendar_matched(calendar_pairs,calendar):
+        key=(row.forecast_id,row.scope[4])
+        if key not in existing:
+            result=outcomes[key][1]
+            new.append((*key,canonical(result),fingerprint(result)))
     shadow_matched=[(row.forecast_id,row.scope[4],row.session.isoformat(),row.outcome)
                     for row in _calendar_matched(historical_pairs.values(),calendar)]
     for key, dates in sessions.items():

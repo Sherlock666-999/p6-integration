@@ -97,6 +97,7 @@ def test_live_capture_reconciles_real_ledger_horizons_without_mutating_core(tmp_
     result=reconcile(tmp_path,now=SETTLED+timedelta(minutes=1))
     assert old==registry.path.read_bytes()
     assert result["pairs"]==2 and result["fitted"]==0
+    assert result["new_outcomes"]==2  # Neither the opening nor touch is a return.
     assert reconcile(tmp_path,now=SETTLED+timedelta(minutes=2))["new_outcomes"]==0
     status=study_status(store_path(tmp_path))
     assert status["forecasts"]==1 and status["settled_3"]==status["settled_5"]==1
@@ -113,6 +114,51 @@ def test_five_minute_snapshot_with_no_core_probability_and_no_backfill(tmp_path)
     assert capture_forecast(tmp_path,"five_minute",saved,now=CUTOFF+timedelta(seconds=3))=="npa_recorded"
     assert study_status(store_path(tmp_path))["forecasts"]==1
     assert reconcile(tmp_path,now=SETTLED)["pairs"]==0
+
+
+def test_live_weighting_uses_confirmed_stories_not_reader_count(tmp_path):
+    from market.services.core_v2_npa import live_weights
+    import math
+    path=tmp_path/"news-intelligence-v1.sqlite3"
+    assert live_weights(path,"TWSE","2330",CUTOFF)["positive"] is None
+    source_observation(path)
+    result=live_weights(path,"TWSE","2330",CUTOFF)
+    assert result["announcements"]==result["active_stories"]==1
+    assert result["positive"]==pytest.approx(math.log1p(.5*.75*2**(-15/1440)))
+    assert result["negative"]==0 and not result["applied_to_core"]
+    assert live_weights(path,"TWSE","2330",CUTOFF-timedelta(minutes=10))["active_stories"]==0
+    assert live_weights(path,"TWSE","2603",CUTOFF) is None
+
+
+def test_attribution_separates_intercept_and_uses_only_the_bound_capture(tmp_path,monkeypatch):
+    from market.services import core_v2_npa as study
+    from market.services.npa_historical_shadow import SCHEMA as SHADOW_SCHEMA,manifest_path
+    from market.services.news_probability_adjustment import STRUCTURED_FEATURE_CONTRACT,fingerprint,sigmoid,logit
+    cutoff=CUTOFF.replace(hour=12,minute=0)
+    base=record(cutoff,kind="opening")
+    registry=ForecastRegistry(ledger_paths(tmp_path)["core"])
+    saved=registry.append(base)
+    model=dict(schema=SHADOW_SCHEMA,serving=False,feature_contract=STRUCTURED_FEATURE_CONTRACT,
+               frozen_at=CUTOFF.isoformat(),kind="D",core_versions={"core":["frozen-core","fixed-calibration"]},
+               groups={"evening/H3":[.4,0,0,.2,0,0,0],"evening/H5":[.4,0,0,-.2,0,0,0]})
+    path=manifest_path(tmp_path,"D")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(dict(model=model,sha256=fingerprint(model))))
+    snapshot=dict(schema="npa-evidence-v1",feature_contract=STRUCTURED_FEATURE_CONTRACT,
+                  market="TWSE",symbol="2330",coverage="usable",as_of=saved["data_cutoff"],events=[],
+                  macro=[dict(metric="cpi_mom_pct",value=1.0,story_id="cpi",source_key="bls-cpi-research",
+                              received_at=saved["data_cutoff"],confirmed_at=saved["data_cutoff"])])
+    monkeypatch.setattr(study,"evidence_snapshot",lambda *_:snapshot)
+    capture_forecast(tmp_path,"core",saved,now=cutoff+timedelta(seconds=4))
+    result=study.opening_attribution(tmp_path,saved)
+    h3,h5=result["horizons"].values()
+    assert h3["intercept_only"]==pytest.approx(sigmoid(logit(.51)+.4))
+    assert h3["feature_delta_pp"]==pytest.approx(100*(sigmoid(logit(.51)+.6)-h3["intercept_only"]))
+    assert h5["feature_delta_pp"]<0 and h5["shadow"]>h5["core"]
+    assert not result["servable"] and result["structured_stories"]==1
+    assert study.opening_attribution(tmp_path,dict(saved,forecast_id="unknown")) is None
+    path.write_text("{}")
+    assert study.opening_attribution(tmp_path,saved) is None
 
 
 def test_broken_private_store_does_not_change_price_or_probability(tmp_path):

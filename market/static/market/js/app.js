@@ -208,9 +208,13 @@
   function renderQuoteChange() {
     const last = cents(state.quote?.price || "");
     const quoteDate = state.quote?.trade_date;
-    const reference = quoteDate
+    const daily = state.officialDay;
+    const savedClose = daily?.trade_date === quoteDate ? daily?.previous : null;
+    const cached = quoteDate
       ? state.history?.results?.findLast((row) => row.trade_date && row.trade_date < quoteDate)
       : null;
+    const reference = savedClose || (daily?.trade_date < quoteDate &&
+      (!cached || daily.trade_date > cached.trade_date) ? daily : cached);
     const base = cents(reference?.close || "");
     if (last === null || base === null || base === 0n) {
       ui.quoteChange.textContent = last === null ? "—" : "尚無可比較的日線收盤價";
@@ -330,6 +334,7 @@
 
   function clearSelection() {
     state.selected = null;
+    state.officialDay = null;
     document.dispatchEvent(new CustomEvent("core:instrument", {detail: null}));
     stopMarketAnalysis();
     if (researchLink) researchLink.href = "/research/";
@@ -389,6 +394,9 @@
     if (state.holdingsPollTimer) window.clearTimeout(state.holdingsPollTimer);
     if (state.intradayPollTimer) window.clearTimeout(state.intradayPollTimer);
     ui.search.value = instrument.symbol;
+    if (state.selected?.symbol !== instrument.symbol || state.selected?.exchange !== instrument.exchange) {
+      state.officialDay = null;
+    }
     state.selected = instrument;
     document.dispatchEvent(new CustomEvent("core:instrument", {detail: {symbol: instrument.symbol, market: instrument.exchange}}));
     if (researchLink) {
@@ -699,6 +707,16 @@
     $("market-daily-volume").textContent = row?.volume_shares == null ? "待同步" : `${lotsText(row.volume_shares)} 張`;
   }
 
+  function renderLatestDay() {
+    const cached = state.history?.results?.at(-1);
+    const day = state.officialDay;
+    if (!day || (cached && cached.trade_date >= day.trade_date)) return;
+    setSummary(day);
+    ui.historySource.textContent = "TWSE 官方日線";
+    const end = cached ? ` · 圖表與均線截至 ${cached.trade_date}` : "";
+    setStatus(ui.historyStatus, `已核對日線 ${day.trade_date}${end}`, "success");
+  }
+
   function renderDailyOverview(rows) {
     for (const length of [5, 20]) {
       const closes = rows.slice(-length).map((row) => numberValue(row.close));
@@ -742,6 +760,7 @@
     setSummary(null);
     renderDailyOverview([]);
     setStatus(ui.historyStatus, message);
+    renderLatestDay();
   }
 
   function renderHistoryTable(rows) {
@@ -1053,6 +1072,7 @@
     if (latest && latest.volume_shares != null) $("market-daily-volume").textContent = `${lotsText(latest.volume_shares)} 張`;
     if (latest) setStatus(ui.historyStatus, `最新日線 ${latest.trade_date || "日期未提供"}；資料來自 ${payload.source || "未提供來源"}。`, "success");
     else setStatus(ui.historyStatus, payload.last_error_code ? `沒有保存的日線可顯示（${payload.last_error_code}）。` : "來源目前沒有可用日線資料。", "warning");
+    renderLatestDay();
     const rows = selectRows();
     renderHistoryTable(rows);
     if (state.period === "intraday") {
@@ -1245,9 +1265,25 @@
     })[category] || "跨市場消息";
   }
 
+  function describeNewsWeights(w) {
+    if (!w) return null;
+    if (w.coverage !== "usable") return {
+      label:"新聞方向待確認", detail:"缺少可核對的最新來源。", reason:"暫不計分，資料缺漏不代表中性。"
+    };
+    const label = !w.active_stories ? "方向待確認" : w.positive && w.negative ? "多空並存"
+      : w.positive ? "偏多" : "偏空";
+    const counts = `近 7 日 · ${w.announcements} 件公告 · ${w.active_stories} 件有方向`;
+    const reason = w.active_stories
+      ? `正向 ${w.positive.toPrecision(3)}、負向 ${w.negative.toPrecision(3)}。分數表示證據強度，不能換算成上漲機率。`
+      : "沒有足夠證據判定方向。只有標題、申報索引或單一營收數字均不直接計分。";
+    const coverage = w.twse_covered ? "" : "上市公告來源未更新，涵蓋不完整。";
+    return {label,detail:counts,reason:`${coverage}${reason} 同一事件只計一次，依公司關聯、事件重要性與發布時間加權，盤後每 24 小時權重減半。另有 ${w.structured_stories} 件可用的總經或營收數據，分開研究。評估於 ${taipeiTime(w.as_of)}。`};
+  }
+
   function renderNews(payload) {
+    const weightSummary=describeNewsWeights(payload.news_intelligence?.weights);
     document.dispatchEvent(new CustomEvent("core:news-intelligence",{detail:payload.news_intelligence ?
-      {...payload.news_intelligence,symbol:payload.symbol,instrumentName:payload.instrument_name} : null}));
+      {...payload.news_intelligence,symbol:payload.symbol,instrumentName:payload.instrument_name,weightSummary} : null}));
     const evaluation = payload.evaluation || {};
     const newsEvaluation = evaluation.news || {};
     const entryResult = (evaluation.entry || {}).result || {};
@@ -1274,7 +1310,12 @@
     const currentNews=(payload.news_intelligence?.events || [])
       .filter(item=>item.relation==="direct" || item.relation==="supply_chain");
     const directNews=currentNews.find(item=>item.relation==="direct");
-    if (payload.news_intelligence?.sources?.length) {
+    if (weightSummary) {
+      ui.newsOverviewSentiment.textContent = weightSummary.label;
+      ui.newsOverviewReason.textContent = weightSummary.detail;
+      ui.newsOverviewEvidenceLabel.textContent = "新聞如何加權";
+      ui.newsOverviewEvidenceReason.textContent = weightSummary.reason;
+    } else if (payload.news_intelligence?.sources?.length) {
       ui.newsOverviewSentiment.textContent = currentNews.length ? `已保存 ${currentNews.length} 件關聯事件` : "本股方向待確認";
       ui.newsOverviewReason.textContent = directNews?.title || "目前無可顯示的本股官方事件。";
       ui.newsOverviewEvidenceLabel.textContent = "查閱前期判讀依據";
@@ -2049,6 +2090,16 @@
   }
   scheduleNewsRefresh();
 
+  document.addEventListener("core:opening-day", event => {
+    const {symbol, market, daily} = event.detail;
+    if (symbol !== state.selected?.symbol || market !== state.selected?.exchange) return;
+    if (JSON.stringify(state.officialDay) === JSON.stringify(daily)) return;
+    state.officialDay = daily;
+    if (!daily && state.history) renderHistory();
+    else if (!daily) clearHistoryView("等待日線");
+    else renderLatestDay();
+    renderQuoteChange();
+  });
   document.addEventListener("core:forecast", event => {
     const forecast = event.detail;
     state.probabilisticForecast = forecast && forecast.symbol === state.selected?.symbol &&

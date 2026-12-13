@@ -405,6 +405,10 @@ h1, h2, h3, p { margin-top: 0; }
 .forecast-board h3 { font-size: 1.06rem; font-weight: 670; }
 .forecast-opening-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; }
 .forecast-opening-head select { max-width: 100%; min-height: 44px; font-size: .8rem; }
+.opening-prices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .35rem 1rem; }
+.trading-workspace .opening-prices .forecast-hero { display: block; font-variant-numeric: tabular-nums; }
+.trading-workspace .opening-prices .forecast-hero[hidden] { display: none; }
+.trading-workspace .opening-prices .forecast-hero strong { font-size: clamp(1.5rem,2.15vw,2.2rem); }
 .forecast-board [data-prob-label] { margin: .3rem 0 1.15rem; overflow-wrap: anywhere; min-height: 1.5em; }
 .forecast-hero { color: var(--secondary); font-size: .83rem; min-height: 8.1rem; }
 .forecast-hero > div { display: flex; align-items: baseline; gap: .55rem; margin: .15rem 0 .2rem; }

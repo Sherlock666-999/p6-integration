@@ -141,7 +141,8 @@ def _aggregate_signal(record,snapshot,cutoff,*,historical):
         scores = []
         for e in events:
             score = e.get("direction_score")
-            if (e.get("research_eligible") is not True or e.get("identity_verified") is not True
+            if (e.get("claim_status") not in {"reported", "confirmed", "outlook"}
+                    or e.get("research_eligible") is not True or e.get("identity_verified") is not True
                     or e.get("novel_information") is not True or e.get("evidence_strength") not in {"strong", "medium"}
                     or e.get("relation") not in RELATION or e.get("materiality") not in MATERIALITY
                     or not finite(score) or not -1 <= score <= 1 or not e.get("published_at")):

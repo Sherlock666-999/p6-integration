@@ -25,6 +25,12 @@ def evidence():
     return dict(schema="npa-evidence-v1", coverage="usable", market="TWSE", symbol="2330", as_of=NOW.isoformat(), events=[event])
 
 
+def test_missing_claim_status_cannot_add_weight():
+    snap=evidence()
+    del snap["events"][0]["claim_status"]
+    assert not news_signal(record(),snap).active
+
+
 def test_duplicate_retraction_and_mixed_direction():
     snap = evidence()
     one = news_signal(record(), snap)

@@ -67,7 +67,7 @@ BEGIN
     INSERT INTO publication_receipt(revision_id) VALUES (NEW.id);
 END;
 """
-ANALYSIS_REVISION="core-news-financial-facts-v2"
+ANALYSIS_REVISION="core-news-announcement-impact-v3"
 
 
 def digest(value):
@@ -174,6 +174,15 @@ def explicit_correction_target(market,symbol,body,published):
         return None
     original=event_time({"發言日期":dates[0],"發言時間":times[0].replace(":","")})
     return _announcement_key(market,symbol,original) if original and original<published else None
+
+
+def announcement_impact(topics):
+    """Map the actual body-supported lexicon categories. Never infer polarity here."""
+    if "財報與績效" in topics:
+        return "financial_release"
+    if {"合約與訂單","資本支出與擴產","供需與成本","不利事件及解除"}.intersection(topics):
+        return "material_operations"
+    return "official_disclosure"
 
 
 def direction_requires_review(title,body=""):
@@ -320,8 +329,7 @@ def prepare(source, body, received):
             terms=[rule[3][:36] for rule in (positive+negative)[:3]]
             correction_target=explicit_correction_target(market,symbol,row["說明"],published) if claim in {
                 "corrected","retracted","denied"} else None
-            impact="material_operations" if any(topic in {"訂單","產能","營收","財報","公司治理"}
-                                                  for topic in topics) else "official_disclosure"
+            impact=announcement_impact(topics)
             item=dict(event_id=event_id,market=market,symbol=symbol,title=title,
                 url=source.feed.feed_url,published_at=stamp(published),relation="direct",
                 claim_status=claim,evidence_strength=observation.evidence_level,
@@ -332,7 +340,7 @@ def prepare(source, body, received):
                 "unrated" if score is None else "rule_estimate",
                 impact_horizon=outlook_period(row["說明"]) if claim=="outlook" else None,
                 surprise=None, relevance_score=None, research_eligible=source.research,
-                analysis_version=observation.analysis_version+".financial-facts-v2",
+                analysis_version=observation.analysis_version+"."+ANALYSIS_REVISION,
                 reason="以官方公告市場與公司代碼配對；方向以公告內文證據評估。",
                 evidence_hash=observation.evidence_sha256, evidence_terms=terms, financial_facts=disclosed,
                 correction_target=correction_target)
@@ -370,6 +378,22 @@ def prepare(source, body, received):
     return by_key.values()
 
 
+def _revenue_source_changed(old,item):
+    """A parser upgrade adding columns is not an issuer correction."""
+    before,after=old.get("facts",{}),item.get("facts",{})
+    required=("period_end","revenue_thousand_twd","month_yoy_pct")
+    if any(before.get(k) is None or after.get(k) is None for k in required):
+        return True
+    if before["period_end"]!=after["period_end"]:
+        return True
+    for field in before.keys() & after.keys():
+        if field in {"period_end","month_yoy_change_pp"} or before[field] is None:
+            continue
+        if after[field] is None or Decimal(str(before[field]))!=Decimal(str(after[field])):
+            return True
+    return False
+
+
 def persist_event(connection,key,item,received,available,*,corrected=False):
     source_policy=POLICY_VERSION if key=="fed-fomc-target" or key.startswith("edgar-") else "news-intelligence-rights-v3"
     item=dict(item,source_policy_version=source_policy)
@@ -398,10 +422,17 @@ def persist_event(connection,key,item,received,available,*,corrected=False):
     old=json.loads(previous["payload"]) if previous else {}
     if previous and (previous["input_hash"]==fingerprint or (not corrected and old.get("superseded_by"))):
         return False,False
-    provider_changed=previous and any(old.get(field)!=item.get(field)
-                                      for field in ("title","evidence_hash","published_at"))
+    # Rewording a headline does not change a verified body. Preserve a genuine
+    # correction across later re-analysis of exactly the same evidence.
+    changed=old.get("evidence_hash")!=item.get("evidence_hash")
+    if previous and key=="twse-monthly-revenue" and item.get("analysis_version")=="revenue-facts-v2":
+        changed=_revenue_source_changed(old,item)
+    provider_changed=previous and (changed or old.get("published_at")!=item.get("published_at")
+        or (not item.get("evidence_hash") and old.get("title")!=item.get("title")))
     if corrected or provider_changed:
         item["corrected_at"]=stamp(available)
+    elif old.get("corrected_at"):
+        item["corrected_at"]=old["corrected_at"]
     item.update(first_seen_at=old.get("first_seen_at",old.get("received_at",stamp(received))),
                 received_at=stamp(received),available_at=stamp(available),analyzed_at=stamp(available),
                 input_hash=fingerprint)

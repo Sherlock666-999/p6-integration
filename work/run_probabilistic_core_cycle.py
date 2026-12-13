@@ -274,7 +274,15 @@ def publish(model,metadata,config,kind,cutoff,slot,*,preflight=False,launch_targ
         tmp.write_text(json.dumps(record,allow_nan=False),encoding="utf-8")
         os.replace(tmp,target_file)
         return record
-    return ForecastRegistry(OUT/"forecasts.sqlite3").append(record)
+    saved=ForecastRegistry(OUT/"forecasts.sqlite3").append(record)
+    if kind=="opening" and config.symbol=="2330" and config.market=="TWSE":
+        # V1 is already durable. A comparison failure must never unpublish it.
+        from market.services.probabilistic_opening import capture_comparison
+        try:
+            capture_comparison(OUT,saved)
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error) as error:
+            print("Opening comparison unavailable:", type(error).__name__, file=sys.stderr)
+    return saved
 
 
 def settle(config,now):
@@ -296,6 +304,7 @@ def settle(config,now):
 
 def settle_registry(config,now,registry,*,require_conditional_returns=False):
     """Reuse the validated fee, session and corporate-action policy in research."""
+    local_day=now.astimezone(TW).date()
     result_count=0
     action_errors=0
     pending_evidence=Counter()
@@ -307,7 +316,7 @@ def settle_registry(config,now,registry,*,require_conditional_returns=False):
         if require_conditional_returns and not record.get("input_snapshot",{}).get("conditional_returns_sha256"):
             continue
         target=datetime.fromisoformat(record["target_session"]).date()
-        if target>now.astimezone(TW).date():
+        if target>local_day:
             continue
         # Only the first five exchange sessions matter. A long-pending record
         # must not exceed the calendar reader's supported query range.

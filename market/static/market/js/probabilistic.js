@@ -35,6 +35,9 @@
   const percent = (n, digits=overview ? 1 : 2) => finite(n) ? `${(n * 100).toFixed(digits)}%` : "—";
   const signed = n => finite(n) ? `${n > 0 ? "+" : ""}${percent(n,2)}` : "—";
   const taipeiTime = value => new Date(value).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false});
+  const openingTime = value => value ? new Date(value).toLocaleString("zh-TW",{
+    timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+  }) : "";
   const rangeText = (q, suffix="") => finite(q?.p10) && finite(q?.p90)
     ? `${number(q.p10)}–${number(q.p90)}${suffix}` : "—";
 
@@ -137,6 +140,8 @@
     } : null}));
   }
   const blank = () => {
+    const newsPanel=root.querySelector("[data-news-effect]");
+    if (newsPanel) newsPanel.hidden=true;
     root.querySelectorAll("[data-prob]").forEach(el => { el.textContent = "—"; });
     root.querySelectorAll("[data-prob-label]").forEach(el => { el.textContent = "等待有效紀錄"; });
     root.querySelector("[data-prob-validation]")?.replaceChildren();
@@ -150,6 +155,8 @@
     lastQuality = null;
     updateCharts();
     if (!overview) return;
+    root.querySelector("[data-opening-comparison]").hidden=true;
+    for (const name of ["priorOpen","comparisonMethod","baselineMethod"]) find(name).hidden=true;
     historyControl.replaceChildren(new Option("最新預測",""));
     historyControl.disabled=true;
     latestIntraday=null;
@@ -212,12 +219,38 @@
       (f.wins?.[horizon]?.calibration||[]).map(c=>({x:c.predicted,y:c.observed,n:c.n})));
   }
 
+  function renderNewsEffect(study) {
+    const panel=root.querySelector("[data-news-effect]");
+    if (!panel) return;
+    const body=panel.querySelector("[data-news-effect-body]");
+    body.replaceChildren();
+    panel.hidden=!(study?.research_only && study.servable===false);
+    if (panel.hidden) return;
+    const line=text=>{
+      const item=document.createElement("p");
+      item.className="status-line";
+      item.textContent=text;
+      body.append(item);
+    };
+    const names={"fed-fomc-target":"聯準會利率","twse-monthly-revenue":"台積電月營收",
+      "bls-cpi-research":"美國 CPI","bls-payroll-research":"美國非農就業"};
+    const sources=study.sources.map(key=>names[key] || key).join("、");
+    line(`${study.target_session} 開盤研究 · ${taipeiTime(study.captured_at)} 記錄。量化資料${sources ? "採用"+sources : "不足，沿用基準"}。個股方向訊號 ${study.directional_stories} 件，另行觀察。`);
+    for (const [h,row] of Object.entries(study.horizons)) {
+      if (!finite(row.feature_delta_pp)) continue;
+      const delta=(row.feature_delta_pp>0 ? "+" : "")+row.feature_delta_pp.toFixed(2);
+      line(`${h} 日基準 ${percent(row.core,2)} → 僅加模型截距 ${percent(row.intercept_only,2)} → 納入數據 ${percent(row.shadow,2)}。數據本身改變 ${delta} 個百分點。`);
+    }
+    if (sources) line("截距是模型本身的調整。最後一步才反映數據的影響，尚未證實能改善預測。");
+  }
+
   function renderOpening(payload) {
     if (!openingVersion) return;
     const research = payload?.preopen_research;
     openingVersion.hidden = !research || research.status === "instrument_unavailable";
     if (openingVersion.hidden) openingVersion.value="evening";
     const preopen = openingVersion.value === "preopen";
+    renderNewsEffect(preopen ? null : payload?.opening_context?.news_research);
     const opening = preopen ? research?.record : payload?.forecasts?.opening;
     const o = opening?.forecast;
     renderLabel("opening",opening);
@@ -232,7 +265,35 @@
     value("open",number(o?.predicted_open));
     const change = finite(o?.predicted_open) && finite(o?.reference) && o.reference>0
       ? o.predicted_open/o.reference-1 : null;
-    value("openChange",change===0 ? "預估持平" : finite(change) ? `相對參考價 ${signed(change)}` : "—");
+    const flatShare=o?.opening_direction?.flat;
+    value("openChange",change===0 && finite(flatShare) ? `同參考價 · 平開占 ${percent(flatShare)}` :
+      finite(change) ? `相對參考價 ${signed(change)}` : "—");
+    value("baselineTitle",`基準中位數 ${openingTime(opening?.generated_at)}`);
+    const context=payload?.opening_context;
+    const day=!preopen && context?.daily;
+    const study=!preopen && context?.comparison;
+    const trial=study?.forecast;
+    const showTrial=Boolean(o && finite(trial?.predicted_open) && trial.reference===o.reference &&
+      study.target_session===opening.target_session && study.research_only && study.servable===false);
+    root.querySelector("[data-opening-comparison]").hidden=!showTrial;
+    find("comparisonMethod").hidden=!showTrial;
+    if (showTrial) {
+      const errors=study.historical_mae;
+      value("researchTitle",`相似日均值 ${openingTime(study.generated_at)}`);
+      value("researchOpen",number(trial.predicted_open));
+      value("researchNote",errors.conditional>=errors.v1 ? "研究中 · 未優於基準" : "研究中 · 待前瞻驗證");
+      value("comparisonMethod",`試算於 ${taipeiTime(study.generated_at)}。依前一日開盤至收盤的漲跌、振幅和收盤位置選出 ${trial.samples} 個相似日，取隔日開盤相對參考價的平均變動。歷史 ${errors.samples} 筆平均絕對誤差，試算 ${percent(errors.conditional,3)}，基準 ${percent(errors.v1,3)}。試算不參與下方持有報酬估計。`);
+    }
+    find("baselineMethod").hidden=!finite(o?.opening_direction?.flat);
+    if (!find("baselineMethod").hidden) {
+      value("baselineMethod",`基準取 ${o.samples} 筆歷史開盤變動的中位數。平開占 ${percent(o.opening_direction.flat)}，中位數等於參考價也可能有明顯波動。`);
+    }
+    find("priorOpen").hidden=!day;
+    if (day) {
+      const prev=day.previous;
+      value("priorOpen",`${day.trade_date.slice(5).replace("-","/")} 實際開盤 ${number(Number(day.open))}` +
+        (prev ? ` · 前收 ${number(Number(prev.close))}` : "") + ` · 收盤 ${number(Number(day.close))} 元`);
+    }
     value("range",rangeText(o?.opening_price_quantiles," 元"));
     updateOpeningRail(opening);
     const directionBar=root.querySelector("[data-open-direction]");
@@ -248,6 +309,9 @@
   }
 
   function renderOverview(payload) {
+    document.dispatchEvent(new CustomEvent("core:opening-day", {detail:{
+      symbol:payload.symbol, market:payload.market, daily:payload.opening_context?.daily || null
+    }}));
     renderOpening(payload);
     latestIntraday=payload.forecasts?.intraday;
     intradayHistory=(payload.history||[]).filter(row=>row.forecast_type==="intraday" && row.forecast);
@@ -270,6 +334,7 @@
       renderOverview(payload);
       return;
     }
+    renderNewsEffect(payload.opening_context?.news_research);
     const metadata = payload.historical_validation;
     const quality = payload.prospective_quality;
     const npa=root.querySelector("[data-npa-study]");
