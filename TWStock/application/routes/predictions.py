@@ -5,6 +5,7 @@ from pathlib import Path
 from flask import Blueprint, request, abort
 from .market import lookup,limit
 from ..db import query
+from ..services.daily_context import comparison
 from .. import TAIPEI
 
 bp=Blueprint("forecasts",__name__)
@@ -43,7 +44,14 @@ def forecasts(symbol):
     data=dict(**info,status="available" if history else "unavailable",history=history,forecasts=latest,
               as_of=history[0]["generated_at"] if history else None,opening_context={},
               preopen_research=None,prospective_quality_scope=dict(intraday_slot=slot))
+    # Diagnostics must never replace an existing prediction or affect pricing.
+    study = comparison(symbol, latest.get("opening"))
+    if study:
+        data["daily_comparison_available"] = True
+        data["decision_review"] = study["review"]
     if request.args.get("view")!="summary":
+        if study:
+            data["daily_comparison"] = study
         data.update(historical_validation=None,npa_historical_bootstrap=None,prospective_counts=None,
                     quality_chart=None,cadence_research=None,npa_research=None,prospective_quality=None,
                     capture_health=None)

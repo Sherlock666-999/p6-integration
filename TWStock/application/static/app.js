@@ -63,6 +63,16 @@ function historyView(j){
 }
 function forecast(){
  const rec=state.output.forecasts[state.kind], f=rec?.forecast, intra=state.kind==="intraday";
+ $("context-link").hidden=intra||!f||!state.output.daily_comparison_available;
+ const audit=state.output.decision_review?.[state.h];
+ $("review-summary").hidden=intra||!f||!audit;
+ if(audit&&!intra&&f){
+  const old=stamp(new Date()).slice(0,10)>=rec.target_session;
+  text("review-h",(old?"歷史":"")+state.h+" 日量化評估");
+  text("review-status",audit.action==="NO_TRADE"?"觀望":"僅供研究");
+  text("review-risk","試算限價 "+priceText(audit.price)+" 元 · 一張回放最大回撤 "+pct(audit.mdd));
+  text("review-reason",audit.reason+"。新聞未修正。");
+ }
  $("ai-body").hidden=!f; text("ai-status",f?"":"本檔未取得模型輸出，不沿用其他股票的價格或機率。");
  text("ai-tag",f?(intra?"歷史時點":(stamp(new Date()).slice(0,10)>rec.target_session?"歷史預測":"盤後預覽")):"未取得");if(!f)return;
  select("kind",state.kind);select("horizon",state.h);
@@ -210,6 +220,10 @@ function report(data){
  const n=section("候選模型追蹤　·　新聞機率修正","A 為原機率，B 為校準對照，D 加入結構化金融事件。下列為歷史重建分數，未證實穩定增益，未更新首頁機率。");
  table(n,[["盤後","有效日","新聞日","獨立事件","A","B","D"],...["3","5"].map(h=>{const r=data.npa_historical_bootstrap.groups["evening/H"+h];return ["持有"+h+"日",r.days,r.news_days,r.stories,...["A","B","D"].map(k=>fmt(r.brier[k],5))]})]);
  const c=data.prospective_counts;section("自然前瞻　·　獨立帳本","讀取於 "+stamp(data.quality_as_of)+"。已結算 "+c.settled+" 筆，待結算 "+c.pending+" 筆。本次盤後預覽未寫入正式帳本。");
+ if(data.daily_comparison && typeof dailyContext==="function"){
+  try{dailyContext(data.daily_comparison)}
+  catch{ $("daily-context").hidden=true }
+ }
  showRecords(section("AI價格預測紀錄","時間為實際產生時間。開盤與盤中進場條件不同，不能直接合併。"),data.history);
 }
 if(app)start();else job(url,report,"study");
