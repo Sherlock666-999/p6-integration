@@ -152,14 +152,20 @@ def holdings(symbol):
 def news():
     symbol = request.args.get("symbol","")
     info,stock = lookup(symbol)
-    rows = query("""SELECT id,stock_id,category,title,summary,published_at,source FROM news
+    rows = query("""SELECT id,stock_id,category,title,summary,link,published_at,source FROM news
         WHERE stock_id IS NULL OR stock_id=%s ORDER BY published_at DESC,id DESC LIMIT %s""",
         (symbol,limit(30,60)))
     for row in rows:
-        row.update(url=None,sentiment=None,score=None,sources=[row["source"]],reason=row["summary"])
+        row.update(url=row["link"],sentiment=None,score=None,sources=[row["source"]],reason=row["summary"])
     total = sum(r["stock_id"] is None for r in rows)
     return dict(**info,results=rows,count=len(rows),industry=stock["industry"],global_count=total,
                 direct_count=len(rows)-total,industry_count=0,sources=[dict(key=key,name=key) for key in sorted({x["source"] for x in rows})],
+                company_data_date=None,company_master_last_success_at=None,industry_code=None,
+                latest_successful_sync_at=None,period_days=None,unique_event_count=None,
+                yahoo_sync_pending=False,yahoo_sync_status="disabled",relevant_count=None,
+                evidence_strength=None,news_evidence=dict(level=None,reason="快照未附舊新聞評分。",
+                    period_days=None,direct_events=None,industry_events=None,
+                    related_evidence_events=None,global_background_events=None),
                 sync_runs=[],evaluation=None,overall_sentiment=None,news_intelligence=None,
                 overall_explanation="本版不新增新聞評分。",readonly_acceptance=True)
 
@@ -167,7 +173,8 @@ def news():
 @bp.get("/intraday/analysis/<symbol>/")
 def analysis(symbol):
     info,_=lookup(symbol)
-    return dict(**info,evaluation=dict(status="unavailable",version=None,calculation_count=None,
+    return dict(**info,poll_after_seconds=None,sync={"status":"disabled"},
+        evaluation=dict(status="unavailable",version=None,calculation_count=None,
         data_as_of=None,evaluated_at=None,result=dict(status="暫不評級",rating=None,level=None,
         confidence="未提供",reasons=["展示庫未附舊評級帳本。"]),readonly_acceptance=True))
 
@@ -176,4 +183,6 @@ def analysis(symbol):
 def next_range(symbol):
     info,_=lookup(symbol)
     return dict(**info,status="unavailable",rules_version="next-session-zone-v1",trial_status="歷史研究",
-                range=None,data_as_of=None,source=SOURCE,backtest=None,message="未附舊版策略區間，不以開盤估計替代。")
+                calendar_sources=[],data_fetched_at=None,history_row_count=None,
+                invalidation=None,valid_for_date=None,range=None,data_as_of=None,
+                source=SOURCE,backtest=None,message="未附舊版策略區間，不以開盤估計替代。")

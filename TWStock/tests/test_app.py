@@ -74,6 +74,14 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(f["revenues"][0]["revenue"],561906541000)
         self.assertTrue(self.client.get("/api/v1/news/?symbol=2330").json["results"])
         self.assertIsNone(self.client.get("/api/v3/predictions/2330/").json["probability"])
+        self.assertIsNone(self.client.get("/api/v1/intraday/analysis/2330/").json["poll_after_seconds"])
+        self.assertIsNone(self.client.get("/api/v1/intraday/next-range/2330/").json["valid_for_date"])
+        news=self.client.get("/api/v1/news/?symbol=2330").json
+        self.assertIsNone(news["news_evidence"]["direct_events"])
+        self.assertEqual(news["results"][0]["link"],news["results"][0]["url"])
+        archive=self.client.get("/api/v3/research-observations/2330/").json
+        self.assertIsNone(archive["first_natural_prediction_status"])
+        self.assertFalse(self.client.get("/api/v3/long-term/2330/").json["research_candidate"]["servable"])
         self.assertEqual(self.client.get("/api/v4/forecasts/2330/").json["historical_validation"]["cohort"],833)
 
     def test_10_pages(self):

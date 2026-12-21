@@ -99,6 +99,9 @@ def research(kind,symbol):
             return dict(**entry,research_only=True,status="archive_not_included",predictive_edge_verified=False,
                         artifact_sha256=None,summary=None,total_results=0,results=[])
         return dict(**entry,research_only=True,historical_replay=None,prospective=None,entry_research=None,
+                    first_natural_mature_result_status=None,first_natural_prediction_status=None,
+                    first_prospective_mature_result_status=None,first_prospective_prediction_status=None,
+                    inspection_limit_per_archive=None,natural_trigger_provenance=None,
                     intraday_bootstrap=None,runtime_status="archive_not_included",limitations=["不散布私人帳本。"])
     if kind=="overview":
         return dict(symbol=symbol,exchange=info["market"],name=stock["name"],as_of=cutoff,products=[],
@@ -106,6 +109,12 @@ def research(kind,symbol):
                     minute_permissions=None)
     if kind=="prediction-history":
         return dict(**entry,results=[],status="archive_not_included")
+    if kind=="long-term":
+        entry.update(research_candidate=dict(status="archive_not_included",version=None,
+                    trained_at=None,training_samples=None,nonoverlapping_windows=None,fit_calls=None,
+                    independent_oos_samples=None,servable=False,historical_diagnostic=None),
+                    research_input=dict(status="archive_not_included",feature_version=None,
+                    snapshot_at=None,recorded_at=None))
     return dict(**entry,name=stock["name"],product=types[kind],prediction_at=None,evaluated_at=cutoff,
                 data_as_of=None,status="research_only",validation_status="unverified",confidence="待驗證",
                 model_version=None,probability=None,expected_net_return=None,downside_risk=None,recommendation=None,
