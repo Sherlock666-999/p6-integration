@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}AI智慧分析{% endblock %}
+{% block content %}
+<main class="shell research-page">
+<header class="masthead"><a class="brand" href="/?symbol={{selected_symbol}}&amp;market={{selected_market}}">←　返回 {{selected_symbol}} 行情</a><strong>包你發台股網</strong></header>
+<h1>AI智慧分析</h1>
+<p>CORE V1以歷史交易日為單位。開盤模型將跳空分布映射到參考價，盤中模型依當時行情估計剩餘最低價與參考買入價。下穿限價只是假設進場，無法證明真實成交。</p>
+<div id="study" data-symbol="{{selected_symbol}}" data-market="{{selected_market}}" aria-live="polite">正在讀取驗證紀錄…</div>
+</main>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='app.js') }}"></script>{% endblock %}

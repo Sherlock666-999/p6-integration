@@ -1,0 +1,129 @@
+<main id="market-app" class="shell page-content" data-intraday-mode="snapshot" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
+  <header class="masthead">
+    <a class="brand" href="{{ url_for("main.home") }}?symbol=2330&amp;market=TWSE" aria-label="包你發台股網 首頁"><span class="brand-mark" aria-hidden="true">發</span><span class="brand-name">包你發台股網</span></a>
+    <section class="lookup" aria-label="查詢股票">
+      <div class="search-wrap">
+        <label class="visually-hidden" for="stock-search">搜尋股票代碼或名稱</label>
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.75"/><path d="m15 15 5 5"/></svg>
+        <input id="stock-search" type="search" maxlength="50" autocomplete="off" placeholder="代碼或名稱" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-describedby="search-status">
+        <ul id="search-results" class="search-results" role="listbox" aria-label="股票搜尋結果" hidden></ul>
+      </div>
+      <button id="refresh-quote" class="icon-button" type="button" aria-label="更新目前行情" title="更新目前行情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></svg></button>
+    </section>
+    <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋已收錄股票。</p>
+    <a id="research-link" class="workspace-link" href="/research/?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">AI智慧分析 <span aria-hidden="true">↗</span></a>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="主要功能">
+    <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
+    <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market" aria-label="量價明細"><span class="full-tab">量價明細</span><span class="short-tab" aria-hidden="true">量價</span></button>
+    <button id="tab-news" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-news" tabindex="-1" data-tab="news" aria-label="新聞與公告"><span class="full-tab">新聞與公告</span><span class="short-tab" aria-hidden="true">新聞</span></button>
+    <button id="tab-holdings" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-holdings" tabindex="-1" data-tab="holdings" aria-label="財務與法人"><span class="full-tab">財務與法人</span><span class="short-tab" aria-hidden="true">基本面</span></button>
+    <button id="tab-legacy" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-legacy" tabindex="-1" data-tab="legacy" aria-label="歷史研究"><span class="full-tab">歷史研究</span><span class="short-tab" aria-hidden="true">歷史</span></button>
+  </nav>
+
+  <section class="quote-hero" aria-labelledby="quote-title">
+    <div class="quote-identity">
+      <p id="quote-identity-label" class="eyebrow">上市普通股 · TWD</p>
+      <h1 id="quote-title">正在載入 {{ selected_symbol }}</h1>
+    </div>
+    <div class="quote-last">
+      <span class="quote-label">收盤價</span>
+      <strong id="quote-price" class="quote-price">—</strong>
+    </div>
+    <span id="quote-market-state" class="market-state">等待行情</span>
+    <span id="quote-change" class="quote-change" data-direction="flat">—</span>
+    <p id="quote-status" class="status-line" role="status">正在讀取收盤快照…</p>
+  </section>
+  <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" data-panel="overview">
+    <div class="market-layout trading-workspace">
+{% include "_forecast.html" %}
+      <figure class="section-block chart-section" aria-labelledby="chart-title">
+        <figcaption class="section-heading chart-heading">
+          <div><p class="eyebrow">價格／元・成交量／張</p><h2 id="chart-title" tabindex="-1">量價圖</h2></div>
+          <div class="chart-controls">
+            <label class="chart-window" data-chart-window hidden>分時範圍
+              <select id="chart-span" data-chart-span><option value="all">全日</option><option value="60">最近 60 分鐘</option></select>
+            </label>
+            <div class="segmented" role="group" aria-label="圖表期間">
+              <button type="button" data-period="intraday" aria-pressed="false">分時</button>
+              <button type="button" data-period="5d" aria-pressed="false">5 日</button>
+              <button type="button" data-period="1m" aria-pressed="false">1 月</button><button type="button" data-period="60d" aria-pressed="true">60 日</button>
+            </div>
+            <div class="segmented" role="group" aria-label="圖表樣式">
+              <button type="button" data-chart-mode="candle" aria-pressed="true">K 線</button>
+              <button type="button" data-chart-mode="trend" aria-pressed="false">走勢</button>
+            </div>
+          </div>
+        </figcaption>
+        <p id="chart-source" class="chart-source">歷史來源、日期與資料量會在載入後顯示。</p>
+        <div id="intraday-unavailable" class="data-empty" hidden>
+          <span class="empty-mark" aria-hidden="true">—</span>
+          <strong id="intraday-empty-title">分鐘量價資料待同步</strong>
+          <p id="intraday-empty-message">目前沒有可顯示的已收完分鐘 K 線。這裡不會用最後成交價補成分時走勢。</p>
+        </div>
+        <div id="chart-wrap" class="chart-wrap" hidden>
+          <div class="chart-stage" id="chart-stage">
+            <canvas id="history-chart" role="img" aria-label="已保存的日線或分鐘價格與成交量。用方向鍵移動，空白鍵固定，Escape 清除。" tabindex="0"></canvas>
+            <button type="button" id="chart-event-marker" class="chart-event-marker" aria-controls="chart-event-detail"
+                    aria-expanded="false" hidden>公告</button>
+          </div>
+          <div id="chart-event-detail" class="chart-readout" data-chart-event-detail hidden></div>
+          <div id="chart-readout" class="chart-readout" role="status" aria-live="polite">選取圖表資料以檢視 OHLC 與成交量。</div>
+          <button id="chart-unpin" class="chart-unpin" type="button" hidden>解除鎖定</button>
+        </div>
+        <details class="chart-help">
+          <summary>圖表操作與圖例</summary>
+          <p class="chart-key-help">滑動或用方向鍵查看，點選或按空白鍵固定；再點一下可解除鎖定。</p>
+          <p class="chart-key-help" data-forecast-chart-key hidden>實線為行情、水平虛線為參考價、階梯線為歷次參考價、垂直虛線為發布時點。</p>
+        </details>
+        <div class="chart-legend" aria-label="圖例：紅漲、綠跌、灰平；成交量以張顯示。"><span class="legend-up">紅漲</span><span class="legend-down">綠跌</span><span class="legend-flat">灰平</span><span>價格／元</span><span>成交量／張</span></div>
+      </figure>
+
+      <section class="section-block overview-bars" aria-labelledby="daily-summary-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">最新可用日線</p><h2 id="daily-summary-title">行情摘要</h2></div>
+          <span id="history-source" class="source-tag">來源待查</span>
+        </div>
+        <p id="history-status" class="status-line" role="status" aria-live="polite">正在讀取歷史資料。</p>
+        <dl class="ohlc-summary">
+          <div><dt>開盤</dt><dd id="summary-open">—</dd></div>
+          <div><dt>最高</dt><dd id="summary-high">—</dd></div>
+          <div><dt>最低</dt><dd id="summary-low">—</dd></div>
+          <div><dt>收盤</dt><dd id="summary-close">—</dd></div>
+          <div><dt>成交量</dt><dd id="summary-volume">—</dd></div>
+        </dl>
+        <details class="chart-help">
+          <summary>均線、區間與來源</summary>
+          <dl class="analysis-list">
+            <div><dt>5 日均線</dt><dd id="daily-overview-ma5">—</dd></div>
+            <div><dt>20 日均線</dt><dd id="daily-overview-ma20">—</dd></div>
+            <div><dt>近 20 筆最高／最低</dt><dd id="daily-overview-range">—</dd></div>
+          </dl>
+          <p id="history-details" class="history-details">資料日期與來源待載入。</p>
+        </details>
+        <button class="text-link workspace-action" type="button" data-open-tab="market">查看歷史明細</button>
+      </section>
+    </div>
+      <section class="section-block hot-panel" aria-labelledby="hot-list-heading">
+        <div class="section-heading">
+          <div><p class="eyebrow">最近可用日資料</p><h2 id="hot-list-heading">成交量排行</h2></div>
+          <span class="source-tag">非盤中熱度</span>
+        </div>
+        <p id="hot-list-status" class="status-line" role="status" aria-live="polite">正在讀取已保存的成交量排名…</p>
+        <ol id="hot-list" class="hot-list" aria-label="最近日資料成交量排行"></ol>
+      </section>
+
+</section>
+<section id="panel-market" class="tab-panel" role="tabpanel" data-panel="market" hidden>
+        <section class="section-block timeline-block" aria-labelledby="history-table-title">
+          <div class="section-heading"><div><p class="eyebrow">來源原始日線</p><h2 id="history-table-title">歷史 OHLCV</h2></div><button id="refresh-history" class="text-link" type="button">更新歷史資料 ↻</button></div>
+          <div id="history-table-wrap" class="table-scroll" hidden>
+            <table class="history-table">
+              <caption id="history-table-caption">最近60日的日線 OHLC 與成交量明細</caption>
+              <thead><tr><th scope="col">日期</th><th scope="col">開盤</th><th scope="col">最高</th><th scope="col">最低</th><th scope="col">收盤</th><th scope="col">成交量（張）</th></tr></thead>
+              <tbody id="history-table-body"></tbody>
+            </table>
+          </div>
+          <p class="history-footnote">API 儲存成交股數；畫面以 1 張 = 1,000 股轉為張數顯示。日線與分鐘資料分開載入，缺少的分鐘會保留為圖表空隙，不補造價格或成交量。</p>
+        </section>
+      </section>

@@ -1,0 +1,65 @@
+/* The original desk palette and plot sizes live in app.css. */
+#market-app .trading-workspace{grid-template-columns:minmax(0,1.95fr) minmax(345px,1fr);grid-template-areas:"chart ai" "summary summary";align-items:start}
+#market-app .trading-workspace .chart-section{margin:0;width:100%}
+#market-app .trading-workspace .chart-heading{gap:.5rem}
+#market-app .trading-workspace .chart-stage{height:clamp(360px,21vw,450px);aspect-ratio:auto;min-height:0}
+#market-app .trading-workspace .segmented{gap:2px}
+#market-app .trading-workspace .segmented button,.filters button{font-size:14px;padding-inline:12px;min-height:38px}
+#market-app .trading-workspace .overview-bars .ohlc-summary{grid-template-columns:repeat(5,1fr)}
+#market-app .trading-workspace .overview-bars .ohlc-summary div{padding-inline:0;border:0}
+#market-app .quote-trace{display:none}
+.hot-panel{margin-top:20px}
+#market-app .hot-list{display:flex;gap:16px;flex-wrap:wrap;list-style:none;padding:0}
+#market-app .hot-list button,.filters button{border:1px solid #414144;border-radius:12px;background:#1b1b1d;color:#eee;padding:10px 16px;cursor:pointer}
+#market-app .hot-list button:hover,.filters button[aria-pressed=true]{background:#eee;color:#111}
+#ai{grid-area:ai;min-width:0}
+#ai hr{border:0;border-top:1px solid #3a3a3b;margin:17px 0}
+#ai details{font-size:14px;color:#bbb}
+#ai summary{padding:12px 0;cursor:pointer}
+#ai .ai-number{display:flex;align-items:center;justify-content:space-between;margin:12px 0 0;gap:10px;flex-wrap:wrap}
+#ai .ai-number dd{font-weight:600;font-size:clamp(29px,2.2vw,38px);letter-spacing:-1px;line-height:1.2;margin:0;color:white}
+#ai .ai-number dt{font-size:15px;color:#dbdbdd}
+#ai-status:empty{display:none}
+#ai .warning{font-size:13px;margin:0;color:#bdbdbf;line-height:1.6;border-top:1px solid #343434;padding-top:12px}
+.dim,.pair,.research-page p,#feed p,.finance-grid p{font-size:14px;line-height:1.7;color:#b7b7bd;margin-block:12px}
+.pair{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.pair strong{color:#eee;text-align:right;font-weight:550}
+#market-app .finance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.finance-grid .pair,.research-page .pair,#feed article,#records .pair{border-bottom:1px solid #303033;padding-block:9px;margin:0}
+#feed article{padding:17px 0}
+#feed h3{margin:4px 0;font-size:18px;font-weight:600}
+#feed a{color:#f3f3f4;text-decoration:underline;text-underline-offset:4px}
+#feed small{color:#b4b4b8}
+#feed p{margin:5px 0}
+#panel-news .section-heading{align-items:center;flex-wrap:wrap}
+.research-page{max-width:1100px}
+.research-page h1{font-size:30px;letter-spacing:0}
+.research-page section{margin-block:20px;border-radius:18px}
+.research-page table,.finance-grid table{width:100%;font-size:14px;white-space:nowrap;border-collapse:collapse}
+.research-page :is(td,th),.finance-grid :is(td,th){padding:12px 8px;border-bottom:1px solid #39393b;text-align:right}
+.research-page :is(td,th):first-child,.finance-grid :is(td,th):first-child{text-align:left}
+.scrollable{overflow:auto;max-width:100%}
+#market-app .search-results{z-index:20}
+#market-app .search-results li{padding:13px;cursor:pointer}
+#market-app .search-results li[aria-selected=true],#market-app .search-results li:hover{background:#37373a}
+#market-app .masthead{z-index:8;position:relative}
+[hidden]{display:none!important}
+@media(max-width:1000px){
+#market-app .trading-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"chart" "ai" "summary"}
+#market-app .trading-workspace .chart-stage{height:clamp(218px,54vw,380px)}
+}
+@media(max-width:740px){
+#market-app .finance-grid{grid-template-columns:minmax(0,1fr)}
+#market-app .trading-workspace .overview-bars .ohlc-summary{grid-template-columns:repeat(3,1fr)}
+#market-app .trading-workspace .segmented button,.filters button{font-size:13px;padding-inline:7px;min-width:32px}
+#market-app .trading-workspace .chart-controls{gap:6px}
+#market-app .workspace-link{padding-inline:.45rem;font-size:13px}
+#market-app .lookup .icon-button{width:36px}
+#market-app .lookup input{padding-right:.25rem;font-size:16px}
+#market-app .trading-workspace .chart-heading{margin-bottom:8px}
+#market-app .masthead .lookup{min-width:0}
+#market-app .search-results{width:max(215px,100%)}
+.finance-grid .pair{flex-wrap:wrap}
+#market-app .hot-list{display:grid;gap:8px}
+#market-app .hot-list button{width:100%}
+}

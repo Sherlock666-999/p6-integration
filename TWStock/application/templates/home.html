@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_market.html" %}
+<section id="panel-news" class="tab-panel section-block" role="tabpanel" data-panel="news" hidden>
+<div class="section-heading"><h2>新聞與公告</h2><div class="filters segmented">{% for key,label in [('all','全部'),('company','個股'),('announcement','公告'),('international','國際')] %}<button data-news="{{key}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{label}}</button>{% endfor %}</div></div>
+<div id="feed" aria-live="polite">讀取中</div></section>
+<section id="panel-holdings" class="tab-panel" role="tabpanel" data-panel="holdings" hidden>
+<div class="finance-grid"><section class="section-block"><h2 id="company-name">公司資料</h2><div id="company"></div></section>
+<section class="section-block"><h2>財務指標</h2><div id="fund"></div></section>
+<section class="section-block"><h2>月營收</h2><div id="revenue"></div></section>
+<section class="section-block"><h2>三大法人買賣超</h2><div id="flow"></div></section></div>
+</section>
+<section id="panel-legacy" class="tab-panel section-block" role="tabpanel" data-panel="legacy" hidden>
+<div class="section-heading"><h2>歷史研究</h2><a class="text-link" href="/research/?symbol={{selected_symbol}}&amp;market={{selected_market}}">查看AI智慧分析 ↗</a></div>
+<p class="dim">既有預測依產生順序列出。未保存的時點不補值。舊進場評級與策略區間未啟用。</p>
+<div id="records"></div></section>
+</main>{% endblock %}
+{% block scripts %}<script defer src="{{url_for('static',filename='chart.js')}}"></script><script defer src="{{url_for('static',filename='app.js')}}"></script>{% endblock %}

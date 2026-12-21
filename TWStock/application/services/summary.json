@@ -1,0 +1,1478 @@
+{
+ "historical_validation": {
+  "symbol": "2330",
+  "market": "TWSE",
+  "model_version": "empirical-date-distribution-v1",
+  "cohort": 833,
+  "samples": {
+   "opening": 832,
+   "09:05": 833,
+   "10:30": 833,
+   "12:00": 833,
+   "13:00": 833
+  },
+  "track": "historical_reconstructed_development",
+  "opening_price_unit": "relative_return",
+  "intraday_price_unit": "TWD",
+  "bootstrap_independence": "date groups and existing forward folds; all historical development",
+  "prospective_mature": 0,
+  "folds": [
+   {
+    "fold": 1,
+    "task": "opening",
+    "training_dates": 400,
+    "validation_dates": 134,
+    "price": {
+     "samples": 134,
+     "mae": 0.012624282548102217,
+     "median_ae": 0.00904995904995905,
+     "coverage80": 0.7686567164179104,
+     "width80": 0.03379387602688574,
+     "pinball": {
+      "p10": 0.0034180732787409437,
+      "p50": 0.0063121412740511085,
+      "p90": 0.0032773828135643237
+     }
+    },
+    "touch": {
+     "samples": 0
+    },
+    "wins": {
+     "3": {
+      "brier": 0.23040177238805976,
+      "auc": 0.5,
+      "mean_probability": 0.40249999999999997,
+      "observed": 0.35074626865671643,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 134,
+        "predicted": 0.40249999999999997,
+        "observed": 0.35074626865671643
+       }
+      ],
+      "samples": 134,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.07839291044776098,
+      "log_loss": 0.6535665308967046,
+      "brier_skill_vs_test_climatology": -0.011761854976767294
+     },
+     "5": {
+      "brier": 0.24283958333333328,
+      "auc": 0.5,
+      "mean_probability": 0.47250000000000003,
+      "observed": 0.3560606060606061,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 132,
+        "predicted": 0.47250000000000003,
+        "observed": 0.3560606060606061
+       }
+      ],
+      "samples": 132,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.0286416666666669,
+      "log_loss": 0.6788126451892786,
+      "brier_skill_vs_test_climatology": -0.059133141426783276
+     }
+    },
+    "downside_mae": {
+     "3": 0.015085218328725098,
+     "5": 0.01807805450541713
+    }
+   },
+   {
+    "fold": 1,
+    "task": "09:05",
+    "training_dates": 400,
+    "validation_dates": 134,
+    "price": {
+     "samples": 133,
+     "mae": 5.344244368883994,
+     "median_ae": 4.240976645435239,
+     "coverage80": 0.6992481203007519,
+     "width80": 13.79431959576692,
+     "pinball": {
+      "p10": 1.6076742336610779,
+      "p50": 2.672122184441997,
+      "p90": 0.8612444625076187
+     }
+    },
+    "touch": {
+     "brier": 0.21071987781954885,
+     "auc": 0.4368932038834951,
+     "mean_probability": 0.5900563909774436,
+     "observed": 0.7744360902255639,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 99,
+       "predicted": 0.5827020202020202,
+       "observed": 0.797979797979798
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 34,
+       "predicted": 0.6114705882352941,
+       "observed": 0.7058823529411765
+      }
+     ],
+     "samples": 133,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.15712048872180462,
+     "log_loss": 0.6137119998291583,
+     "brier_skill_vs_test_climatology": -0.20628605784789622
+    },
+    "wins": {
+     "3": {
+      "brier": 0.23613805336582128,
+      "auc": 0.5347985347985348,
+      "mean_probability": 0.3980440155586819,
+      "observed": 0.38235294117647056,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 48,
+        "predicted": 0.3941145676094851,
+        "observed": 0.3541666666666667
+       },
+       {
+        "low": 0.4,
+        "n": 20,
+        "predicted": 0.4074746906367547,
+        "observed": 0.45
+       }
+      ],
+      "samples": 68,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.055447786536714894,
+      "log_loss": 0.6651824266539655,
+      "brier_skill_vs_test_climatology": 8.941505168713615e-05
+     },
+     "5": {
+      "brier": 0.24409634798203841,
+      "auc": 0.6093466424682397,
+      "mean_probability": 0.4557921348049549,
+      "observed": 0.43283582089552236,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 67,
+        "predicted": 0.4557921348049549,
+        "observed": 0.43283582089552236
+       }
+      ],
+      "samples": 67,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.023614608071846344,
+      "log_loss": 0.681298495461961,
+      "brier_skill_vs_test_climatology": 0.005672861986052324
+     }
+    },
+    "downside_mae": {
+     "3": 0.014664848331548132,
+     "5": 0.016907833798628414
+    }
+   },
+   {
+    "fold": 1,
+    "task": "10:30",
+    "training_dates": 400,
+    "validation_dates": 134,
+    "price": {
+     "samples": 133,
+     "mae": 3.8995265942634614,
+     "median_ae": 3.229629629629585,
+     "coverage80": 0.8872180451127819,
+     "width80": 11.27081339712915,
+     "pinball": {
+      "p10": 1.2963089542036905,
+      "p50": 1.9497632971317307,
+      "p90": 0.5586466165413533
+     }
+    },
+    "touch": {
+     "brier": 0.25147161654135336,
+     "auc": 0.5286290322580646,
+     "mean_probability": 0.5117669172932331,
+     "observed": 0.6992481203007519,
+     "calibration": [
+      {
+       "low": 0.2,
+       "n": 16,
+       "predicted": 0.3753125,
+       "observed": 0.625
+      },
+      {
+       "low": 0.4,
+       "n": 86,
+       "predicted": 0.493139534883721,
+       "observed": 0.686046511627907
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 31,
+       "predicted": 0.6338709677419354,
+       "observed": 0.7741935483870968
+      }
+     ],
+     "samples": 133,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": -0.00588646616541344,
+     "log_loss": 0.6958805038656511,
+     "brier_skill_vs_test_climatology": -0.1957745766129031
+    },
+    "wins": {
+     "3": {
+      "brier": 0.23326789666960035,
+      "auc": 0.5423280423280423,
+      "mean_probability": 0.39980901792888696,
+      "observed": 0.3684210526315789,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 22,
+        "predicted": 0.3915924352431999,
+        "observed": 0.3181818181818182
+       },
+       {
+        "low": 0.4,
+        "n": 35,
+        "predicted": 0.4049737270456044,
+        "observed": 0.4
+       }
+      ],
+      "samples": 57,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.0669284133215986,
+      "log_loss": 0.6593134552576343,
+      "brier_skill_vs_test_climatology": -0.0024965559253062874
+     },
+     "5": {
+      "brier": 0.2502454967296604,
+      "auc": 0.48141025641025637,
+      "mean_probability": 0.494702916564552,
+      "observed": 0.4642857142857143,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 56,
+        "predicted": 0.494702916564552,
+        "observed": 0.4642857142857143
+       }
+      ],
+      "samples": 56,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.0009819869186415975,
+      "log_loss": 0.6936391932952612,
+      "brier_skill_vs_test_climatology": -0.006115227877198759
+     }
+    },
+    "downside_mae": {
+     "3": 0.014288881755512786,
+     "5": 0.01549368454581939
+    }
+   },
+   {
+    "fold": 1,
+    "task": "12:00",
+    "training_dates": 400,
+    "validation_dates": 134,
+    "price": {
+     "samples": 133,
+     "mae": 3.160672868612218,
+     "median_ae": 2.240677966101657,
+     "coverage80": 0.8646616541353384,
+     "width80": 9.523509233914234,
+     "pinball": {
+      "p10": 0.8411143065035902,
+      "p50": 1.580336434306109,
+      "p90": 0.46015037593984953
+     }
+    },
+    "touch": {
+     "brier": 0.29348167293233085,
+     "auc": 0.5055919258046918,
+     "mean_probability": 0.4442857142857143,
+     "observed": 0.706766917293233,
+     "calibration": [
+      {
+       "low": 0.2,
+       "n": 77,
+       "predicted": 0.3431818181818182,
+       "observed": 0.7142857142857143
+      },
+      {
+       "low": 0.4,
+       "n": 56,
+       "predicted": 0.5833035714285714,
+       "observed": 0.6964285714285714
+      }
+     ],
+     "samples": 133,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": -0.1739266917293234,
+     "log_loss": 0.7857165827333429,
+     "brier_skill_vs_test_climatology": -0.4160931021549372
+    },
+    "wins": {
+     "3": {
+      "brier": 0.2548358065856439,
+      "auc": 0.4620370370370369,
+      "mean_probability": 0.4736619454321794,
+      "observed": 0.375,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 48,
+        "predicted": 0.4736619454321794,
+        "observed": 0.375
+       }
+      ],
+      "samples": 48,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.01934322634257568,
+      "log_loss": 0.7028750487738368,
+      "brier_skill_vs_test_climatology": -0.08729944143208068
+     },
+     "5": {
+      "brier": 0.2837098085502424,
+      "auc": 0.3558823529411764,
+      "mean_probability": 0.5701169533075348,
+      "observed": 0.3617021276595745,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 29,
+        "predicted": 0.5352512810896559,
+        "observed": 0.41379310344827586
+       },
+       {
+        "low": 0.6000000000000001,
+        "n": 18,
+        "predicted": 0.6262894252141173,
+        "observed": 0.2777777777777778
+       }
+      ],
+      "samples": 47,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.13483923420096966,
+      "log_loss": 0.7620849676020756,
+      "brier_skill_vs_test_climatology": -0.22885287664212828
+     }
+    },
+    "downside_mae": {
+     "3": 0.014136310520593281,
+     "5": 0.016931130945671374
+    }
+   },
+   {
+    "fold": 1,
+    "task": "13:00",
+    "training_dates": 400,
+    "validation_dates": 134,
+    "price": {
+     "samples": 133,
+     "mae": 2.6151324774651745,
+     "median_ae": 2.1395793499044657,
+     "coverage80": 0.8721804511278195,
+     "width80": 5.822771213748654,
+     "pinball": {
+      "p10": 0.6835038724631126,
+      "p50": 1.3075662387325873,
+      "p90": 0.306766917293233
+     }
+    },
+    "touch": {
+     "brier": 0.3140860432330827,
+     "auc": 0.46133786848072567,
+     "mean_probability": 0.3376503759398496,
+     "observed": 0.5263157894736842,
+     "calibration": [
+      {
+       "low": 0.0,
+       "n": 17,
+       "predicted": 0.17088235294117646,
+       "observed": 0.5294117647058824
+      },
+      {
+       "low": 0.2,
+       "n": 59,
+       "predicted": 0.2523305084745763,
+       "observed": 0.6101694915254238
+      },
+      {
+       "low": 0.4,
+       "n": 57,
+       "predicted": 0.4757017543859649,
+       "observed": 0.43859649122807015
+      }
+     ],
+     "samples": 133,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": -0.2563441729323308,
+     "log_loss": 0.8417377119978167,
+     "brier_skill_vs_test_climatology": -0.2598340178571428
+    },
+    "wins": {
+     "3": {
+      "brier": 0.25727979331572454,
+      "auc": 0.4142156862745098,
+      "mean_probability": 0.49225169032805144,
+      "observed": 0.41379310344827586,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 29,
+        "predicted": 0.49225169032805144,
+        "observed": 0.41379310344827586
+       }
+      ],
+      "samples": 29,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.029119173262898146,
+      "log_loss": 0.7077968645406062,
+      "brier_skill_vs_test_climatology": -0.060648559698648574
+     },
+     "5": {
+      "brier": 0.30424772719103366,
+      "auc": 0.6894736842105263,
+      "mean_probability": 0.6319441990019461,
+      "observed": 0.3448275862068966,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 5,
+        "predicted": 0.5897435897435898,
+        "observed": 0.0
+       },
+       {
+        "low": 0.6000000000000001,
+        "n": 24,
+        "predicted": 0.6407359925974369,
+        "observed": 0.4166666666666667
+       }
+      ],
+      "samples": 29,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.21699090876413463,
+      "log_loss": 0.8053349143458491,
+      "brier_skill_vs_test_climatology": -0.34669651877715424
+     }
+    },
+    "downside_mae": {
+     "3": 0.011410284921137106,
+     "5": 0.018271734384055414
+    }
+   },
+   {
+    "fold": 2,
+    "task": "opening",
+    "training_dates": 534,
+    "validation_dates": 155,
+    "price": {
+     "samples": 155,
+     "mae": 0.013117437017295716,
+     "median_ae": 0.010344827586206896,
+     "coverage80": 0.7290322580645161,
+     "width80": 0.03402603673370847,
+     "pinball": {
+      "p10": 0.0030280474264358205,
+      "p50": 0.006558718508647858,
+      "p90": 0.003185025879600614
+     }
+    },
+    "touch": {
+     "samples": 0
+    },
+    "wins": {
+     "3": {
+      "brier": 0.26862272105500595,
+      "auc": 0.5,
+      "mean_probability": 0.3895131086142323,
+      "observed": 0.5290322580645161,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 155,
+        "predicted": 0.3895131086142323,
+        "observed": 0.5290322580645161
+       }
+      ],
+      "samples": 155,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.07449088422002381,
+      "log_loss": 0.7312240236358224,
+      "brier_skill_vs_test_climatology": -0.07812577235992624
+     },
+     "5": {
+      "brier": 0.26387373508960377,
+      "auc": 0.5,
+      "mean_probability": 0.44548872180451127,
+      "observed": 0.6,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 155,
+        "predicted": 0.44548872180451127,
+        "observed": 0.6
+       }
+      ],
+      "samples": 155,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.05549494035841507,
+      "log_loss": 0.7210172621246378,
+      "brier_skill_vs_test_climatology": -0.09947389620668234
+     }
+    },
+    "downside_mae": {
+     "3": 0.013900642538505956,
+     "5": 0.015672514184825095
+    }
+   },
+   {
+    "fold": 2,
+    "task": "09:05",
+    "training_dates": 534,
+    "validation_dates": 156,
+    "price": {
+     "samples": 156,
+     "mae": 8.02854186952289,
+     "median_ae": 5.34282700421943,
+     "coverage80": 0.8782051282051282,
+     "width80": 23.802638966872525,
+     "pinball": {
+      "p10": 2.4923264083848014,
+      "p50": 4.014270934761445,
+      "p90": 1.2499999999999998
+     }
+    },
+    "touch": {
+     "brier": 0.24605162140669024,
+     "auc": 0.6197350543478262,
+     "mean_probability": 0.47038557572265444,
+     "observed": 0.5897435897435898,
+     "calibration": [
+      {
+       "low": 0.2,
+       "n": 16,
+       "predicted": 0.36961610486891383,
+       "observed": 0.4375
+      },
+      {
+       "low": 0.4,
+       "n": 128,
+       "predicted": 0.4682672050561798,
+       "observed": 0.578125
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 12,
+       "predicted": 0.6273408239700375,
+       "observed": 0.9166666666666666
+      }
+     ],
+     "samples": 156,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.01579351437323906,
+     "log_loss": 0.6849872519517847,
+     "brier_skill_vs_test_climatology": -0.016968793911890767
+    },
+    "wins": {
+     "3": {
+      "brier": 0.2574939258348897,
+      "auc": 0.47216796875,
+      "mean_probability": 0.4182105011910197,
+      "observed": 0.5,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 9,
+        "predicted": 0.3894956280225756,
+        "observed": 0.6666666666666666
+       },
+       {
+        "low": 0.4,
+        "n": 55,
+        "predicted": 0.4229092986185834,
+        "observed": 0.4727272727272727
+       }
+      ],
+      "samples": 64,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.0299757033395589,
+      "log_loss": 0.708415932150183,
+      "brier_skill_vs_test_climatology": -0.0299757033395589
+     },
+     "5": {
+      "brier": 0.26096943954683655,
+      "auc": 0.3588056680161943,
+      "mean_probability": 0.46779287563475475,
+      "observed": 0.59375,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 64,
+        "predicted": 0.46779287563475475,
+        "observed": 0.59375
+       }
+      ],
+      "samples": 64,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.04387775818734618,
+      "log_loss": 0.7151732603435768,
+      "brier_skill_vs_test_climatology": -0.08191378986218867
+     }
+    },
+    "downside_mae": {
+     "3": 0.01566870202920705,
+     "5": 0.01438298378537116
+    }
+   },
+   {
+    "fold": 2,
+    "task": "10:30",
+    "training_dates": 534,
+    "validation_dates": 156,
+    "price": {
+     "samples": 156,
+     "mae": 6.15699313137948,
+     "median_ae": 5.064034151547503,
+     "coverage80": 0.8782051282051282,
+     "width80": 17.7428232998886,
+     "pinball": {
+      "p10": 1.6795916945373464,
+      "p50": 3.07849656568974,
+      "p90": 0.9423076923076921
+     }
+    },
+    "touch": {
+     "brier": 0.2048811518733246,
+     "auc": 0.5597878495660559,
+     "mean_probability": 0.5975463363103812,
+     "observed": 0.782051282051282,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 60,
+       "predicted": 0.5519038701622971,
+       "observed": 0.7666666666666667
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 96,
+       "predicted": 0.6260728776529337,
+       "observed": 0.7916666666666666
+      }
+     ],
+     "samples": 156,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.18047539250670164,
+     "log_loss": 0.601239197096994,
+     "brier_skill_vs_test_climatology": -0.20202210992990044
+    },
+    "wins": {
+     "3": {
+      "brier": 0.2594781437475626,
+      "auc": 0.43864468864468864,
+      "mean_probability": 0.38714215372993616,
+      "observed": 0.48148148148148145,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 80,
+        "predicted": 0.3869696381987302,
+        "observed": 0.475
+       },
+       {
+        "low": 0.4,
+        "n": 1,
+        "predicted": 0.4009433962264151,
+        "observed": 1.0
+       }
+      ],
+      "samples": 81,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.03791257499025047,
+      "log_loss": 0.7127480821570227,
+      "brier_skill_vs_test_climatology": -0.03933827907677534
+     },
+     "5": {
+      "brier": 0.25517930028189306,
+      "auc": 0.40171990171990174,
+      "mean_probability": 0.4693519424718349,
+      "observed": 0.5432098765432098,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 81,
+        "predicted": 0.4693519424718349,
+        "observed": 0.5432098765432098
+       }
+      ],
+      "samples": 81,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.02071720112757225,
+      "log_loss": 0.7035359836716493,
+      "brier_skill_vs_test_climatology": -0.028397659182739732
+     }
+    },
+    "downside_mae": {
+     "3": 0.014562055770512877,
+     "5": 0.014568161223668993
+    }
+   },
+   {
+    "fold": 2,
+    "task": "12:00",
+    "training_dates": 534,
+    "validation_dates": 156,
+    "price": {
+     "samples": 156,
+     "mae": 5.1838434452871,
+     "median_ae": 4.69190140845069,
+     "coverage80": 0.8974358974358975,
+     "width80": 15.119005223171959,
+     "pinball": {
+      "p10": 1.5118411680911659,
+      "p50": 2.59192172264355,
+      "p90": 0.7820512820512818
+     }
+    },
+    "touch": {
+     "brier": 0.23506125841689532,
+     "auc": 0.5433795139677492,
+     "mean_probability": 0.5278978200326515,
+     "observed": 0.7628205128205128,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 156,
+       "predicted": 0.5278978200326515,
+       "observed": 0.7628205128205128
+      }
+     ],
+     "samples": 156,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.059754966332418724,
+     "log_loss": 0.6631327064847488,
+     "brier_skill_vs_test_climatology": -0.299216621583821
+    },
+    "wins": {
+     "3": {
+      "brier": 0.2383664319715084,
+      "auc": 0.5760233918128654,
+      "mean_probability": 0.4345258313896717,
+      "observed": 0.4153846153846154,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 65,
+        "predicted": 0.4345258313896717,
+        "observed": 0.4153846153846154
+       }
+      ],
+      "samples": 65,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.046534272113966435,
+      "log_loss": 0.6697187405198838,
+      "brier_skill_vs_test_climatology": 0.018422831306410314
+     },
+     "5": {
+      "brier": 0.2444439405075108,
+      "auc": 0.6527777777777777,
+      "mean_probability": 0.495770382301309,
+      "observed": 0.5538461538461539,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 65,
+        "predicted": 0.495770382301309,
+        "observed": 0.5538461538461539
+       }
+      ],
+      "samples": 65,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.02222423796995676,
+      "log_loss": 0.6820211341788371,
+      "brier_skill_vs_test_climatology": 0.01075129440207545
+     }
+    },
+    "downside_mae": {
+     "3": 0.01386074109990627,
+     "5": 0.01617486930477165
+    }
+   },
+   {
+    "fold": 2,
+    "task": "13:00",
+    "training_dates": 534,
+    "validation_dates": 156,
+    "price": {
+     "samples": 156,
+     "mae": 5.1087169681816,
+     "median_ae": 2.7820267686424813,
+     "coverage80": 0.7692307692307693,
+     "width80": 10.030903078497785,
+     "pinball": {
+      "p10": 1.509713802062825,
+      "p50": 2.5543584840908,
+      "p90": 0.6634615384615383
+     }
+    },
+    "touch": {
+     "brier": 0.2972456417018341,
+     "auc": 0.6258354218880535,
+     "mean_probability": 0.405754825698646,
+     "observed": 0.7307692307692307,
+     "calibration": [
+      {
+       "low": 0.2,
+       "n": 56,
+       "predicted": 0.3509229534510433,
+       "observed": 0.6428571428571429
+      },
+      {
+       "low": 0.4,
+       "n": 100,
+       "predicted": 0.43646067415730344,
+       "observed": 0.78
+      }
+     ],
+     "samples": 156,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": -0.18898256680733638,
+     "log_loss": 0.789966933555886,
+     "brier_skill_vs_test_climatology": -0.510812434514585
+    },
+    "wins": {
+     "3": {
+      "brier": 0.2474949915155642,
+      "auc": 0.4565217391304348,
+      "mean_probability": 0.438337507931158,
+      "observed": 0.42592592592592593,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 2,
+        "predicted": 0.38961038961038963,
+        "observed": 1.0
+       },
+       {
+        "low": 0.4,
+        "n": 52,
+        "predicted": 0.44021162786657225,
+        "observed": 0.40384615384615385
+       }
+      ],
+      "samples": 54,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.0100200339377432,
+      "log_loss": 0.6882203935154304,
+      "brier_skill_vs_test_climatology": -0.012195505272629914
+     },
+     "5": {
+      "brier": 0.25346764460175525,
+      "auc": 0.4186206896551724,
+      "mean_probability": 0.5254498244199723,
+      "observed": 0.5370370370370371,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 54,
+        "predicted": 0.5254498244199723,
+        "observed": 0.5370370370370371
+       }
+      ],
+      "samples": 54,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.013870578407020995,
+      "log_loss": 0.7001092913534332,
+      "brier_skill_vs_test_climatology": -0.019464347115473624
+     }
+    },
+    "downside_mae": {
+     "3": 0.014560916980517761,
+     "5": 0.01619726128358202
+    }
+   },
+   {
+    "fold": 3,
+    "task": "opening",
+    "training_dates": 689,
+    "validation_dates": 126,
+    "price": {
+     "samples": 126,
+     "mae": 0.012602701172800804,
+     "median_ae": 0.008898875514729173,
+     "coverage80": 0.7777777777777778,
+     "width80": 0.035104601999169045,
+     "pinball": {
+      "p10": 0.003353131890834293,
+      "p50": 0.006301350586400402,
+      "p90": 0.003060758231386241
+     }
+    },
+    "touch": {
+     "samples": 0
+    },
+    "wins": {
+     "3": {
+      "brier": 0.23826708506446717,
+      "auc": 0.5,
+      "mean_probability": 0.41364296081277213,
+      "observed": 0.3888888888888889,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 126,
+        "predicted": 0.41364296081277213,
+        "observed": 0.3888888888888889
+       }
+      ],
+      "samples": 126,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.046931659742131315,
+      "log_loss": 0.6695197199329249,
+      "brier_skill_vs_test_climatology": -0.002578383907627879
+     },
+     "5": {
+      "brier": 0.24662757814299552,
+      "auc": 0.5,
+      "mean_probability": 0.4701601164483262,
+      "observed": 0.42857142857142855,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 126,
+        "predicted": 0.4701601164483262,
+        "observed": 0.42857142857142855
+       }
+      ],
+      "samples": 126,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.013489687428017927,
+      "log_loss": 0.6863953721916447,
+      "brier_skill_vs_test_climatology": -0.007062610750565135
+     }
+    },
+    "downside_mae": {
+     "3": 0.014160166643604429,
+     "5": 0.01817433957663848
+    }
+   },
+   {
+    "fold": 3,
+    "task": "09:05",
+    "training_dates": 690,
+    "validation_dates": 126,
+    "price": {
+     "samples": 125,
+     "mae": 12.134054054054086,
+     "median_ae": 8.027027027027088,
+     "coverage80": 0.848,
+     "width80": 36.46741344195512,
+     "pinball": {
+      "p10": 4.031099796334013,
+      "p50": 6.067027027027043,
+      "p90": 1.9799999999999995
+     }
+    },
+    "touch": {
+     "brier": 0.19811826086956522,
+     "auc": 0.344440353460972,
+     "mean_probability": 0.6289739130434779,
+     "observed": 0.776,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 5,
+       "predicted": 0.5953623188405797,
+       "observed": 1.0
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 120,
+       "predicted": 0.6303743961352656,
+       "observed": 0.7666666666666667
+      }
+     ],
+     "samples": 125,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.20752695652173914,
+     "log_loss": 0.5875515632177924,
+     "brier_skill_vs_test_climatology": -0.13976355894217862
+    },
+    "wins": {
+     "3": {
+      "brier": 0.22576642414612344,
+      "auc": 0.6777210884353742,
+      "mean_probability": 0.4032620127239501,
+      "observed": 0.3287671232876712,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 1,
+        "predicted": 0.39935064935064934,
+        "observed": 0.0
+       },
+       {
+        "low": 0.4,
+        "n": 72,
+        "predicted": 0.40331633721524596,
+        "observed": 0.3333333333333333
+       }
+      ],
+      "samples": 73,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.09693430341550624,
+      "log_loss": 0.6441569541844061,
+      "brier_skill_vs_test_climatology": -0.023052103975078175
+     },
+     "5": {
+      "brier": 0.24266576460041525,
+      "auc": 0.6065830721003134,
+      "mean_probability": 0.4593783974331336,
+      "observed": 0.3972602739726027,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 73,
+        "predicted": 0.4593783974331336,
+        "observed": 0.3972602739726027
+       }
+      ],
+      "samples": 73,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.029336941598338995,
+      "log_loss": 0.6784444919265595,
+      "brier_skill_vs_test_climatology": -0.013452867990292328
+     }
+    },
+    "downside_mae": {
+     "3": 0.013998318741480276,
+     "5": 0.018336420022129866
+    }
+   },
+   {
+    "fold": 3,
+    "task": "10:30",
+    "training_dates": 690,
+    "validation_dates": 126,
+    "price": {
+     "samples": 126,
+     "mae": 10.794764990229334,
+     "median_ae": 5.809935205183592,
+     "coverage80": 0.8412698412698413,
+     "width80": 26.036363636363546,
+     "pinball": {
+      "p10": 3.8018326118326105,
+      "p50": 5.397382495114667,
+      "p90": 1.6388888888888884
+     }
+    },
+    "touch": {
+     "brier": 0.2483874436142867,
+     "auc": 0.4526016746411483,
+     "mean_probability": 0.5098113641591903,
+     "observed": 0.6984126984126984,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 126,
+       "predicted": 0.5098113641591903,
+       "observed": 0.6984126984126984
+      }
+     ],
+     "samples": 126,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.0064502255428532385,
+     "log_loss": 0.689923513397483,
+     "brier_skill_vs_test_climatology": -0.17924612883385627
+    },
+    "wins": {
+     "3": {
+      "brier": 0.24996280279349642,
+      "auc": 0.5868421052631578,
+      "mean_probability": 0.37793411449157255,
+      "observed": 0.4411764705882353,
+      "calibration": [
+       {
+        "low": 0.2,
+        "n": 68,
+        "predicted": 0.37793411449157255,
+        "observed": 0.4411764705882353
+       }
+      ],
+      "samples": 68,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.0001487888260143233,
+      "log_loss": 0.6933395344995184,
+      "brier_skill_vs_test_climatology": -0.01388421062905909
+     },
+     "5": {
+      "brier": 0.24644149320991726,
+      "auc": 0.6377192982456141,
+      "mean_probability": 0.470261752860305,
+      "observed": 0.4411764705882353,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 68,
+        "predicted": 0.470261752860305,
+        "observed": 0.4411764705882353
+       }
+      ],
+      "samples": 68,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.014234027160330953,
+      "log_loss": 0.6860192412233883,
+      "brier_skill_vs_test_climatology": 0.00039871526082679853
+     }
+    },
+    "downside_mae": {
+     "3": 0.015511902954556463,
+     "5": 0.018587369246816296
+    }
+   },
+   {
+    "fold": 3,
+    "task": "12:00",
+    "training_dates": 690,
+    "validation_dates": 126,
+    "price": {
+     "samples": 126,
+     "mae": 7.26637603398166,
+     "median_ae": 4.014084507042298,
+     "coverage80": 0.8650793650793651,
+     "width80": 21.97352059103202,
+     "pinball": {
+      "p10": 2.0905383658839902,
+      "p50": 3.63318801699083,
+      "p90": 1.1626984126984123
+     }
+    },
+    "touch": {
+     "brier": 0.192760257782312,
+     "auc": 0.6490834268612047,
+     "mean_probability": 0.5842880147227976,
+     "observed": 0.7857142857142857,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 34,
+       "predicted": 0.4379795396419437,
+       "observed": 0.5588235294117647
+      },
+      {
+       "low": 0.6000000000000001,
+       "n": 92,
+       "predicted": 0.6383585381222432,
+       "observed": 0.8695652173913043
+      }
+     ],
+     "samples": 126,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.22895896887075196,
+     "log_loss": 0.5758528892404535,
+     "brier_skill_vs_test_climatology": -0.14487910682827732
+    },
+    "wins": {
+     "3": {
+      "brier": 0.24886217298444216,
+      "auc": 0.2986111111111111,
+      "mean_probability": 0.424681892307758,
+      "observed": 0.40298507462686567,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 67,
+        "predicted": 0.424681892307758,
+        "observed": 0.40298507462686567
+       }
+      ],
+      "samples": 67,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.004551308062231363,
+      "log_loss": 0.691030380077459,
+      "brier_skill_vs_test_climatology": -0.03439101345107498
+     },
+     "5": {
+      "brier": 0.2505983608428538,
+      "auc": 0.30353901996370236,
+      "mean_probability": 0.49329661780442347,
+      "observed": 0.43283582089552236,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 67,
+        "predicted": 0.49329661780442347,
+        "observed": 0.43283582089552236
+       }
+      ],
+      "samples": 67,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.002393443371415227,
+      "log_loss": 0.6943442221895877,
+      "brier_skill_vs_test_climatology": -0.02081310510305867
+     }
+    },
+    "downside_mae": {
+     "3": 0.015006260523412076,
+     "5": 0.01708660748344569
+    }
+   },
+   {
+    "fold": 3,
+    "task": "13:00",
+    "training_dates": 690,
+    "validation_dates": 126,
+    "price": {
+     "samples": 126,
+     "mae": 5.328872973991724,
+     "median_ae": 3.6543535620053262,
+     "coverage80": 0.8809523809523809,
+     "width80": 16.76067732306733,
+     "pinball": {
+      "p10": 1.6808310318855162,
+      "p50": 2.664436486995862,
+      "p90": 0.9246031746031744
+     }
+    },
+    "touch": {
+     "brier": 0.2221940835425398,
+     "auc": 0.4952348536419333,
+     "mean_probability": 0.5370140326662065,
+     "observed": 0.8968253968253969,
+     "calibration": [
+      {
+       "low": 0.4,
+       "n": 126,
+       "predicted": 0.5370140326662065,
+       "observed": 0.8968253968253969
+      }
+     ],
+     "samples": 126,
+     "brier_baseline_fixed_50": 0.25,
+     "brier_skill_vs_fixed_50": 0.11122366582984078,
+     "log_loss": 0.6374235516672414,
+     "brier_skill_vs_test_climatology": -1.4013296598511662
+    },
+    "wins": {
+     "3": {
+      "brier": 0.24026263215480215,
+      "auc": 0.45965909090909085,
+      "mean_probability": 0.4620815877218895,
+      "observed": 0.3548387096774194,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 62,
+        "predicted": 0.4620815877218895,
+        "observed": 0.3548387096774194
+       }
+      ],
+      "samples": 62,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": 0.03894947138079141,
+      "log_loss": 0.6736339617799134,
+      "brier_skill_vs_test_climatology": -0.049510861367113135
+     },
+     "5": {
+      "brier": 0.2565257994380756,
+      "auc": 0.5783068783068783,
+      "mean_probability": 0.5419621898298853,
+      "observed": 0.43548387096774194,
+      "calibration": [
+       {
+        "low": 0.4,
+        "n": 62,
+        "predicted": 0.5419621898298853,
+        "observed": 0.43548387096774194
+       }
+      ],
+      "samples": 62,
+      "brier_baseline_fixed_50": 0.25,
+      "brier_skill_vs_fixed_50": -0.0261031977523023,
+      "log_loss": 0.7062282382563574,
+      "brier_skill_vs_test_climatology": -0.043476373587262085
+     }
+    },
+    "downside_mae": {
+     "3": 0.014021545990811814,
+     "5": 0.017355734917640326
+    }
+   }
+  ],
+  "evaluation_version": "mapped-legal-ticks-v1",
+  "comparison_baseline": "fixed 0.50, pre-specified, identical validation observations"
+ },
+ "npa_historical_bootstrap": {
+  "track": "historical_reconstructed",
+  "serving": false,
+  "groups": {
+   "evening/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 279,
+    "news_days": 74,
+    "stories": 41,
+    "brier": {
+     "A": 0.2531644659093187,
+     "B": 0.2575144447123309,
+     "D": 0.256937038229729
+    }
+   },
+   "evening/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 277,
+    "news_days": 74,
+    "stories": 41,
+    "brier": {
+     "A": 0.2546985888864023,
+     "B": 0.25751665961922665,
+     "D": 0.2562518499693499
+    }
+   },
+   "preopen/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 279,
+    "news_days": 75,
+    "stories": 41,
+    "brier": {
+     "A": 0.2531644659093187,
+     "B": 0.25395789681205455,
+     "D": 0.25220625112768263
+    }
+   },
+   "preopen/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 277,
+    "news_days": 75,
+    "stories": 41,
+    "brier": {
+     "A": 0.2546985888864023,
+     "B": 0.2574352029666253,
+     "D": 0.2564110165554871
+    }
+   },
+   "09:05/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 127,
+    "news_days": 29,
+    "stories": 30,
+    "brier": {
+     "A": 0.2471309512370166,
+     "B": 0.2448556545619939,
+     "D": 0.24443243126431358
+    }
+   },
+   "09:05/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 125,
+    "news_days": 29,
+    "stories": 30,
+    "brier": {
+     "A": 0.2526175861722104,
+     "B": 0.2522976999271076,
+     "D": 0.25092966114230764
+    }
+   },
+   "10:30/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 138,
+    "news_days": 31,
+    "stories": 32,
+    "brier": {
+     "A": 0.25163101216598366,
+     "B": 0.2516058991474344,
+     "D": 0.2527288776932721
+    }
+   },
+   "10:30/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 136,
+    "news_days": 31,
+    "stories": 32,
+    "brier": {
+     "A": 0.2504019582186003,
+     "B": 0.2518274351646885,
+     "D": 0.25193442053981185
+    }
+   },
+   "12:00/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 120,
+    "news_days": 30,
+    "stories": 29,
+    "brier": {
+     "A": 0.2415332285885702,
+     "B": 0.2536876379777315,
+     "D": 0.25215772384471846
+    }
+   },
+   "12:00/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 118,
+    "news_days": 30,
+    "stories": 29,
+    "brier": {
+     "A": 0.2490937393502344,
+     "B": 0.24988137526303592,
+     "D": 0.2500148818079267
+    }
+   },
+   "5m/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 220,
+    "news_days": 59,
+    "stories": 37,
+    "brier": {
+     "A": 0.24801678313998535,
+     "B": 0.2496871492763904,
+     "D": 0.24975727131489128
+    }
+   },
+   "5m/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 218,
+    "news_days": 59,
+    "stories": 37,
+    "brier": {
+     "A": 0.2512484206291744,
+     "B": 0.2537537313507862,
+     "D": 0.2529795825218866
+    }
+   },
+   "13:00/H3": {
+    "status": "historical_trial_not_validated",
+    "days": 114,
+    "news_days": 31,
+    "stories": 30,
+    "brier": {
+     "A": 0.2418308579473479,
+     "B": 0.2444134901111516,
+     "D": 0.24549862870679812
+    }
+   },
+   "13:00/H5": {
+    "status": "historical_trial_not_validated",
+    "days": 113,
+    "news_days": 31,
+    "stories": 30,
+    "brier": {
+     "A": 0.2558285401535109,
+     "B": 0.2531507311826101,
+     "D": 0.25081432404770954
+    }
+   }
+  }
+ },
+ "prospective_counts": {
+  "settled": 0,
+  "pending": 5,
+  "no_assumed_entry": 0,
+  "price_only_settled": 0
+ },
+ "as_of": "2026-12-21T07:54:02.437328+00:00"
+}
