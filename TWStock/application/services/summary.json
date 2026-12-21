@@ -1470,9 +1470,9 @@
  },
  "prospective_counts": {
   "settled": 0,
-  "pending": 5,
+  "pending": 6,
   "no_assumed_entry": 0,
   "price_only_settled": 0
  },
- "as_of": "2026-12-21T07:54:02.437328+00:00"
+ "as_of": "2026-12-21T12:08:04.902217+00:00"
 }

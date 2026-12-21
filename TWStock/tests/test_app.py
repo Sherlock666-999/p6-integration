@@ -27,7 +27,7 @@ class Acceptance(unittest.TestCase):
         r=self.client.get("/api/v1/history/2330/?limit=60&market=TWSE").json["results"]
         self.assertEqual(len(r),60)
         self.assertEqual(Decimal(r[-1]["close"]),Decimal("2195"))
-        self.assertEqual(r[-1]["volume_shares"],27731592)
+        self.assertEqual(r[-1]["volume_shares"],28841692)
         self.assertEqual(r[-1]["trade_date"],"2026-12-21")
         self.assertTrue(all(a["trade_date"]<b["trade_date"] for a,b in zip(r,r[1:])))
 

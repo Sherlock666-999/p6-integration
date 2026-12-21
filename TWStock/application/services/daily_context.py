@@ -13,7 +13,7 @@ def comparison(symbol, opening):
         return None
     try:
         raw = DATA.read_bytes().replace(b"\r\n", b"\n")
-        if hashlib.sha256(raw).hexdigest() != "7d5ca4dc9825b0179aec395ac3927954c892bd4229f1299d69a6e72c9966df09":
+        if hashlib.sha256(raw).hexdigest() != "6cd2aead9d0c29aa269fdd7ec709cc36005e9ce5403adf8993ee08f98d386586":
             return None
         item = json.loads(raw)
         issue = datetime.fromisoformat(item["generated_at"])

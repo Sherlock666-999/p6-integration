@@ -6,6 +6,7 @@ from flask import Blueprint, request, abort
 from .market import lookup,limit
 from ..db import query
 from ..services.daily_context import comparison
+from ..services.quant_review import read_report, status as news_status
 from .. import TAIPEI
 
 bp=Blueprint("forecasts",__name__)
@@ -47,11 +48,13 @@ def forecasts(symbol):
     # Diagnostics must never replace an existing prediction or affect pricing.
     study = comparison(symbol, latest.get("opening"))
     if study:
+        review = read_report(symbol, latest.get("opening"))
+        data["news_status"] = {h: news_status(review, h) for h in ("3", "5")}
         data["daily_comparison_available"] = True
         data["decision_review"] = study["review"]
     if request.args.get("view")!="summary":
         if study:
-            data["daily_comparison"] = study
+            data["daily_comparison"] = dict(study, quant=review) if review else study
         data.update(historical_validation=None,npa_historical_bootstrap=None,prospective_counts=None,
                     quality_chart=None,cadence_research=None,npa_research=None,prospective_quality=None,
                     capture_health=None)

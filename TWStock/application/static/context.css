@@ -53,3 +53,14 @@
  .audit-box .risk-grid td:not(:first-child)::before{display:block;content:attr(data-label);font-size:12px;color:#adadb2;font-weight:400;margin-bottom:1px}
  .audit-box .risk-grid table{display:block;width:100%;min-width:0}
 }
+#news-check{border-top:1px solid #363638;margin-top:22px;padding-top:20px}
+#news-check .trial-cap{align-items:center;gap:12px}
+#news-check h3{margin:0}
+#news-window{color:#eee;background:#171719;border:1px solid #49494e;border-radius:8px;padding:8px 12px;font:inherit;min-height:40px;cursor:pointer}
+#news-window:focus-visible{outline:2px solid #dedee3;outline-offset:3px}
+#news-check table{min-width:0;width:100%;font-variant-numeric:tabular-nums}
+#news-check tr:last-child{background:#242426;font-weight:600}
+@media(max-width:560px){
+ #news-check td,#news-check th{font-size:12px;padding:10px 3px}
+ #news-check td:first-child,#news-check th:first-child{white-space:normal}
+}
