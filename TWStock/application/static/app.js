@@ -72,33 +72,42 @@ function forecast(){
   text("review-status",audit.action==="NO_TRADE"?"觀望":"僅供研究");
   text("review-risk","試算限價 "+priceText(audit.price)+" 元 · 一張回放最大回撤 "+pct(audit.mdd));
   const gate=state.output.news_status?.[state.h];
-  const note=gate?.reason==="insufficient_increment"?"新聞增益未達標，沿用原機率。":"本次未套用新聞修正。";
+  const note=gate?.reason==="insufficient_increment"?"新聞僅供研究，機率採 CORE。":"本次未套用新聞修正。";
   text("review-reason",audit.reason+"。"+note);
  }
  $("ai-body").hidden=!f; text("ai-status",f?"":"本檔未取得模型輸出，不沿用其他股票的價格或機率。");
  text("ai-tag",f?(intra?"歷史時點":(stamp(new Date()).slice(0,10)>rec.target_session?"歷史預測":(stamp(rec.as_of).endsWith("20:00")?"盤後預測":"盤後預覽"))):"未取得");if(!f)return;
  select("kind",state.kind);select("horizon",state.h);
+ const dynamic=rec.track==="market_open_snapshot";
  const r=f.returns?.[state.h], range=intra?f.remaining_low_quantiles:f.opening_price_quantiles;
  text("ai-date",stamp(rec.generated_at)+" 產生　·　"+(intra?"當日盤中":"預測 "+rec.target_session.slice(5)));
- text("ai-price-name",intra?"AI參考買入價":"預測開盤價");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
+ text("ai-price-name",intra?"AI參考買入價":dynamic?"動態預測開盤價":"基準開盤估計");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
  text("range-label",intra?"剩餘最低價區間":"開盤預測區間");text("price-range",fmt(range?.p10)+" – "+fmt(range?.p90));
  $("touch-line").hidden=!intra;text("touch",pct(f.touch_probability));text("win-label",intra?"穿價後獲利機率":"開盤進場獲利機率");
  text("win",pct(r?.win_probability));text("net",pct(r?.mean));
- text("ai-note",intra?"只適用於 "+rec.target_session+" 當時。限價穿越是假設進場，無法保證成交。":"以 "+fmt(f.reference)+" 元為基準。開盤跳空中位數 "+pct(f.opening_gap_quantiles?.p50)+"，未確認次日公司行動調整。");
+ text("ai-note",dynamic?"較收盤 "+fmt(f.reference)+" 元 "+(f.predicted_gap>0?"+":"")+pct(f.predicted_gap)+"。次日公司行動尚待確認。":intra?"只適用於 "+rec.target_session+" 當時。限價穿越是假設進場，無法保證成交。":"以 "+fmt(f.reference)+" 元為基準。開盤跳空中位數 "+pct(f.opening_gap_quantiles?.p50)+"，未確認次日公司行動調整。");
  const old=state.output.forecasts.intraday;$("buy-shortcut").hidden=intra||!old;
  if(old)text("buy-shortcut","查看 "+old.target_session.slice(5)+" AI參考買入價 "+fmt(old.forecast.reference_buy)+" 元 ›");
  $("ai-detail").replaceChildren();
  pair($("ai-detail"),"目標交易日",rec.target_session);pair($("ai-detail"),"條件樣本",r?.samples);
- pair($("ai-detail"),"價格區間","第10至90百分位");pair($("ai-detail"),"模型",rec.model_version);
+ if(dynamic){
+  pair($("ai-detail"),"開盤模型","量價與市場指標 · Ridge");
+  pair($("ai-detail"),"最近交易價位",fmt(f.nearest_tick)+" 元");
+  pair($("ai-detail"),"估計區間","歷史殘差第 10 至 90 百分位");
+  pair($("ai-detail"),"獲利機率",f.returns_model+" · 開盤進場");
+  pair($("ai-detail"),"驗證狀態","歷史開發 · 前瞻待驗證");
+ }else{
+  pair($("ai-detail"),"價格區間","第10至90百分位");pair($("ai-detail"),"模型",rec.model_version);
+ }
  if(intra)pair($("ai-detail"),"嚴格穿價機率",pct(f.strict_penetration_probability));
- else pair($("ai-detail"),"開高／持平／開低",[f.opening_direction.up,f.opening_direction.flat,f.opening_direction.down].map(pct).join(" / "));
+ else if(f.opening_direction)pair($("ai-detail"),"開高／持平／開低",[f.opening_direction.up,f.opening_direction.flat,f.opening_direction.down].map(pct).join(" / "));
  $("ai-detail").append(node("p",rec.note));
 }
 function showRecords(container,history){
  if(!history.length)container.append(node("p","未取得本檔預測。"));
  for(const rec of history){
   const f=rec.forecast,open=rec.forecast_type==="opening";
-  pair(container,stamp(rec.generated_at)+"　"+(open?"預測開盤":"盤中參考買入")+"　"+fmt(open?f.predicted_open:f.reference_buy)+" 元",
+  pair(container,stamp(rec.generated_at)+"　"+(open?"CORE 開盤基準":"盤中參考買入")+"　"+fmt(open?f.predicted_open:f.reference_buy)+" 元",
    "持有3日 "+pct(f.returns["3"]?.win_probability)+"　持有5日 "+pct(f.returns["5"]?.win_probability));
  }
 }
@@ -223,9 +232,9 @@ function report(data){
  table(n,[["盤後","有效日","新聞日","獨立事件","A","B","D"],...["3","5"].map(h=>{const r=data.npa_historical_bootstrap.groups["evening/H"+h];return ["持有"+h+"日",r.days,r.news_days,r.stories,...["A","B","D"].map(k=>fmt(r.brier[k],5))]})]);
  const c=data.prospective_counts;section("自然前瞻　·　獨立帳本","讀取於 "+stamp(data.quality_as_of)+"。已結算 "+c.settled+" 筆，待結算 "+c.pending+" 筆。含今晚 20:00 的預測，16:05 預覽獨立保留。");
  if(data.daily_comparison && typeof dailyContext==="function"){
-  try{dailyContext(data.daily_comparison)}
+  try{dailyContext(data.daily_comparison,data.forecasts.opening?.track==="market_open_snapshot")}
   catch{ $("daily-context").hidden=true }
  }
- showRecords(section("AI價格預測紀錄","時間為實際產生時間。開盤與盤中進場條件不同，不能直接合併。"),data.history);
+ showRecords(section("CORE 原始預測紀錄","時間為實際產生時間。開盤與盤中進場條件不同，不能直接合併。"),data.history);
 }
 if(app)start();else job(url,report,"study");

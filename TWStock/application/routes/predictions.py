@@ -6,6 +6,7 @@ from flask import Blueprint, request, abort
 from .market import lookup,limit
 from ..db import query
 from ..services.daily_context import comparison
+from ..services.opening import current
 from ..services.quant_review import read_report, status as news_status
 from .. import TAIPEI
 
@@ -45,10 +46,16 @@ def forecasts(symbol):
     data=dict(**info,status="available" if history else "unavailable",history=history,forecasts=latest,
               as_of=history[0]["generated_at"] if history else None,opening_context={},
               preopen_research=None,prospective_quality_scope=dict(intraday_slot=slot))
-    # Diagnostics must never replace an existing prediction or affect pricing.
-    study = comparison(symbol, latest.get("opening"))
+    # Keep the saved CORE record intact, including its own generation time.
+    saved = latest["opening"]
+    latest["opening"] = current(saved)
+    if latest["opening"] is not saved:
+        data["as_of"] = latest["opening"]["generated_at"]
+        data["opening_context"] = dict(source="market_open_snapshot",
+            returns_model=saved["model_version"], forward_verified=False, news_applied=False)
+    study = comparison(symbol, saved)
     if study:
-        review = read_report(symbol, latest.get("opening"))
+        review = read_report(symbol, saved)
         data["news_status"] = {h: news_status(review, h) for h in ("3", "5")}
         data["daily_comparison_available"] = True
         data["decision_review"] = study["review"]

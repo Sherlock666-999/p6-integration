@@ -34,7 +34,7 @@ class Acceptance(unittest.TestCase):
     def test_04_model(self):
         j=self.client.get("/api/v4/forecasts/2330/?view=summary").json["forecasts"]
         self.assertEqual(j["opening"]["target_session"],"2026-12-22")
-        self.assertEqual(j["opening"]["forecast"]["predicted_open"],2195)
+        self.assertAlmostEqual(j["opening"]["forecast"]["predicted_open"],2200.74,places=2)
         self.assertEqual(j["intraday"]["target_session"],"2026-12-16")
         self.assertEqual(j["intraday"]["forecast"]["reference_buy"],2010)
         self.assertNotIn("reference_buy",j["opening"]["forecast"])

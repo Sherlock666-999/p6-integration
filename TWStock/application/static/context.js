@@ -1,12 +1,12 @@
 "use strict";
 // Data for this view is deliberately absent from the main forecast payload.
-function dailyContext(d) {
+function dailyContext(d,active) {
  const root=$("daily-context"), q=d.sweet, open=d.opening, m=d.metrics;
  const card=node("section",null,"section-block trial");
  const aged=stamp(new Date()).slice(0,10)>=d.target;
  const cap=node("div",null,"trial-cap");
  cap.append(node("h2","甜蜜價與獲利信心"),node("span",aged?"歷史試算":"研究試算"));
- card.append(cap,node("p",stamp(d.generated_at)+" 產生，預測 "+d.target+"。驗證未達標，首頁保留 CORE。"));
+ card.append(cap,node("p",stamp(d.generated_at)+" 產生，預測 "+d.target+(active?"。首頁採動態開盤估計，獲利機率採 CORE。":"。本頁為研究試算。")));
  const rail=node("div",null,"trial-rail");
  for(const [title,value,small] of [
   ["開盤估計",fmt(open.price),"最近交易價位 "+fmt(open.tick)+" 元"],
@@ -22,8 +22,8 @@ function dailyContext(d) {
   const c=node("div"),o=open["h"+h],v=q[h];
   const title=node("h3","持有 "+h+" 日");
   title.append(node("span",v.direction));c.append(title);
-  pair(c,"開盤進場獲利機率",pct(o.p));
-  pair(c,"開盤進場平均淨報酬",pct(o.mean));
+  pair(c,"研究試算 · 開盤獲利機率",pct(o.p));
+  pair(c,"研究試算 · 開盤淨報酬",pct(o.mean));
   pair(c,"限價穿越後獲利機率",pct(v.p));
   pair(c,"限價穿越後平均淨報酬",pct(v.net));
   const lo=100*v.interval[0],hi=100*v.interval[1];
@@ -128,7 +128,7 @@ function dailyContext(d) {
   old.append(node("small","事件等權與 CORE 比較，另兩種加權與未加新聞的量價模型比較。改善段數以各自基準計算。"));
   old.append(node("p",n.days+" 個有訊號的交易日，來自 "+n.stories+" 個獨立事件。Brier 分數越低越好。"));
   table(old,[["開盤進場","Brier","Log Loss","Recall","改善段數"],...[["CORE",n.active.original],["事件等權",{...a,folds:a.original.folds}],["未加新聞",p],["四類新聞聯合估計",j],["單獨加權",o]].map(([label,x])=>[label,x.brier.toFixed(6),x.loss.toFixed(5),pct(x.recall),x.folds?x.folds.filter(v=>v>0).length+" / 3":"基準"])]);
-  old.append(node("p","每則事件只分配一份權重後，Brier 較 CORE 改善 "+a.original.increment.toFixed(6)+"，95% 區間 "+a.original.ci.map(v=>v.toFixed(6)).join(" 至 ")+"，含零。三種加權均未通過，正式預測沿用 CORE。"));
+  old.append(node("p","每則事件只分配一份權重後，Brier 較 CORE 改善 "+a.original.increment.toFixed(6)+"，95% 區間 "+a.original.ci.map(v=>v.toFixed(6)).join(" 至 ")+"，含零。新聞權重僅供研究，獲利機率採 CORE。"));
   old.append(node("small",e.day+" 歷史試算　CORE "+pct(a.prior)+" → 事件等權 "+pct(e.weighted)+"。當期訓練至 "+n.evidence.through+"。"));
   old.append(node("small","單獨加權實例　"+e.day+" 開盤進場的 "+h+" 日估計由 "+pct(e.base)+" 修正為 "+pct(e.adjusted)+"。取最後一個有訊號的回放日，僅供查核。"));
  }
@@ -149,22 +149,22 @@ function dailyContext(d) {
  table(ladder,[["限價","穿價率","3 日勝率","5 日勝率","兩期均獲利"],...q.ladder.map(r=>[fmt(r.price),pct(r.hit),pct(r.p3),pct(r.p5),pct(r.both)])]);
  ladder.querySelectorAll("tr")[1+q.ladder.findIndex(r=>r.price===q.price)].classList.add("chosen-row");
  ladder.append(node("p","表內勝率均以穿價為條件。共同候選限價的穿價且兩期都獲利機率為 "+pct(q.joint_opportunity)+"。信賴區間固定這個價位，未包含重新選價的不確定性。"));
- const validation=extra("檢視三段歷史驗證與原模型比較");
+ const validation=extra("檢視動態開盤與機率的歷史驗證");
  validation.append(node("p",m.price.new.n+" 個歷史開發日，依日期擴張訓練。每段前隔離 10 個交易日，以 20 日區塊重抽 10,000 次。這些日期曾參與研究。"));
- table(validation,[["開盤指標","原 CORE","動態試算"],...[
+ table(validation,[["開盤指標","動態模型"],...[
   ["開盤 RMSE（元）","rmse",2],["開盤 MAE（元）","mae",2],["開盤價 R²","r2",6],["跳空報酬 R²","gap_r2",5]
- ].map(([l,k,n])=>[l,fmt(m.price.base[k],n),fmt(m.price.new[k],n)])]);
- table(validation,[["開盤進場","原 Brier","新 Brier","原 Recall","新 Recall"],...["3","5"].map(h=>{
-  const r=m["p"+h];return [h+" 日",r.base.brier.toFixed(6),r.new.brier.toFixed(6),pct(r.base.recall),pct(r.new.recall)]
+ ].map(([l,k,n])=>[l,fmt(m.price.new[k],n)])]);
+ table(validation,[["開盤進場","CORE Brier","CORE Recall"],...["3","5"].map(h=>{
+  const r=m["p"+h];return [h+" 日",r.base.brier.toFixed(6),pct(r.base.recall)]
  })]);
- validation.append(node("p","Brier 越低越好。Recall 以 50% 為分類界線。價格誤差三段都下降，但配對差異未達顯著。3 日 Brier 變差，5 日只略低於原模型。市場特徵在各段訓練期內依序估計權重，這次 3 日占 "+pct(d.blend["3"])+"，5 日占 "+pct(d.blend["5"])+"。新聞只測試機率修正，不參與選價。"));
+ validation.append(node("p","Brier 越低越好。Recall 以 50% 為分類界線。上表為歷史開發資料，獲利機率的研究試算與首頁分開。市場特徵在各段訓練期內依序估計權重，這次 3 日占 "+pct(d.blend["3"])+"，5 日占 "+pct(d.blend["5"])+"。新聞只測試機率修正，不參與選價。"));
  table(validation,[["持有","假設穿價","勝率","每機會","加 10 bp"],...["3","5"].map(h=>{
   const v=m["limit"+h].new;return [h+" 日",v.penetrated+" / "+v.n,pct(v.win),pct(v.opportunity),pct(v.cost10)]
  })]);
  validation.append(node("p","最後兩欄為共同限價策略每次機會的平均淨報酬，以及成本多 0.10 個百分點的結果。未穿價以零報酬計。限價表只採兩期均成熟的 "+m.limit3.new.n+" 日。持倉回放按各自到期日計算，3 日多 "+(m.p3.new.n-m.limit3.new.n)+" 日。歷史 "+d.both_history.n+" 次假設穿價中有 "+d.both_history.wins+" 次兩期都獲利。重疊日期不可當成獨立交易。"));
  if(d.quant){
   const r=d.quant.recent;
-  validation.append(node("p",r.start+" 至 "+r.end+" 另核對 "+r.n+" 日。開盤 RMSE 從 "+fmt(r.base.rmse)+" 降至 "+fmt(r.estimate.rmse)+" 元，MAE 從 "+fmt(r.base.mae)+" 升至 "+fmt(r.estimate.mae)+" 元。有 "+r.missing_minutes+" 日缺前一日完整分鐘資料，未補作穿價驗證。"));
+  validation.append(node("p",r.start+" 至 "+r.end+" 另核對 "+r.n+" 日。動態開盤 RMSE "+fmt(r.estimate.rmse)+" 元，MAE "+fmt(r.estimate.mae)+" 元。有 "+r.missing_minutes+" 日缺前一日完整分鐘資料，未補作穿價驗證。"));
  }
  const receipts=d.quant?.settlement_check;
  if(receipts){
