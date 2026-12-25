@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}AI智慧分析{% endblock %}
+{% block content %}
+<main class="shell research-page">
+<header class="masthead"><a class="brand" href="/?symbol={{selected_symbol}}&amp;market={{selected_market}}">←　返回 {{selected_symbol}} 行情</a><strong>包你發台股網</strong></header>
+<h1>AI智慧分析</h1>
+<p>開盤模型整合量價、技術指標、法人與美股。CORE V1 依歷史交易日估計獲利機率，盤中另估計剩餘最低價與參考買入價。下穿限價只是假設進場，無法證明真實成交。</p>
+<div id="daily-context" hidden></div>
+<div id="study" data-symbol="{{selected_symbol}}" data-market="{{selected_market}}" aria-live="polite">正在讀取驗證紀錄…</div>
+</main>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='app.js') }}"></script>{% endblock %}

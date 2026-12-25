@@ -1,3 +1,3 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0ops\p6.ps1" start -OpenBrowser -ReadOnlyAcceptance
+call "%~dp0TWStock\start.bat"
 if errorlevel 1 pause

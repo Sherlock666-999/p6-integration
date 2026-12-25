@@ -96,13 +96,16 @@ class ReadonlyProviderControl:
         finally:
             connection.close()
 
+    def _minute_allowed(self, symbol, now):
+        return symbol == '2330'
+
     def reserve(self, *, symbol, scope, now,minute_reviewed_at=None,minute_probe_only=False):
         from market.providers.intraday import IntradayProviderError
         benchmark=bool(re.fullmatch(r'index_minute:\d{4}-\d{2}-\d{2}',scope))
         if (not re.fullmatch(r'[A-Za-z0-9._-]{1,12}', symbol)
                 or (benchmark and (symbol!='IR0001' or minute_probe_only or minute_reviewed_at is None))
                 or (not benchmark and scope not in {'quote','daily','minute'})
-                or (scope=='minute' and symbol!='2330')):
+                or (scope=='minute' and not self._minute_allowed(symbol, now))):
             raise ValueError('Unsupported controlled Fugle request')
         at = _utc(now)
         now = now.astimezone(timezone.utc)
