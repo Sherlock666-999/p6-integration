@@ -43,7 +43,36 @@ ANALYSIS = obj(market_summary=SECTION, global_sentiment=SIGNAL, us_sentiment=SIG
                                  changes=SECTION, upcoming=SECTION))
 
 
-def validate_analysis(data, sources, cutoff):
+def isolate_conclusions(data, index):
+    def supported(item, allowed):
+        refs = item["source_ids"]
+        return bool(refs) and all(allowed(index[ref]) for ref in refs)
+
+    def unavailable(reason):
+        return dict(direction="資料不足", confidence="無法評估", reason=reason, source_ids=[])
+
+    for symbol, stock in data["stock_analysis"].items():
+        def belongs(row):
+            return row.get("stock") == symbol
+
+        if not supported(stock["sentiment"], belongs):
+            stock.update(sentiment=unavailable(f"{symbol} 本次缺乏可支持個股判斷的專屬引用。"),
+                         relation="資料不足", transmission="", horizon="",
+                         positive=[], negative=[], uncertainties=[])
+        else:
+            for name in ("positive", "negative", "uncertainties"):
+                stock[name] = [item for item in stock[name] if supported(item, belongs)]
+
+    sector = data["semiconductor_sentiment"]
+    def is_sector(row):
+        return row.get("research_scope") == "sector"
+
+    if (not supported(sector, is_sector)
+            or not any(index[ref].get("sector_evidence") for ref in sector["source_ids"])):
+        data["semiconductor_sentiment"] = unavailable("本次缺乏可支持半導體市場方向的獨立產業引用。")
+
+
+def validate_analysis(data, sources, cutoff, *, isolate_stocks=False):
     from jsonschema import validate
 
     validate(data, ANALYSIS)
@@ -70,6 +99,8 @@ def validate_analysis(data, sources, cutoff):
             raise ValueError("unsupported inline URL or length")
 
     check(data)
+    if isolate_stocks:
+        isolate_conclusions(data, index)
     for row in sources:
         if row["published_at"] and datetime.fromisoformat(row["published_at"]) > cutoff:
             raise ValueError("future evidence")

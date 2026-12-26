@@ -14,16 +14,18 @@ class Blocked(RuntimeError):
     pass
 
 
-def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False, schema=None):
+def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False, schema=None,
+         search_calls=SEARCH_CALLS, search_context="high", estimated_queries=None):
     inp, cached, out = (Decimal(str(rate)) for rate in PRICES[model])
     surcharge = Decimal("1.1")
     # Reserve for hosted search content, including the long-context tier when estimated.
     payload = len((prompt + instructions + str(schema or {})).encode("utf-8"))
-    estimated_input = payload + 2048 + (SEARCH_INPUT_ESTIMATE if search else 0)
+    estimated_input = payload + 2048 + (SEARCH_INPUT_ESTIMATE * search_calls // SEARCH_CALLS if search else 0)
     input_factor = 2 if model == MODELS[0] and estimated_input > 272_000 else 1
     output_factor = Decimal('1.5') if input_factor == 2 else 1
+    query_allowance = search_calls * 2 if estimated_queries is None else estimated_queries
     reserve = ceil(surcharge * (inp * input_factor * estimated_input
-                                + cap * out * output_factor + (SEARCH_COST * SEARCH_CALLS * 2 if search else 0)))
+                                + cap * out * output_factor + (SEARCH_COST * query_allowance if search else 0)))
     ticket, failure = ledger.reserve(kind, model, reserve)
     if failure:
         raise Blocked(failure)
@@ -31,8 +33,8 @@ def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False
                 max_output_tokens=cap, truncation="disabled", reasoning={"effort": "low"})
     if search:
         args.update(tools=[dict(type="web_search", external_web_access=True,
-                                search_context_size="high")],
-                    tool_choice="required", max_tool_calls=SEARCH_CALLS)
+                                search_context_size=search_context)],
+                    tool_choice="required", max_tool_calls=search_calls)
     if schema:
         args["text"] = {"format": dict(type="json_schema", name="twstock_intelligence",
                                        schema=schema, strict=True)}
