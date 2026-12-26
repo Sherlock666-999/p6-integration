@@ -4,9 +4,19 @@
 .assistant-launch{width:56px;height:56px;border-radius:50%;border:1px solid #f5f5f6;box-shadow:0 4px 20px #0009;cursor:pointer}
 .assistant-launch:hover{background:#fff}
 .assistant-avatar{width:36px;height:36px;border-radius:12px;flex:none}
-.assistant-bot{position:relative;display:block;width:25px;height:18px;border:2px solid currentColor;border-radius:6px;background:radial-gradient(circle at 30% 52%,currentColor 0 1.6px,transparent 1.8px),radial-gradient(circle at 70% 52%,currentColor 0 1.6px,transparent 1.8px)}
+.assistant-bot{position:relative;display:block;width:25px;height:18px;border:2px solid currentColor;border-radius:6px;background:radial-gradient(ellipse,currentColor 0 52%,transparent 60%) 27% center/5px 5px no-repeat,radial-gradient(ellipse,currentColor 0 52%,transparent 60%) 73% center/5px 5px no-repeat}
 .assistant-bot::before{content:"";position:absolute;top:-6px;left:calc(50% - 1px);width:2px;height:5px;border-radius:2px;background:currentColor}
 .assistant-bot::after{content:"";position:absolute;inset:5px -5px;border-inline:2px solid currentColor;border-radius:2px}
+.assistant-bot{animation:assistant-blink 6s ease-in-out infinite}
+.assistant-launch .assistant-bot{animation:assistant-blink 6s ease-in-out infinite,assistant-float 5s ease-in-out infinite}
+@keyframes assistant-blink{
+ 0%,40%,44%,79%,83%,100%{background-size:5px 5px,5px 5px}
+ 42%,81%{background-size:5px 1px,5px 1px}
+}
+@keyframes assistant-float{
+ 0%,18%,100%{transform:translateY(0)}
+ 8%{transform:translateY(-3px)}
+}
 .assistant-panel{display:flex;flex-direction:column;width:min(370px,calc(100vw - 32px));height:min(510px,calc(100dvh - 100px));background:#131316;border:1px solid var(--assistant-line);border-radius:17px;box-shadow:0 18px 60px #0009;overflow:hidden}
 .assistant-header{display:flex;align-items:center;gap:11px;padding:14px 15px;border-bottom:1px solid var(--assistant-line)}
 .assistant-header h2{margin:0;font-size:1rem;font-weight:670;line-height:1.3}

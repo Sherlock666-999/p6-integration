@@ -57,6 +57,8 @@ class Runtime(unittest.TestCase):
     def setUpClass(cls):
         cls.app = create_app()
         cls.client = cls.app.test_client()
+        with cls.client.session_transaction() as session:
+            session["workspace_user"] = cls.app.config["WORKSPACE_USER"]
 
     def test_select_only(self):
         with self.app.app_context():

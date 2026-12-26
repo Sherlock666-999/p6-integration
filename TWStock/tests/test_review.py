@@ -8,7 +8,10 @@ from sources import STOCKS
 
 class ReviewTests(unittest.TestCase):
     def setUp(self):
-        self.client = create_app().test_client()
+        app = create_app()
+        self.client = app.test_client()
+        with self.client.session_transaction() as session:
+            session["workspace_user"] = app.config["WORKSPACE_USER"]
 
     def test_issuer_isolation(self):
         for s in STOCKS:

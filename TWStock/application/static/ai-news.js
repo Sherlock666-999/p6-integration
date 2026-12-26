@@ -8,6 +8,8 @@
   const historyBox = panel.querySelector("#intelligence-history");
   const historyPanel = panel.querySelector("#intelligence-history-panel");
   const statusLine = panel.querySelector("#intelligence-status");
+  const scheduleLine = panel.querySelector("#intelligence-schedule");
+  const manualLine = panel.querySelector("#intelligence-manual");
   const refresh = panel.querySelector("#intelligence-refresh");
   const base = "/api/v1/ai-news/";
   const markets = [["全球市場", "global_sentiment"], ["美國市場", "us_sentiment"],
@@ -17,7 +19,12 @@
     READY: "情報已更新", UPDATING: "正在更新情報", STALE: "資料已過期，顯示上次報告",
     INSUFFICIENT_DATA: "目前無法評估，尚無相關來源", NO_API_KEY: "尚未設定 OpenAI API 金鑰",
     API_ERROR: "情報暫時無法更新", BUDGET_EXHAUSTED: "本機額度已達上限或使用期限已過",
-    RATE_LIMITED: "更新冷卻中，請稍後再試"
+    RATE_LIMITED: "上次更新受限流，顯示既有報告"
+  };
+  const manualText = {
+    AVAILABLE: "現在可更新", COOLDOWN: "冷卻中", DAILY_LIMIT: "今日額度已達上限",
+    BUDGET_EXHAUSTED: "本機額度已達上限或使用期限已過", NO_API_KEY: "尚未設定 API 金鑰",
+    UPDATING: "正在更新"
   };
   const classification = {CONFIRMED_FACT: "已確認事實", REPORTED_EXPECTATION: "報導預期",
     UNVERIFIED: "待確認", AI_INFERENCE: "AI 推論"};
@@ -90,7 +97,7 @@
   const selectedStock = panel.dataset.symbol;
   const showingNews = () => (location.hash.slice(1) ||
     document.querySelector("#market-app")?.dataset.defaultTab) === "news";
-  let selectedReport = "", renderedReport, timer, pendingUntil = 0;
+  let selectedReport = "", renderedReport, timer, pendingUntil = 0, submitting = false;
   let loadVersion = 0;
 
   function element(tag, value = "", cls = "") {
@@ -468,21 +475,31 @@
     statusLine.dataset.state = working ? "UPDATING" : status.status;
     statusLine.textContent = (working ? statusText.UPDATING : statusText[status.status] || "狀態待確認") +
       (selectedReport ? " · 正在查閱歷史報告" : "") +
-      (status.stale && status.status !== "STALE" ? " · 最近報告已過期" : "") +
-      (status.next_slot ? " · 下次 " + stamp(status.next_slot) : "");
-    refresh.disabled = working || ["BUDGET_EXHAUSTED", "NO_API_KEY"].includes(status.status);
+      (status.stale && status.status !== "STALE" ? " · 最近報告已過期" : "");
+    const manual = status.manual_refresh || {};
+    const manualState = working ? "UPDATING" : manual.state;
+    const retryAt = manual.available_at;
+    scheduleLine.textContent = "下次排程　" + (status.next_slot ? stamp(status.next_slot) : "待確認");
+    manualLine.textContent = "手動更新　" + (manualText[manualState] || "待確認") +
+      (retryAt && !working ? " · " + stamp(retryAt) + " 後可重試" : "");
+    refresh.disabled = submitting || manualState !== "AVAILABLE";
     refresh.setAttribute("aria-busy", String(working));
     const reportId = data.report?.report_id ?? null;
     if (renderedReport !== reportId) {
       render(data.report);
       renderedReport = reportId;
     }
-    if (working && showingNews()) timer = setTimeout(() => load().catch(showError), 5000);
+    const delay = working || manualState === "UPDATING" ? 5000 :
+      retryAt ? Math.max(1000, Date.parse(retryAt) - Date.now() + 1000) : null;
+    if (delay !== null && showingNews()) timer = setTimeout(() => load().catch(showError), delay);
   }
 
   function showError() {
     statusLine.dataset.state = "API_ERROR";
     statusLine.textContent = "情報暫時無法讀取";
+    manualLine.textContent = "手動更新　無法確認狀態，請重新載入";
+    refresh.disabled = true;
+    refresh.setAttribute("aria-busy", "false");
   }
 
   panel.querySelector("#intelligence-original").onclick = event => {
@@ -501,18 +518,18 @@
     });
   });
   refresh.onclick = async () => {
+    if (refresh.disabled || submitting) return;
+    submitting = true;
     refresh.disabled = true;
     try {
       const result = await read("refresh/", {method: "POST", headers: {"X-TWStock-Refresh": "1"}});
       pendingUntil = result.status === "UPDATING" ? Date.now() + 6000 : 0;
+      submitting = false;
       await load();
-      if (result.status === "RATE_LIMITED") {
-        statusLine.dataset.state = result.status;
-        statusLine.textContent = statusText.RATE_LIMITED;
-      }
     } catch {
       showError();
-      refresh.disabled = false;
+    } finally {
+      submitting = false;
     }
   };
   if (showingNews()) load().catch(showError);

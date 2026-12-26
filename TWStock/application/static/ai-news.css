@@ -57,6 +57,10 @@
 .intelligence .mi-button-quiet { background: transparent; color: var(--mi-muted); border-color: var(--mi-line); }
 .mi-button:not(:disabled):hover { border-color: #a1a1aa; }
 .mi-button:disabled { opacity: .48; cursor: default; }
+.mi-refresh-timing {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 20px;
+  color: var(--mi-muted); font-size: .82rem;
+}
 .mi-meta {
   grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px;
   padding-block: 14px; border-block: 1px solid var(--mi-line);

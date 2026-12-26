@@ -6,7 +6,11 @@
     </div>
     <div class="mi-header-actions">
       <a class="mi-button mi-button-quiet" href="#news" id="intelligence-original">原始新聞</a>
-      <button id="intelligence-refresh" class="mi-button" type="button" disabled>更新情報</button>
+      <button id="intelligence-refresh" class="mi-button" type="button" aria-describedby="intelligence-manual" disabled>更新情報</button>
+    </div>
+    <div class="mi-refresh-timing">
+      <span id="intelligence-schedule">下次排程　待確認</span>
+      <span id="intelligence-manual">手動更新　待確認</span>
     </div>
     <dl id="intelligence-meta" class="mi-meta" hidden></dl>
   </header>

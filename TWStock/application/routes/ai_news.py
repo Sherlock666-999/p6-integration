@@ -3,10 +3,10 @@ import os
 import subprocess
 import sys
 
-from flask import Blueprint, abort, request
+from flask import Blueprint, abort, current_app, request
 
 from ai_news.config import CREDIT_END, ROOT, credentials, next_slot, now
-from ai_news.repository import Ledger
+from ai_news.repository import ACTIVE_TIMEOUT, Ledger
 
 bp = Blueprint("ai_news", __name__, url_prefix="/api/v1/ai-news")
 
@@ -20,26 +20,36 @@ def local_only():
         abort(404)
 
 
+def manual_refresh(store, at):
+    if not credentials()[0]:
+        return dict(state="NO_API_KEY", available_at=None)
+    if at.date().isoformat() > CREDIT_END:
+        return dict(state="BUDGET_EXHAUSTED", available_at=None)
+    state, available_at = store.manual_availability(at)
+    if available_at and available_at.date().isoformat() > CREDIT_END:
+        state, available_at = "BUDGET_EXHAUSTED", None
+    return dict(state=state, available_at=available_at.isoformat() if available_at else None)
+
+
 @bp.get("/status/")
 def status():
     store = ledger()
     at = now()
+    manual = manual_refresh(store, at)
     latest = store.reports(1)
     report = latest[0] if latest else {}
     job = store.job() or {}
     dated = report.get("generated_at")
     stale = bool(dated and at - datetime.fromisoformat(dated) > timedelta(hours=8))
-    if not credentials()[0]:
-        state = "NO_API_KEY"
-    elif at.date().isoformat() > CREDIT_END or store.usage()["remaining_local_usd"] <= 0:
-        state = "BUDGET_EXHAUSTED"
-    elif job.get("state") == "UPDATING" and at - datetime.fromisoformat(job["started"]) >= timedelta(minutes=15):
+    if manual["state"] == "NO_API_KEY" or at.date().isoformat() > CREDIT_END:
+        state = manual["state"]
+    elif job.get("state") == "UPDATING" and at - datetime.fromisoformat(job["started"]) > ACTIVE_TIMEOUT:
         state = "API_ERROR"
     else:
         state = "INSUFFICIENT_DATA" if job.get("state") == "NO_API_KEY" else job.get("state", "INSUFFICIENT_DATA")
         if state == "READY" and stale:
             state = "STALE"
-    return dict(status=state, generated_at=dated, stale=stale, next_slot=next_slot(at),
+    return dict(status=state, generated_at=dated, stale=stale, next_slot=next_slot(at), manual_refresh=manual,
                 model=report.get("model"), sources=report.get("source_coverage", {}).get("accepted", 0))
 
 
@@ -74,18 +84,21 @@ def usage():
 
 @bp.post("/refresh/")
 def refresh():
-    local_only()
-    expected = {request.host_url.rstrip("/")}
-    if (request.headers.get("Origin") not in expected or
+    demo_host = current_app.config.get("DEMO_HOST")
+    if demo_host:
+        expected = "https://" + demo_host
+    else:
+        local_only()
+        expected = request.host_url.rstrip("/")
+    if (request.headers.get("Origin") != expected or
         request.headers.get("Sec-Fetch-Site") != "same-origin" or
         request.headers.get("X-TWStock-Refresh") != "1"):
         abort(403)
-    result = status()["status"]
-    if result in {"NO_API_KEY", "BUDGET_EXHAUSTED", "UPDATING"}:
-        return dict(status=result), 409
-    job = ledger().job() or {}
-    if job.get("kind") == "manual" and now() - datetime.fromisoformat(job["started"]) < timedelta(minutes=30):
-        return dict(status="RATE_LIMITED"), 429
+    manual = manual_refresh(ledger(), now())
+    if manual["state"] != "AVAILABLE":
+        limited = manual["state"] in {"COOLDOWN", "DAILY_LIMIT"}
+        state = "RATE_LIMITED" if limited else manual["state"]
+        return dict(status=state, manual_refresh=manual), 429 if limited else 409
     subprocess.Popen([sys.executable, "-X", "utf8", "-m", "ai_news.scheduler", "--manual"], cwd=ROOT,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

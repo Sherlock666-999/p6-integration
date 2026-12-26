@@ -10,7 +10,7 @@ from application import create_app
 from ai_news.config import now
 from ai_news.news_sources import PublicationMeta, canonical, search_sources, select_sources
 from ai_news.openai_client import Blocked, call
-from ai_news.repository import Ledger
+from ai_news.repository import MAX_REQUESTS, Ledger
 from ai_news.scheduler import scheduled_slot
 from ai_news.schemas import ANALYSIS, validate_analysis
 
@@ -20,6 +20,14 @@ class IntelligenceTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.ledger = Ledger(Path(self.folder.name) / "ledger.sqlite3")
+
+    def signed_in_client(self):
+        app = create_app()
+        client = app.test_client()
+        if app.config.get("WORKSPACE_USER"):
+            with client.session_transaction() as session:
+                session["workspace_user"] = app.config["WORKSPACE_USER"]
+        return client
 
     def test_atomic_job_and_budget(self):
         with ThreadPoolExecutor(5) as pool:
@@ -66,7 +74,7 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(len(parser.dates), 1)
 
     def test_read_only_and_refresh_security(self):
-        client = create_app().test_client()
+        client = self.signed_in_client()
         with patch("application.routes.ai_news.ledger", return_value=self.ledger), patch(
                 "application.routes.ai_news.credentials", return_value=("", "")):
             self.assertEqual(client.get("/api/v1/ai-news/status/").json["status"], "NO_API_KEY")
@@ -83,6 +91,42 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(scheduled_slot(at.replace(hour=20, minute=15)), "20:15")
         self.assertIsNone(scheduled_slot(at.replace(hour=20, minute=16)))
 
+    def test_manual_cooldown_survives_newer_scheduled_job(self):
+        at = now().replace(hour=10, minute=0, second=0, microsecond=0)
+        with patch("ai_news.repository.now", return_value=at):
+            self.assertTrue(self.ledger.claim("manual", "manual"))
+            self.assertEqual(self.ledger.manual_availability(at), ("UPDATING", None))
+            self.ledger.finish("manual", "READY")
+        with patch("ai_news.repository.now", return_value=at + timedelta(minutes=2)):
+            self.assertTrue(self.ledger.claim("scheduled", "daily"))
+            self.ledger.finish("scheduled", "READY")
+        client = self.signed_in_client()
+        allowed = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin",
+                   "X-TWStock-Refresh": "1"}
+        with patch("application.routes.ai_news.ledger", return_value=self.ledger), patch(
+                "application.routes.ai_news.credentials", return_value=("fixture", "")), patch(
+                "application.routes.ai_news.now", return_value=at + timedelta(minutes=5)), patch(
+                "application.routes.ai_news.CREDIT_END", "9999-12-31"), patch(
+                "application.routes.ai_news.subprocess.Popen") as start:
+            status = client.get("/api/v1/ai-news/status/").json
+            self.assertEqual(status["manual_refresh"], {
+                "state": "COOLDOWN", "available_at": (at + timedelta(minutes=30)).isoformat()})
+            self.assertNotEqual(status["next_slot"], status["manual_refresh"]["available_at"])
+            result = client.post("/api/v1/ai-news/refresh/", headers=allowed)
+            self.assertEqual(result.status_code, 429)
+            self.assertEqual(result.json["manual_refresh"], status["manual_refresh"])
+            start.assert_not_called()
+        self.assertEqual(self.ledger.manual_availability(at + timedelta(minutes=30)), ("AVAILABLE", None))
+
+    def test_daily_request_limit_resets_at_taipei_midnight(self):
+        at = now()
+        with patch("ai_news.repository.now", return_value=at):
+            for _ in range(MAX_REQUESTS):
+                self.assertIsNone(self.ledger.reserve("daily", "gpt-5.4", 1)[1])
+        midnight = (at + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.assertEqual(self.ledger.manual_availability(at), ("DAILY_LIMIT", midnight))
+        self.assertEqual(self.ledger.manual_availability(midnight), ("AVAILABLE", None))
+
     def test_report_survives_new_repository_instance(self):
         report = dict(report_id="report1", generated_at=now().isoformat(), kind="deep")
         self.assertTrue(self.ledger.save(report, "hash1"))
@@ -91,7 +135,7 @@ class IntelligenceTests(unittest.TestCase):
     def test_status_recovers_after_key_added(self):
         self.ledger.claim("old", "manual")
         self.ledger.finish("old", "NO_API_KEY")
-        client = create_app().test_client()
+        client = self.signed_in_client()
         with patch("application.routes.ai_news.ledger", return_value=self.ledger), patch("application.routes.ai_news.credentials", return_value=("fixture", "")), patch("application.routes.ai_news.CREDIT_END", "9999-12-31"):
             self.assertEqual(client.get("/api/v1/ai-news/status/").json["status"], "INSUFFICIENT_DATA")
 

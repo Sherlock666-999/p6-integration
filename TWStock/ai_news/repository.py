@@ -1,7 +1,7 @@
 """SQLite transactions isolate the job queue and budget from CORE MySQL."""
 
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 import sqlite3
 
@@ -11,6 +11,8 @@ LIMITS = {"daily": 22_000_000, "deep": 6_000_000, "manual": 7_000_000}
 TOTAL = 35_000_000
 DAILY_LIMIT = 1_750_000
 MAX_REQUESTS = 20
+MANUAL_COOLDOWN = timedelta(minutes=30)
+ACTIVE_TIMEOUT = timedelta(minutes=15)
 
 
 class Ledger:
@@ -55,10 +57,10 @@ class Ledger:
         at = now()
         with self.db(True) as db:
             db.execute("UPDATE jobs SET state='API_ERROR', finished=? WHERE state='UPDATING' AND started<?",
-                       (at.isoformat(), (at - timedelta(minutes=15)).isoformat()))
+                       (at.isoformat(), (at - ACTIVE_TIMEOUT).isoformat()))
             active = db.execute("SELECT 1 FROM jobs WHERE state='UPDATING'").fetchone()
-            recent = db.execute("SELECT 1 FROM jobs WHERE kind='manual' AND started>=?",
-                                ((at - timedelta(minutes=30)).isoformat(),)).fetchone()
+            recent = db.execute("SELECT 1 FROM jobs WHERE kind='manual' AND started>?",
+                                ((at - MANUAL_COOLDOWN).isoformat(),)).fetchone()
             if active or (kind == "manual" and recent):
                 return False
             return bool(db.execute("INSERT OR IGNORE INTO jobs VALUES(?,?,?,'UPDATING',NULL)",
@@ -117,3 +119,28 @@ class Ledger:
         with self.db() as db:
             row = db.execute("SELECT * FROM jobs ORDER BY started DESC LIMIT 1").fetchone()
         return dict(row) if row else None
+
+    def manual_availability(self, at):
+        midnight = (at + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        with self.db() as db:
+            active, manual = db.execute("""SELECT
+                MAX(CASE WHEN state='UPDATING' AND started>=? THEN started END),
+                MAX(CASE WHEN kind='manual' THEN started END) FROM jobs""",
+                ((at - ACTIVE_TIMEOUT).isoformat(),)).fetchone()
+            total, reserved_manual, today, today_cost = db.execute("""SELECT
+                COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN kind='manual' THEN cost END), 0),
+                COUNT(CASE WHEN substr(at,1,10)=? THEN 1 END),
+                COALESCE(SUM(CASE WHEN substr(at,1,10)=? THEN cost END), 0)
+                FROM (SELECT at,kind,COALESCE(charged,reserved) AS cost FROM usage)""",
+                (at.date().isoformat(), at.date().isoformat())).fetchone()
+        if total >= TOTAL or reserved_manual >= LIMITS["manual"]:
+            return "BUDGET_EXHAUSTED", None
+        if today >= MAX_REQUESTS or today_cost >= DAILY_LIMIT:
+            return "DAILY_LIMIT", midnight
+        if active:
+            return "UPDATING", None
+        if manual:
+            retry_at = datetime.fromisoformat(manual) + MANUAL_COOLDOWN
+            if retry_at > at:
+                return "COOLDOWN", retry_at
+        return "AVAILABLE", None
