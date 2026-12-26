@@ -24,6 +24,8 @@ def settings():
         raise ValueError("請另選可用連接埠，避開原站與原資料庫。")
     return dict(
         PORT=web,
+        WORKSPACE_USER=(opts.get("WORKSPACE_USER") or "user").strip() or "user",
+        WORKSPACE_PASSWORD=opts.get("WORKSPACE_PASSWORD") or "0000",
         TRUSTED_HOSTS=["127.0.0.1", "localhost"],
         DATABASE=dict(
             host="127.0.0.1",

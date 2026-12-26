@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111113">
+  <title>登入｜包你發台股網</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='login.css') }}">
+  <script defer src="{{ url_for('static', filename='login.js') }}"></script>
+</head>
+<body>
+  <main class="access">
+    <aside class="identity" aria-label="包你發台股網">
+      <div class="access-brand"><span class="access-mark">發</span> TWStock</div>
+      <div class="identity-copy">
+        <p class="overline">台股量化研究</p>
+        <p class="lead">包你發台股網</p>
+      </div>
+      {% set heights = [22, 37, 29, 48, 42, 61, 54, 70, 63, 84, 76, 105, 96, 116, 109, 131, 121, 148, 141, 159, 152, 182, 170, 201] %}
+      <div class="trace" aria-hidden="true">
+        <svg class="trace-chart" viewBox="0 0 720 240" preserveAspectRatio="none" focusable="false">
+          <defs>
+            <clipPath id="trace-line-window"><rect class="trace-reveal" width="720" height="240"/></clipPath>
+          </defs>
+          <line class="trace-baseline" x1="0" y1="235" x2="720" y2="235"/>
+          {% for height in heights %}
+          <rect class="trace-bar" x="{{ 6 + loop.index0 * 30 }}" y="{{ 235 - height }}"
+                width="18" height="{{ height }}" style="--bar-index:{{ loop.index0 }}"/>
+          {% endfor %}
+          <g clip-path="url(#trace-line-window)">
+            <polyline class="trace-line" points="{% for height in heights %}{{ 15 + loop.index0 * 30 }},{{ 227 - height }} {% endfor %}"/>
+            <circle class="trace-tip" cx="705" cy="{{ 227 - heights[-1] }}" r="4"/>
+          </g>
+        </svg>
+      </div>
+      <div class="identity-foot">行情資料　／　市場情報　／　個股研究</div>
+    </aside>
+    <section class="login" aria-labelledby="login-title">
+      <div class="login-inner">
+        <div class="mobile-brand"><span class="access-mark">發</span> 包你發台股網</div>
+        <h1 id="login-title">登入研究平台</h1>
+        <p class="login-note">使用帳號與密碼進入包你發台股網。</p>
+        <form method="post" action="{{ url_for('auth.login') }}">
+          <input type="hidden" name="csrf_token" value="{{ workspace_csrf() }}">
+          <input type="hidden" name="next" value="{{ target }}">
+          {% if error %}<p id="login-error" class="login-error" role="alert">{{ error }}</p>{% endif %}
+          <label for="username">帳號</label>
+          <input type="text" id="username" name="username" autocomplete="username"
+                 placeholder="輸入帳號" required maxlength="80" {% if error %}aria-describedby="login-error"{% endif %}>
+          <label for="password">密碼</label>
+          <div class="password-field">
+            <input type="password" id="password" name="password" autocomplete="current-password"
+                   placeholder="輸入密碼" required maxlength="256" {% if error %}aria-describedby="login-error"{% endif %}>
+            <button id="password-visibility" type="button" aria-controls="password" hidden>顯示</button>
+          </div>
+          <button type="submit" class="access-submit">登入 <span aria-hidden="true">↗</span></button>
+        </form>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

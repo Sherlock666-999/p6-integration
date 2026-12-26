@@ -789,3 +789,5 @@ h1, h2, h3, p { margin-top: 0; }
 #study details{margin-top:16px}
 #study .scrollable{overflow:auto}
 @media(max-width:600px){.focus-stocks{gap:4px;flex-wrap:nowrap}.focus-stocks a{flex:1;text-align:center;padding:5px 2px;font-size:13px}.focus-stocks a span{display:block}}
+
+.workspace-logout { display: inline; margin-inline-start: 12px; }

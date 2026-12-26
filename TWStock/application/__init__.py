@@ -4,7 +4,7 @@ from flask import Flask, jsonify, request, render_template
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
 import mysql.connector
-from config import settings
+from config import BASE, settings
 from . import db
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -30,7 +30,9 @@ def create_app():
     app.config.update(settings())
     app.json = APIJSON(app)
     app.teardown_appcontext(db.close_db)
-    from .routes import ai_news, market, predictions, main
+    from .routes import ai_news, auth, market, predictions, main
+
+    auth.configure(app, BASE / ".private" / "workspace-session.key")
 
     for bp in [main.bp, market.bp, predictions.bp, ai_news.bp]:
         app.register_blueprint(bp)
