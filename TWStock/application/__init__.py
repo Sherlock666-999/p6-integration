@@ -30,9 +30,9 @@ def create_app():
     app.config.update(settings())
     app.json = APIJSON(app)
     app.teardown_appcontext(db.close_db)
-    from .routes import market, predictions, main
+    from .routes import ai_news, market, predictions, main
 
-    for bp in [main.bp, market.bp, predictions.bp]:
+    for bp in [main.bp, market.bp, predictions.bp, ai_news.bp]:
         app.register_blueprint(bp)
 
     @app.after_request

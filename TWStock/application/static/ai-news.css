@@ -1,0 +1,22 @@
+.intelligence { margin-bottom: 2rem; }
+.intelligence .section-heading { align-items: start; gap: 1rem; }
+.intelligence h2, .intelligence h3 { margin: 0 0 .6rem; }
+.intelligence p { line-height: 1.65; overflow-wrap: anywhere; }
+.intelligence .text-link { min-height: 36px; }
+.intelligence-sentiment, .intelligence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.intelligence-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.intelligence-reading { border-top: 1px solid #46464c; padding-top: .85rem; }
+.intelligence-reading strong { font-size: 1.15rem; }
+.intelligence-reading[data-tone="positive"] strong { color: #ff9b9b; }
+.intelligence-reading[data-tone="negative"] strong { color: #83d7b7; }
+.intelligence-cite { display: inline-block; margin-inline-end: .65em; color: #b7cff9; }
+.intelligence-events { padding-inline-start: 1.35rem; }
+.intelligence-events li { margin-block: .75rem; }
+.intelligence select { max-width: 100%; color: inherit; background: #202024; padding: .5rem; }
+.intelligence-trend td, .intelligence-trend th { padding: .45rem .7rem; white-space: nowrap; }
+@media(max-width: 640px) { .intelligence-sentiment { grid-template-columns: 1fr; } }

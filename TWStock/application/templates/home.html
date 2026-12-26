@@ -2,6 +2,7 @@
 {% block content %}
 {% include "_market.html" %}
 <section id="panel-news" class="tab-panel section-block" role="tabpanel" data-panel="news" hidden>
+{% include "_ai_news.html" %}
 <div class="section-heading"><h2>新聞與公告</h2><div class="filters segmented">{% for key,label in [('all','全部'),('company','個股'),('announcement','公告'),('international','國際')] %}<button data-news="{{key}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{label}}</button>{% endfor %}</div></div>
 <p id="news-time" class="dim"></p><div id="feed" aria-live="polite">讀取中</div></section>
 <section id="panel-holdings" class="tab-panel" role="tabpanel" data-panel="holdings" hidden>
@@ -15,4 +16,4 @@
 <p class="dim">既有預測依產生順序列出。未保存的時點不補值。舊進場評級與策略區間未啟用。</p>
 <div id="records"></div></section>
 </main>{% endblock %}
-{% block scripts %}<script defer src="{{url_for('static',filename='chart.js')}}"></script><script defer src="{{url_for('static',filename='app.js')}}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{url_for('static',filename='ai-news.js')}}"></script><script defer src="{{url_for('static',filename='chart.js')}}"></script><script defer src="{{url_for('static',filename='app.js')}}"></script>{% endblock %}
