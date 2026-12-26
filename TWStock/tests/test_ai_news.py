@@ -86,3 +86,9 @@ class IntelligenceTests(unittest.TestCase):
         self.assertTrue(self.ledger.save(report, "hash1"))
         self.assertFalse(self.ledger.save(dict(report, report_id="report2"), "hash1"))
         self.assertEqual(Ledger(self.ledger.path).reports(1, kind="deep"), [report])
+    def test_status_recovers_after_key_added(self):
+        self.ledger.claim("old", "manual")
+        self.ledger.finish("old", "NO_API_KEY")
+        client = create_app().test_client()
+        with patch("application.routes.ai_news.ledger", return_value=self.ledger), patch("application.routes.ai_news.credentials", return_value=("fixture", "")), patch("application.routes.ai_news.CREDIT_END", "9999-12-31"):
+            self.assertEqual(client.get("/api/v1/ai-news/status/").json["status"], "INSUFFICIENT_DATA")

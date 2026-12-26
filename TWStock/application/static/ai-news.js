@@ -49,7 +49,7 @@
   function render(report) {
     output.replaceChildren();
     if (!report) {
-      output.append(element("p", "完成首次有效分析後，這裡會顯示市場情緒、個股影響及原始來源。", "dim"));
+      output.append(element("p", "備援判斷：觀望。尚無可用報告，不能推定漲跌；這不是 AI 分析，取得可驗證資料後再更新。", "dim"));
       return;
     }
     output.append(element("p", stamp(report.generated_at) + " 產生｜" + report.model +
@@ -58,7 +58,7 @@
     for (const [label, key] of markets) {
       const mood = report[key], card = element("div", "", "intelligence-reading");
       card.dataset.tone = mood.direction.includes("偏多") ? "positive" : mood.direction.includes("偏空") ? "negative" : "";
-      card.append(element("h3", label), element("strong", mood.direction), element("p", mood.reason));
+      card.append(element("h3", label), element("strong", mood.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : mood.direction), element("p", mood.reason));
       citations(card, mood.source_ids, report);
       moods.append(card);
     }
@@ -101,7 +101,7 @@
       target.append(grid);
     }
     if (stock) {
-      output.append(element("h3", stocks[panel.dataset.symbol] + "｜" + stock.sentiment.direction),
+      output.append(element("h3", stocks[panel.dataset.symbol] + "｜" + (stock.sentiment.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : stock.sentiment.direction)),
         element("p", stock.sentiment.reason), element("p", [stock.relation, stock.transmission, stock.horizon].filter(Boolean).join("｜")));
       citations(output, stock.sentiment.source_ids, report);
       factors(output, [["正面影響", stock.positive], ["負面影響", stock.negative], ["待確認", stock.uncertainties]]);
@@ -110,7 +110,7 @@
     comparison.append(element("summary", "四檔影響比較"));
     for (const [symbol, name] of Object.entries(stocks)) {
       const item = report.stock_analysis[symbol];
-      const text = element("p", symbol + " " + name + "｜" + item.sentiment.direction + "｜" + item.sentiment.reason);
+      const text = element("p", symbol + " " + name + "｜" + (item.sentiment.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : item.sentiment.direction) + "｜" + item.sentiment.reason);
       citations(text, item.sentiment.source_ids, report);
       comparison.append(text);
     }

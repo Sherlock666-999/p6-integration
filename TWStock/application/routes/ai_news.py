@@ -36,7 +36,7 @@ def status():
     elif job.get("state") == "UPDATING" and at - datetime.fromisoformat(job["started"]) >= timedelta(minutes=15):
         state = "API_ERROR"
     else:
-        state = job.get("state", "INSUFFICIENT_DATA")
+        state = "INSUFFICIENT_DATA" if job.get("state") == "NO_API_KEY" else job.get("state", "INSUFFICIENT_DATA")
         if state == "READY" and stale:
             state = "STALE"
     return dict(status=state, generated_at=dated, stale=stale, next_slot=next_slot(at),
