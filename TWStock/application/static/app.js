@@ -219,11 +219,16 @@ function start(){
  lookup();initChart();state.news=[];
  const v1=path=>"/api/v1/"+path+"/"+sym+"/?market="+market;
  const refresh=()=>location.reload();
+ const newsUrl=app.dataset.newsSymbol ? "/api/v1/news/?symbol="+sym+"&market="+market : "/api/v1/news/?scope=market";
  $("refresh-quote").onclick=refresh;$("refresh-history").onclick=refresh;
- all("[data-tab],[data-open-tab]").forEach(b=>b.onclick=()=>{location.hash=b.dataset.tab||b.dataset.openTab;window.scrollTo(0,0)});
+ all("[data-tab],[data-open-tab]").forEach(b=>b.onclick=()=>{
+  const next=b.dataset.tab||b.dataset.openTab;
+  if(next==="news"){location.assign("/news/");return}
+  location.hash=next;window.scrollTo(0,0)
+ });
  all("[data-tab]").forEach((b,i)=>b.onkeydown=e=>{if(["ArrowRight","ArrowLeft"].includes(e.key)){
   const tabs=all("[data-tab]"),next=tabs[(i+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.click();next.focus()}});
- window.onhashchange=()=>tab(location.hash.slice(1)||"overview");window.onhashchange();
+ window.onhashchange=()=>tab(location.hash.slice(1)||app.dataset.defaultTab||"overview");window.onhashchange();
  all("[data-kind]").forEach(b=>b.onclick=()=>{state.selected=null;state.kind=b.dataset.kind;forecast()});
  $("buy-shortcut").onclick=()=>{state.selected=null;state.kind="intraday";forecast()};
  all("[data-horizon]").forEach(b=>b.onclick=()=>{state.h=b.dataset.horizon;forecast()});
@@ -232,7 +237,7 @@ function start(){
  job(v1("history")+"&limit=60",historyView,"history-status");
  job(v1("intraday/candles"),setMinutes,"chart-source");
  job(v1("holdings"),renderFinance,"company");
- job("/api/v1/news/?symbol="+sym+"&market="+market,j=>{state.news=j.results;feed("all");text("news-time",j.feeds.map(x=>x.feed.toUpperCase()+" "+stamp(x.acquired)).join("　"))},"feed");
+ job(newsUrl,j=>{state.news=j.results;feed("all");text("news-time",j.feeds.map(x=>x.feed.toUpperCase()+" "+stamp(x.acquired)).join("　"))},"feed");
  job(url+"&view=summary",j=>{
   setOutput(j);
   all("[data-kind]").forEach(b=>b.hidden=!j.forecasts[b.dataset.kind]);
@@ -289,7 +294,7 @@ if(app){
        setMinutes(await get("/api/v1/intraday/candles/"+sym+"/?market="+market));
      if(q.data_mode==="close" && q.trade_date!==state.history?.end_date) historyView(await get("/api/v1/history/"+sym+"/?market="+market+"&limit=60"));
      if(!document.querySelector("#panel-news").hidden){
-       const v=await get("/api/v1/news/?symbol="+sym+"&market="+market);
+       const v=await get(app.dataset.newsSymbol ? "/api/v1/news/?symbol="+sym+"&market="+market : "/api/v1/news/?scope=market");
        state.news=v.results;feed(state.filter||"all");text("news-time",v.feeds.map(x=>x.feed.toUpperCase()+" "+stamp(x.acquired)).join("　"));
      }
    }catch{ text("quote-market-state","更新失敗 · 上次資料") }

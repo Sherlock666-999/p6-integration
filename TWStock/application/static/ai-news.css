@@ -164,3 +164,11 @@
   #market-app:has(#panel-news:not([hidden])) .masthead { gap: .35rem; }
   #market-app:has(#panel-news:not([hidden])) .workspace-link { padding-inline: .5rem; }
 }
+
+#market-app .news-stock-nav { display: none; }
+#market-app[data-active-tab="news"] .news-stock-nav { display: flex; flex-wrap: wrap; }
+#market-app[data-active-tab="news"] .quote-stock-nav { display: none; }
+.intelligence .mi-stock-choice { text-decoration: none; }
+.mi-stock-choice[aria-current="page"] { border-color: #a1a1aa; }
+.mi-stock-field { color: var(--mi-muted); }
+.mi-stock-field strong { color: var(--mi-text); }

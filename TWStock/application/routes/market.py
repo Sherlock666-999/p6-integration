@@ -298,11 +298,16 @@ def holdings(symbol):
 @bp.get("/news/")
 def news():
     symbol = request.args.get("symbol", "")
-    info, stock = lookup(symbol)
+    if request.args.get("scope") == "market" and not symbol:
+        info = {"scope": "market"}
+        where, params = "1=1", ()
+    else:
+        info, _ = lookup(symbol)
+        where, params = "(stock_id IS NULL OR stock_id=%s)", (symbol,)
     rows = query(
         """SELECT id,stock_id,category,title,summary,link,published_at,source FROM news
-        WHERE stock_id IS NULL OR stock_id=%s ORDER BY published_at DESC,id DESC LIMIT %s""",
-        (symbol, limit(30, 60)),
+        WHERE """ + where + " ORDER BY published_at DESC,id DESC LIMIT %s",
+        (*params, limit(30, 60)),
     )
     for row in rows:
         row.update(

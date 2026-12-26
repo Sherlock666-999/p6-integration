@@ -25,8 +25,72 @@
   const format = new Intl.DateTimeFormat("zh-TW", {timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "short"});
   const stamp = value => value ? format.format(new Date(value)) : "時間未核實";
   const direction = signal => signal?.direction === "資料不足" ? "無法評估" : signal?.direction || "未提供";
-  const score = signal => Number.isInteger(signal?.sentiment_index) ? signal.sentiment_index : null;
-  let selectedReport = "", selectedStock = panel.dataset.symbol, renderedReport, timer, pendingUntil = 0;
+  const timeliness = {"24h": 1, "72h": .8, "7d": .6, "30d": .35, unknown: .4};
+  const confidenceScale = {"高": 1, "中": .75, "低": .5};
+
+  function issuerEvidence(report, symbol) {
+    const stock = report.stock_analysis?.[symbol];
+    const scale = confidenceScale[stock?.sentiment?.confidence];
+    if (!scale || stock.sentiment.direction === "資料不足") return null;
+    const scoped = (report.sources || []).filter(source => source.stock === symbol);
+    const sides = ["positive", "negative"].map(key =>
+      new Set((stock[key] || []).flatMap(factor => factor.source_ids || []))
+    );
+    const publications = new Map();
+    const seenUrls = new Set();
+    for (const source of scoped) {
+      const positive = sides[0].has(source.id);
+      const negative = sides[1].has(source.id);
+      if ((!positive && !negative) || seenUrls.has(source.url)) continue;
+      seenUrls.add(source.url);
+      // Diminish multiple articles from the same publisher, including its subdomains.
+      let host;
+      try { host = new URL(source.url).hostname; }
+      catch { continue; }
+      const parts = host.split(".");
+      const suffix = /\.(?:com|org|gov|net)\.tw$/.test(host) ? 3 : 2;
+      const publisher = parts.slice(-suffix).join(".");
+      const entries = publications.get(publisher) || [];
+      entries.push({positive, negative, weight: timeliness[source.freshness] ?? timeliness.unknown});
+      publications.set(publisher, entries);
+    }
+    if (!publications.size) return null;
+    let positiveWeight = 0, negativeWeight = 0;
+    let positiveCount = 0, negativeCount = 0, mixedCount = 0, sourceCount = 0;
+    for (const entries of publications.values()) {
+      entries.sort((a, b) => b.weight - a.weight || Number(b.positive && b.negative) - Number(a.positive && a.negative));
+      // Equal-age articles use the same average discount, so reading order does not matter.
+      for (let start = 0; start < entries.length;) {
+        let end = start + 1;
+        while (end < entries.length && entries[end].weight === entries[start].weight) end++;
+        const group = entries.slice(start, end);
+        const discount = group.reduce((sum, _, index) => sum + 0.5 ** (start + index), 0) / group.length;
+        for (const {positive, negative, weight} of group) {
+          const amount = weight * discount;
+          sourceCount++;
+          if (positive && negative) {
+            mixedCount++;
+            positiveWeight += amount / 2;
+            negativeWeight += amount / 2;
+          } else if (positive) {
+            positiveCount++;
+            positiveWeight += amount;
+          } else {
+            negativeCount++;
+            negativeWeight += amount;
+          }
+        }
+        start = end;
+      }
+    }
+    const score = (50 + 50 * scale * (positiveWeight - negativeWeight) /
+      (1 + positiveWeight + negativeWeight)).toFixed(1);
+    return {score, sourceCount, positiveCount, negativeCount, mixedCount};
+  }
+  const selectedStock = panel.dataset.symbol;
+  const showingNews = () => (location.hash.slice(1) ||
+    document.querySelector("#market-app")?.dataset.defaultTab) === "news";
+  let selectedReport = "", renderedReport, timer, pendingUntil = 0;
   let loadVersion = 0;
 
   function element(tag, value = "", cls = "") {
@@ -55,11 +119,11 @@
     return node;
   }
 
-  function badge(signal, showScore = false) {
+  function badge(signal, evidence = null) {
     const label = direction(signal);
     const node = element("span", label, "mi-badge");
     node.dataset.tone = label.includes("偏多") ? "positive" : label.includes("偏空") ? "negative" : "neutral";
-    if (showScore && score(signal) !== null) node.append(element("span", score(signal) + " / 100", "mi-badge-score"));
+    if (evidence) node.append(element("span", "證據 " + evidence.score + " / 100", "mi-badge-score"));
     return node;
   }
 
@@ -76,7 +140,9 @@
       ["報告時間", stamp(report.generated_at)],
       ["資料截至", stamp(report.data_as_of)],
       ["模型", report.model + (report.model_degraded ? "（mini 降級）" : "")],
-      ["採用來源", Number.isInteger(report.source_coverage?.cited) ? report.source_coverage.cited + " 項" : "未記錄"]
+      [selectedStock ? "個股專屬來源" : "採用來源", selectedStock
+        ? (report.sources || []).filter(source => source.stock === selectedStock && source.used).length + " 項"
+        : Number.isInteger(report.source_coverage?.cited) ? report.source_coverage.cited + " 項" : "未記錄"]
     ];
     for (const [label, value] of fields) {
       const node = element("div");
@@ -149,15 +215,15 @@
       const card = element("div", "", "mi-card mi-mood");
       card.append(element("h4", title), badge(signal),
         element("small", signal?.confidence ? "信心 " + signal.confidence : "未記錄信心"));
-      if (score(signal) !== null) {
+      if (Number.isInteger(signal?.sentiment_index)) {
         const index = element("p", "", "mi-score");
-        index.append(element("strong", String(score(signal))), element("span", " / 100"));
-        index.setAttribute("aria-label", "情緒指數 " + score(signal) + "，滿分 100");
+        index.append(element("strong", String(signal.sentiment_index)), element("span", " / 100"));
+        index.setAttribute("aria-label", "市場方向分數 " + signal.sentiment_index + "，滿分 100");
         card.append(index);
       }
       grid.append(card);
     }
-    moods.append(grid, element("p", "情緒指數反映報告的新聞方向。", "mi-caption"));
+    moods.append(grid, element("p", "市場分數是情緒方向的固定刻度。個股證據分數可在上方選股後查閱。", "mi-caption"));
     return moods;
   }
 
@@ -228,51 +294,82 @@
 
   function renderStocks(report, citations) {
     const area = section("四檔個股情緒比較");
-    const choices = element("div", "", "mi-stock-options");
-    choices.setAttribute("role", "group");
-    choices.setAttribute("aria-label", "選擇個股分析");
-    const detail = element("div", "", "mi-card mi-stock-detail");
-    detail.id = "intelligence-stock-detail";
-    const buttons = [];
-    function selectStock(symbol) {
-      selectedStock = symbol;
-      const info = report.stock_analysis?.[symbol];
-      const name = stocks.find(([code]) => code === symbol)?.[1] || symbol;
-      for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.stock === symbol));
-      detail.replaceChildren(element("h4", name + " " + symbol + " 個股分析"));
-      if (!info) {
-        detail.append(element("p", "此報告沒有個股分析。", "mi-muted"));
-        return;
-      }
-      const status = element("div", "", "mi-stock-status");
-      status.append(badge(info.sentiment, true));
-      if (info.sentiment.confidence) status.append(element("small", "信心 " + info.sentiment.confidence));
-      detail.append(status, element("p", firstSentence(info.sentiment.reason)));
-      const more = disclosure("完整個股分析", "mi-inline-disclosure");
-      more.body.append(element("p", info.sentiment.reason));
-      const transmission = [info.relation, info.transmission, info.horizon].filter(Boolean);
-      if (transmission.length) more.body.append(element("p", transmission.join(" · "), "mi-muted"));
-      citations.refs(more.body, info.sentiment.source_ids);
-      for (const [title, items] of [["正面影響", info.positive], ["負面影響", info.negative], ["待確認", info.uncertainties]]) {
-        if (items?.length) more.body.append(element("h5", title), factorList(items, citations));
-      }
-      detail.append(more.node);
-    }
+    const choices = element("nav", "", "mi-stock-options");
+    choices.setAttribute("aria-label", "切換個股研究");
     for (const [symbol, name] of stocks) {
       const signal = report.stock_analysis?.[symbol]?.sentiment;
-      const button = element("button", "", "mi-card mi-stock-choice");
-      button.type = "button";
-      button.dataset.stock = symbol;
-      button.setAttribute("aria-controls", detail.id);
+      const link = element("a", "", "mi-card mi-stock-choice");
+      link.href = "/news/" + symbol + "/";
+      if (symbol === selectedStock) link.setAttribute("aria-current", "page");
       const identity = element("span", name, "mi-stock-name");
       identity.append(element("small", symbol));
-      button.append(identity, badge(signal, true));
-      button.onclick = () => selectStock(symbol);
-      choices.append(button);
-      buttons.push(button);
+      link.append(identity, badge(signal, issuerEvidence(report, symbol)));
+      choices.append(link);
     }
-    area.append(choices, detail);
-    selectStock(stocks.some(([code]) => code === selectedStock) ? selectedStock : stocks[0][0]);
+    area.append(choices);
+    const info = report.stock_analysis?.[selectedStock];
+    const name = stocks.find(([code]) => code === selectedStock)?.[1] || selectedStock;
+    const detail = element("div", "", "mi-card mi-stock-detail");
+    detail.append(element("h4", name + " " + selectedStock + " 個股總結"));
+    area.append(detail);
+    if (!info?.sentiment) {
+      detail.append(element("p", "此報告沒有這檔股票的分析。", "mi-muted"));
+      return area;
+    }
+    const metric = issuerEvidence(report, selectedStock);
+    const issuerIds = new Set((report.sources || []).filter(row => row.stock === selectedStock).map(row => row.id));
+    const supported = ids => ids?.length && ids.every(id => issuerIds.has(id));
+    const scoped = items => (items || []).filter(item => supported(item.source_ids));
+    const valid = supported(info.sentiment.source_ids);
+    const status = element("div", "", "mi-stock-status");
+    status.append(badge(valid ? info.sentiment : {direction: "資料不足"}, metric));
+    if (valid && info.sentiment.confidence) status.append(element("small", "信心 " + info.sentiment.confidence));
+    detail.append(status, element("p", valid ? info.sentiment.reason : "此報告沒有足夠的公司專屬引用。"));
+    if (metric) detail.append(element("p", "計入 " + metric.sourceCount + " 則專屬引用 · 利多 " +
+      metric.positiveCount + " · 利空 " + metric.negativeCount + " · 多空並存 " + metric.mixedCount, "mi-caption"));
+    if (valid) {
+      citations.refs(detail, info.sentiment.source_ids);
+      for (const [title, value] of [["關聯", info.relation], ["傳導路徑", info.transmission], ["時間範圍", info.horizon]]) {
+        if (!value) continue;
+        const row = element("p", "", "mi-stock-field");
+        row.append(element("strong", title + "　"), document.createTextNode(value));
+        detail.append(row);
+      }
+    }
+    const positive = scoped(info.positive);
+    const negative = scoped(info.negative);
+    const unknown = scoped(info.uncertainties);
+    const factors = element("div", "", "mi-drivers");
+    for (const [title, tone, items] of [["正面影響", "positive", positive], ["負面影響", "negative", negative]]) {
+      const box = element("div", "", "mi-card mi-driver");
+      const label = element("h4", title, "mi-direction");
+      label.dataset.tone = tone;
+      box.append(label, factorList(items, citations));
+      factors.append(box);
+    }
+    area.append(factors);
+    const advice = element("section", "", "mi-card mi-stock-detail");
+    advice.append(element("h4", selectedReport ? "當時的投資觀察與風險" : "投資觀察與風險"));
+    let stance = "先等公司專屬資訊，再評估投資條件。";
+    if (valid && metric) {
+      if (info.sentiment.confidence === "低") {
+        stance = "列入觀察，先用公司公告或財報確認下列事項，再評估進場。";
+      } else if (direction(info.sentiment).includes("偏空")) {
+        stance = "優先檢查下列風險是否改善，再重新評估投資條件。";
+      } else {
+        stance = "把本頁利多列為待驗證條件，同時檢查可能使判斷反轉的因素。";
+      }
+    }
+    advice.append(element("p", stance));
+    if (unknown.length) advice.append(element("h5", "下一步查證"), factorList(unknown, citations));
+    if (negative.length) advice.append(element("h5", "可能改變判斷的風險"), factorList(negative, citations));
+    const core = element("a", "查看既有量化研究");
+    core.href = document.querySelector("#research-link")?.href || "/research/";
+    advice.append(element("p", "新聞證據分數與獲利機率無關。", "mi-caption"), core);
+    area.append(advice);
+    const method = disclosure("證據分數怎麼算", "mi-inline-disclosure");
+    method.body.append(element("p", "50 為中點。利多加權、利空扣權，同一來源兼有利多與利空時兩邊各半。同一網址只計一次，同刊多篇依序折減。證據較舊、時間未核實或信心較低時，分數會靠近 50。"));
+    area.append(method.node);
     return area;
   }
 
@@ -310,12 +407,18 @@
       output.append(element("p", "尚未取得可發布的市場情報。", "mi-card mi-empty"));
       return;
     }
-    const citations = createCitations(report.sources);
+    const citations = createCitations(selectedStock
+      ? (report.sources || []).filter(source => source.stock === selectedStock)
+      : report.sources);
+    if (selectedStock) {
+      output.append(renderStocks(report, citations), citations.node);
+      return;
+    }
     const headline = section("市場核心觀點", "mi-headline");
     const sentence = firstSentence(report.market_summary?.text);
     headline.append(element("p", sentence || "本份報告未提供市場觀點。"));
     output.append(headline, renderMood(report), renderDrivers(report, citations), renderEvents(report, citations),
-      renderStocks(report, citations), renderFullReport(report, citations), citations.node);
+      renderFullReport(report, citations), citations.node);
   }
 
   async function loadHistory() {
@@ -374,7 +477,7 @@
       render(data.report);
       renderedReport = reportId;
     }
-    if (working && location.hash === "#news") timer = setTimeout(() => load().catch(showError), 5000);
+    if (working && showingNews()) timer = setTimeout(() => load().catch(showError), 5000);
   }
 
   function showError() {
@@ -389,7 +492,7 @@
     original.focus();
   };
   window.addEventListener("hashchange", () => {
-    if (location.hash === "#news") load().catch(showError);
+    if (showingNews()) load().catch(showError);
     else clearTimeout(timer);
   });
   historyPanel.addEventListener("toggle", () => {
@@ -412,5 +515,5 @@
       refresh.disabled = false;
     }
   };
-  if (location.hash === "#news") load().catch(showError);
+  if (showingNews()) load().catch(showError);
 })();

@@ -1,4 +1,4 @@
-<main id="market-app" class="shell page-content" data-intraday-mode="core_live" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}">
+<main id="market-app" class="shell page-content" data-intraday-mode="core_live" data-default-symbol="{{ selected_symbol }}" data-default-market="{{ selected_market }}" data-default-tab="{{ default_tab|default('overview') }}" data-news-symbol="{{ news_symbol or '' }}">
   <header class="masthead">
     <a class="brand" href="{{ url_for("main.home") }}?symbol=2330&amp;market=TWSE" aria-label="包你發台股網 首頁"><span class="brand-mark" aria-hidden="true">發</span><span class="brand-name">包你發台股網</span></a>
     <section class="lookup" aria-label="查詢股票">
@@ -13,7 +13,13 @@
     <p id="search-status" class="visually-hidden" role="status" aria-live="polite">輸入代碼或名稱搜尋已收錄股票。</p>
     <a id="research-link" class="workspace-link" href="/research/?symbol={{ selected_symbol|urlencode }}&amp;market={{ selected_market|urlencode }}">AI智慧分析 <span aria-hidden="true">↗</span></a>
   </header>
-  <nav class="focus-stocks" aria-label="追蹤股票">{% for code,name in [('2330','台積電'),('2303','聯電'),('5347','世界先進'),('6770','力積電')] %}<a href="/?symbol={{code}}&amp;market={{'TPEX' if code=='5347' else 'TWSE'}}" {% if code==selected_symbol %}aria-current="page"{% endif %}>{{name}} <span>{{code}}</span></a>{% endfor %}</nav>
+  <nav class="focus-stocks quote-stock-nav" aria-label="追蹤股票">{% for code,name in [('2330','台積電'),('2303','聯電'),('5347','世界先進'),('6770','力積電')] %}<a href="/?symbol={{code}}&amp;market={{'TPEX' if code=='5347' else 'TWSE'}}" {% if code==selected_symbol %}aria-current="page"{% endif %}>{{name}} <span>{{code}}</span></a>{% endfor %}</nav>
+  <nav class="focus-stocks news-stock-nav" aria-label="個股新聞研究">
+    <a href="{{ url_for('main.news_page') }}"{% if not news_symbol %} aria-current="page"{% endif %}>市場總覽</a>
+    {% for code, item in news_stocks.items() %}
+    <a href="{{ url_for('main.news_page', symbol=code) }}"{% if news_symbol == code %} aria-current="page"{% endif %}>{{ item[0] }} <span>{{ code }}</span></a>
+    {% endfor %}
+  </nav>
   <nav class="tabs" role="tablist" aria-label="主要功能">
     <button id="tab-overview" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">總覽</button>
     <button id="tab-market" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-market" tabindex="-1" data-tab="market" aria-label="量價明細"><span class="full-tab">量價明細</span><span class="short-tab" aria-hidden="true">量價</span></button>

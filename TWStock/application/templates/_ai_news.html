@@ -1,7 +1,7 @@
-<section id="market-intelligence" class="intelligence" data-symbol="{{ selected_symbol }}" aria-labelledby="intelligence-title">
+<section id="market-intelligence" class="intelligence" data-symbol="{{ news_symbol or '' }}" aria-labelledby="intelligence-title">
   <header class="mi-header">
     <div>
-      <h2 id="intelligence-title">AI 市場情報</h2>
+      <h2 id="intelligence-title">{% if news_symbol %}{{ news_stocks[news_symbol][0] }} {{ news_symbol }} 個股研究{% else %}AI 市場情報{% endif %}</h2>
       <p id="intelligence-status" class="mi-status" role="status">正在讀取情報狀態…</p>
     </div>
     <div class="mi-header-actions">

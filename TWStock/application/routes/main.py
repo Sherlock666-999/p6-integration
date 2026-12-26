@@ -3,6 +3,12 @@ from ..db import check, query
 from .market import validate
 
 bp = Blueprint("main", __name__)
+NEWS_STOCKS = {
+    "2330": ("台積電", "TWSE"),
+    "2303": ("聯電", "TWSE"),
+    "5347": ("世界先進", "TPEX"),
+    "6770": ("力積電", "TWSE"),
+}
 
 
 @bp.get("/research/")
@@ -14,6 +20,25 @@ def home():
         "research.html" if request.path == "/research/" else "home.html",
         selected_symbol=symbol,
         selected_market=market,
+        news_stocks=NEWS_STOCKS,
+        news_symbol=None,
+        default_tab="overview",
+    )
+
+
+@bp.get("/news/")
+@bp.get("/news/<symbol>/")
+def news_page(symbol=None):
+    if symbol is not None and symbol not in NEWS_STOCKS:
+        abort(404)
+    selected = symbol or "2330"
+    return render_template(
+        "home.html",
+        selected_symbol=selected,
+        selected_market=NEWS_STOCKS[selected][1],
+        news_stocks=NEWS_STOCKS,
+        news_symbol=symbol,
+        default_tab="news",
     )
 
 

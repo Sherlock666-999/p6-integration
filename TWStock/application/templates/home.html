@@ -3,7 +3,7 @@
 {% include "_market.html" %}
 <section id="panel-news" class="tab-panel section-block" role="tabpanel" data-panel="news" hidden>
 {% include "_ai_news.html" %}
-<div class="section-heading"><h2 id="original-news-heading" tabindex="-1">新聞與公告</h2><div class="filters segmented">{% for key,label in [('all','全部'),('company','個股'),('announcement','公告'),('international','國際')] %}<button data-news="{{key}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{label}}</button>{% endfor %}</div></div>
+<div class="section-heading"><h2 id="original-news-heading" tabindex="-1">{% if news_symbol %}{{ news_stocks[news_symbol][0] }}新聞與公告{% else %}市場新聞與公告{% endif %}</h2><div class="filters segmented">{% for key,label in [('all','全部'),('company','個股'),('announcement','公告'),('international','國際')] %}<button data-news="{{key}}" aria-pressed="{{'true' if loop.first else 'false'}}">{{label}}</button>{% endfor %}</div></div>
 <p id="news-time" class="dim"></p><div id="feed" aria-live="polite">讀取中</div></section>
 <section id="panel-holdings" class="tab-panel" role="tabpanel" data-panel="holdings" hidden>
 <div class="finance-grid"><section class="section-block"><h2 id="company-name">公司資料</h2><div id="company"></div></section>
