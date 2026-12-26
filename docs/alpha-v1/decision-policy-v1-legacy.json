@@ -1,0 +1,25 @@
+{
+  "version": "decision-policy-v1",
+  "candidate": {
+    "min_penetration": 0.25,
+    "min_effective_samples": 60,
+    "min_order_expected_return": 0.0
+  },
+  "formal_release": {
+    "min_mature_fills": 50,
+    "min_win_probability": 0.5,
+    "min_block_bootstrap_lower95": 0.5,
+    "sharpe": 1.0,
+    "sortino": 1.5,
+    "calmar": 1.0,
+    "profit_factor": 1.3,
+    "max_drawdown": 0.15,
+    "require_positive_ev": true,
+    "require_positive_alpha": true,
+    "prospective_days": 60
+  },
+  "price_optimization": {
+    "risk_lambda": 0.5,
+    "risk_measure": "expected_shortfall_95_negative_return_per_order"
+  }
+}

@@ -57,8 +57,6 @@ def release_passes(r, symbol, stage, h, policy):
             and r["non_overlapping"] is True
             and r["prospective_days"] >= policy["prospective_days"]
             and r["mature_fills"] >= policy["min_mature_fills"]
-            and r["win"] > policy["min_win_probability"]
-            and r["lower95_20d"] > policy["min_block_bootstrap_lower95"]
             and r["risk_passed"] is True
             and r["penetration_passed"] is True
             and all(r[k] >= policy[k] for k in ("sharpe", "sortino", "calmar"))
@@ -66,6 +64,7 @@ def release_passes(r, symbol, stage, h, policy):
             and 0 <= r["mdd"] <= policy["max_drawdown"]
             and (not policy["require_positive_alpha"] or r["alpha"] > 0)
             and (not policy["require_positive_ev"] or r["ev"] > 0)
+            and r["ev_lower95_20d"] > policy["min_ev_lower95_20d"]
         )
     except (KeyError, TypeError, ValueError):
         return False

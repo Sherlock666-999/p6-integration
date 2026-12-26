@@ -1,5 +1,5 @@
 {
-  "version": "decision-policy-v1",
+  "version": "decision-policy-v2-alpha",
   "candidate": {
     "min_penetration": 0.25,
     "min_effective_samples": 60,
@@ -7,8 +7,7 @@
   },
   "formal_release": {
     "min_mature_fills": 50,
-    "min_win_probability": 0.5,
-    "min_block_bootstrap_lower95": 0.5,
+    "min_ev_lower95_20d": 0.0,
     "sharpe": 1.0,
     "sortino": 1.5,
     "calmar": 1.0,

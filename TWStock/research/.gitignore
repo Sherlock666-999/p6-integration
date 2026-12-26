@@ -3,5 +3,8 @@
 !*.py
 !protocol.md
 !README.md
+!requirements.txt
+!alpha-v1/results.json
+!alpha-v1/strategy-results.json
 !.gitignore
 !.gitattributes

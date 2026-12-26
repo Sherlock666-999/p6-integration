@@ -1,0 +1,3387 @@
+{
+  "protocol_hash": "807f4a85453b4c5843b8684d27885aafea49f0020b12610fe1b813efcbed83bc",
+  "label": "historical_reconstructed_development",
+  "risk_lambda": 0.5,
+  "stocks": {
+    "2330": {
+      "training_and_test_blocks": [
+        {
+          "year": 2024,
+          "train_n": 443,
+          "train_last_label_exit": "2023-12-15",
+          "test_n": 238,
+          "test_first": "2024-01-02",
+          "test_last": "2024-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2025,
+          "train_n": 681,
+          "train_last_label_exit": "2024-12-17",
+          "test_n": 239,
+          "test_first": "2025-01-02",
+          "test_last": "2025-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2026,
+          "train_n": 920,
+          "train_last_label_exit": "2025-12-16",
+          "test_n": 229,
+          "test_first": "2026-01-02",
+          "test_last": "2026-12-24",
+          "purge_sessions": 10
+        }
+      ],
+      "stocks": "2330",
+      "horizons": {
+        "3": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 706,
+              "candidate_actions": 13407,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.005282041402242634,
+              "date_equal_brier": 0.005282041402242634
+            },
+            "500-700": {
+              "dates": 706,
+              "candidate_actions": 8229,
+              "mean_predicted_penetration": 8.878931467243845e-05,
+              "observed_strict_penetration": 0.015026552592111839,
+              "date_equal_brier": 0.015010806419228036
+            },
+            "300-500": {
+              "dates": 706,
+              "candidate_actions": 7689,
+              "mean_predicted_penetration": 0.0023018174663201572,
+              "observed_strict_penetration": 0.03677678843363948,
+              "date_equal_brier": 0.036526628714557356
+            },
+            "200-300": {
+              "dates": 706,
+              "candidate_actions": 3711,
+              "mean_predicted_penetration": 0.02451730815768346,
+              "observed_strict_penetration": 0.09937159944242097,
+              "date_equal_brier": 0.09454959276705652
+            },
+            "100-200": {
+              "dates": 706,
+              "candidate_actions": 3651,
+              "mean_predicted_penetration": 0.08991628909688935,
+              "observed_strict_penetration": 0.2410646836638338,
+              "date_equal_brier": 0.20237723430577462
+            },
+            "50-100": {
+              "dates": 706,
+              "candidate_actions": 1744,
+              "mean_predicted_penetration": 0.2718299142944199,
+              "observed_strict_penetration": 0.42906043437204905,
+              "date_equal_brier": 0.26969451412586887
+            },
+            "0-50": {
+              "dates": 706,
+              "candidate_actions": 2179,
+              "mean_predicted_penetration": 0.645624908062258,
+              "observed_strict_penetration": 0.5843484419263455,
+              "date_equal_brier": 0.2563977756672707
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 21,
+            "assumed_fills": 10,
+            "penetration_rate": 0.47619047619047616,
+            "win_rate": 0.5,
+            "mean_profit": 0.039079785541604385,
+            "mean_loss": -0.020887637476744225,
+            "worst_trade": -0.05244267989543472,
+            "best_trade": 0.07951495393938535,
+            "ev_per_fill": 0.009096074032430079,
+            "ev_per_order": 0.004331463824966704,
+            "profit_factor": 1.8709528823025028,
+            "sharpe": 0.1934376616652021,
+            "sortino": 0.3760655131103955,
+            "calmar": 0.14486399786104884,
+            "mdd": 0.021663248774533517,
+            "cvar5_daily": -0.0012812052038314772,
+            "alpha": -0.0019057995131677346,
+            "daily_mean": 1.2998367918410095e-05,
+            "daily_vol": 0.001066714165146052,
+            "capital_days": 30,
+            "head5_trade_share": 1.0,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00017274103187193661,
+              "upper95": 0.000486355484362065,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.009096074032430079,
+                "win_rate": 0.5,
+                "profit_factor": 1.8709528823025028
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.008596074032430078,
+                "win_rate": 0.4,
+                "profit_factor": 1.8030679812533312
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.008096074032430078,
+                "win_rate": 0.4,
+                "profit_factor": 1.7357363279056661
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.007096074032430078,
+                "win_rate": 0.4,
+                "profit_factor": 1.611517396351614
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 21,
+              "predicted_mean": 0.29615451353821215,
+              "observed_strict_penetration": 0.47619047619047616,
+              "brier": 0.28827477430802273
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.2951800306824363,
+            "mean_predicted_ev_per_order": 0.00026097286939637715,
+            "selection_count": 24
+          },
+          "P1": {
+            "offers": 437,
+            "assumed_fills": 274,
+            "penetration_rate": 0.6270022883295194,
+            "win_rate": 0.4708029197080292,
+            "mean_profit": 0.024428216197758926,
+            "mean_loss": -0.024773495312020524,
+            "worst_trade": -0.14064283409760459,
+            "best_trade": 0.12457986859322778,
+            "ev_per_fill": -0.0016091858785842118,
+            "ev_per_order": -0.0010089632282198491,
+            "profit_factor": 0.8772556564770883,
+            "sharpe": -0.7410855167253834,
+            "sortino": -0.9653317930054933,
+            "calmar": -0.30112123915547684,
+            "mdd": 0.14477442815286778,
+            "cvar5_daily": -0.009658314790126247,
+            "alpha": -0.09237053106453708,
+            "daily_mean": -0.00017021159282165662,
+            "daily_vol": 0.0036460370742868045,
+            "capital_days": 822,
+            "head5_trade_share": 0.14902178261888024,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00173024891361417,
+              "upper95": 0.0007585606045053215,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0016091858785842118,
+                "win_rate": 0.4708029197080292,
+                "profit_factor": 0.8772556564770883
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0021091858785842123,
+                "win_rate": 0.45985401459854014,
+                "profit_factor": 0.8423231944540965
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.0026091858785842127,
+                "win_rate": 0.45985401459854014,
+                "profit_factor": 0.8088048116449642
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0036091858785842136,
+                "win_rate": 0.45255474452554745,
+                "profit_factor": 0.7456991006153627
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 437,
+              "predicted_mean": 0.8326786569407781,
+              "observed_strict_penetration": 0.6270022883295194,
+              "brier": 0.2761473062625249
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8305543715481598,
+            "mean_predicted_ev_per_order": -0.00017221715898721308,
+            "selection_count": 706
+          },
+          "P2": {
+            "offers": 497,
+            "assumed_fills": 213,
+            "penetration_rate": 0.42857142857142855,
+            "win_rate": 0.48826291079812206,
+            "mean_profit": 0.024931000812780307,
+            "mean_loss": -0.024051453921748744,
+            "worst_trade": -0.07970014413429927,
+            "best_trade": 0.12457986859322778,
+            "ev_per_fill": -0.00013513799503033522,
+            "ev_per_order": -5.7916283584429376e-05,
+            "profit_factor": 0.9890203311482907,
+            "sharpe": -0.644531489211494,
+            "sortino": -0.8090897512140415,
+            "calmar": -0.19535980121630725,
+            "mdd": 0.16091958140922147,
+            "cvar5_daily": -0.008246083695553994,
+            "alpha": -0.06811115060411839,
+            "daily_mean": -0.0001222061598630885,
+            "daily_vol": 0.0030098803216595687,
+            "capital_days": 639,
+            "head5_trade_share": 0.1786017672109345,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0011181491442084606,
+              "upper95": 0.0011471706158106174,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.00013513799503033522,
+                "win_rate": 0.48826291079812206,
+                "profit_factor": 0.9890203311482907
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0006351379950303356,
+                "win_rate": 0.47417840375586856,
+                "profit_factor": 0.9494569061164502
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.0011351379950303362,
+                "win_rate": 0.47417840375586856,
+                "profit_factor": 0.9115190354434927
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.002135137995030337,
+                "win_rate": 0.4647887323943662,
+                "profit_factor": 0.8401981005901974
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 497,
+              "predicted_mean": 0.31713619628995626,
+              "observed_strict_penetration": 0.42857142857142855,
+              "brier": 0.25074204901778896
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.3257810590650108,
+            "mean_predicted_ev_per_order": 0.0020193171068475383,
+            "selection_count": 706
+          },
+          "P3": {
+            "offers": 613,
+            "assumed_fills": 95,
+            "penetration_rate": 0.15497553017944535,
+            "win_rate": 0.5052631578947369,
+            "mean_profit": 0.026780785121738034,
+            "mean_loss": -0.026219603786386315,
+            "worst_trade": -0.07970014413429927,
+            "best_trade": 0.12457986859322778,
+            "ev_per_fill": 0.0005595400829817775,
+            "ev_per_order": 8.671502101675181e-05,
+            "profit_factor": 1.043135101633356,
+            "sharpe": -0.29036896767838477,
+            "sortino": -0.3773664750902534,
+            "calmar": -0.14378254954878955,
+            "mdd": 0.07062144000033999,
+            "cvar5_daily": -0.005692218778982903,
+            "alpha": -0.029579289470157442,
+            "daily_mean": -3.830341618427379e-05,
+            "daily_vol": 0.0020940525648741135,
+            "capital_days": 285,
+            "head5_trade_share": 0.3426143601863252,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0005942066873500903,
+              "upper95": 0.0007624829790736906,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.0005595400829817775,
+                "win_rate": 0.5052631578947369,
+                "profit_factor": 1.043135101633356
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 5.954008298177704e-05,
+                "win_rate": 0.49473684210526314,
+                "profit_factor": 1.004504037423139
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.00044045991701822343,
+                "win_rate": 0.49473684210526314,
+                "profit_factor": 0.9673052878202828
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0014404599170182242,
+                "win_rate": 0.4842105263157895,
+                "profit_factor": 0.8969993886471731
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 613,
+              "predicted_mean": 0.04219680315037306,
+              "observed_strict_penetration": 0.15497553017944535,
+              "brier": 0.14307823019999136
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.041827221261185564,
+            "mean_predicted_ev_per_order": 0.0011511882296479853,
+            "selection_count": 706
+          },
+          "OPEN": {
+            "offers": 356,
+            "assumed_fills": 356,
+            "penetration_rate": 1.0,
+            "win_rate": 0.45786516853932585,
+            "mean_profit": 0.024729554589132268,
+            "mean_loss": -0.024045506805938394,
+            "worst_trade": -0.16383977015213613,
+            "best_trade": 0.09226588952847448,
+            "ev_per_fill": -0.0017131050997684011,
+            "ev_per_order": -0.0017131050997684011,
+            "profit_factor": 0.8685856589243097,
+            "sharpe": -0.6804748785949232,
+            "sortino": -0.9382086643094785,
+            "calmar": -0.274978350098664,
+            "mdd": 0.16728356901526376,
+            "cvar5_daily": -0.01000684247243493,
+            "alpha": -0.10554178575929166,
+            "daily_mean": -0.00017822236990488186,
+            "daily_vol": 0.00415767356300225,
+            "capital_days": 1068,
+            "head5_trade_share": 0.1014843886823886,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00240082657908918,
+              "upper95": 0.0006909661579763839,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0017131050997684011,
+                "win_rate": 0.45786516853932585,
+                "profit_factor": 0.8685856589243097
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0022131050997684014,
+                "win_rate": 0.449438202247191,
+                "profit_factor": 0.833701396649316
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.002713105099768402,
+                "win_rate": 0.449438202247191,
+                "profit_factor": 0.8002617208053491
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0037131050997684027,
+                "win_rate": 0.4438202247191011,
+                "profit_factor": 0.7373694527684744
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 356,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 706
+          }
+        },
+        "5": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 706,
+              "candidate_actions": 13407,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.005282041402242634,
+              "date_equal_brier": 0.005282041402242634
+            },
+            "500-700": {
+              "dates": 706,
+              "candidate_actions": 8229,
+              "mean_predicted_penetration": 8.878931467243845e-05,
+              "observed_strict_penetration": 0.015026552592111839,
+              "date_equal_brier": 0.015010806419228036
+            },
+            "300-500": {
+              "dates": 706,
+              "candidate_actions": 7689,
+              "mean_predicted_penetration": 0.0023018174663201572,
+              "observed_strict_penetration": 0.03677678843363948,
+              "date_equal_brier": 0.036526628714557356
+            },
+            "200-300": {
+              "dates": 706,
+              "candidate_actions": 3711,
+              "mean_predicted_penetration": 0.02451730815768346,
+              "observed_strict_penetration": 0.09937159944242097,
+              "date_equal_brier": 0.09454959276705652
+            },
+            "100-200": {
+              "dates": 706,
+              "candidate_actions": 3651,
+              "mean_predicted_penetration": 0.08991628909688935,
+              "observed_strict_penetration": 0.2410646836638338,
+              "date_equal_brier": 0.20237723430577462
+            },
+            "50-100": {
+              "dates": 706,
+              "candidate_actions": 1744,
+              "mean_predicted_penetration": 0.2718299142944199,
+              "observed_strict_penetration": 0.42906043437204905,
+              "date_equal_brier": 0.26969451412586887
+            },
+            "0-50": {
+              "dates": 706,
+              "candidate_actions": 2179,
+              "mean_predicted_penetration": 0.645624908062258,
+              "observed_strict_penetration": 0.5843484419263455,
+              "date_equal_brier": 0.2563977756672707
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 127,
+            "assumed_fills": 43,
+            "penetration_rate": 0.33858267716535434,
+            "win_rate": 0.5348837209302325,
+            "mean_profit": 0.027543967379642265,
+            "mean_loss": -0.0241810737442615,
+            "worst_trade": -0.08763925832263475,
+            "best_trade": 0.08060687433450808,
+            "ev_per_fill": 0.003485808717361444,
+            "ev_per_order": 0.0011802344476105676,
+            "profit_factor": 1.3099320080484702,
+            "sharpe": 0.09910038682034938,
+            "sortino": 0.14689485683199463,
+            "calmar": 0.04727583969910127,
+            "mdd": 0.054199345936172816,
+            "cvar5_daily": -0.004871188245374572,
+            "alpha": -0.01231235955323413,
+            "daily_mean": 1.1995884028010176e-05,
+            "daily_vol": 0.0019215742892319102,
+            "capital_days": 215,
+            "head5_trade_share": 0.4603530435716794,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00032564643068867176,
+              "upper95": 0.0007658510463969587,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.003485808717361444,
+                "win_rate": 0.5348837209302325,
+                "profit_factor": 1.3099320080484702
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.0029858087173614436,
+                "win_rate": 0.4883720930232558,
+                "profit_factor": 1.259902706960621
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.002485808717361443,
+                "win_rate": 0.4883720930232558,
+                "profit_factor": 1.2116664077470531
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.001485808717361442,
+                "win_rate": 0.4883720930232558,
+                "profit_factor": 1.1212348833424344
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 127,
+              "predicted_mean": 0.33501038726361165,
+              "observed_strict_penetration": 0.33858267716535434,
+              "brier": 0.2246169573199027
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.3304238996849071,
+            "mean_predicted_ev_per_order": 0.0004342188013887834,
+            "selection_count": 200
+          },
+          "P1": {
+            "offers": 241,
+            "assumed_fills": 157,
+            "penetration_rate": 0.6514522821576764,
+            "win_rate": 0.5031847133757962,
+            "mean_profit": 0.03309425762039595,
+            "mean_loss": -0.02784609486270784,
+            "worst_trade": -0.15029221174095897,
+            "best_trade": 0.09553622929430827,
+            "ev_per_fill": 0.0028181589345227295,
+            "ev_per_order": 0.0018358960693778776,
+            "profit_factor": 1.2037071316377805,
+            "sharpe": 0.05898174168024177,
+            "sortino": 0.08147153536600833,
+            "calmar": 0.017629266725182065,
+            "mdd": 0.09807469785747425,
+            "cvar5_daily": -0.008409653238346634,
+            "alpha": -0.04639369601417588,
+            "daily_mean": 1.2625221718821077e-05,
+            "daily_vol": 0.003397986830854306,
+            "capital_days": 785,
+            "head5_trade_share": 0.16400874955458833,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0006976947358268372,
+              "upper95": 0.001890434505105344,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.0028181589345227295,
+                "win_rate": 0.5031847133757962,
+                "profit_factor": 1.2037071316377805
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.002318158934522729,
+                "win_rate": 0.4968152866242038,
+                "profit_factor": 1.164602902214644
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.0018181589345227286,
+                "win_rate": 0.4968152866242038,
+                "profit_factor": 1.126834132169701
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.0008181589345227276,
+                "win_rate": 0.4968152866242038,
+                "profit_factor": 1.055138993104926
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 241,
+              "predicted_mean": 0.8339972190808429,
+              "observed_strict_penetration": 0.6514522821576764,
+              "brier": 0.26111996092707657
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8305543715481598,
+            "mean_predicted_ev_per_order": 0.0005288293316414107,
+            "selection_count": 706
+          },
+          "P2": {
+            "offers": 311,
+            "assumed_fills": 134,
+            "penetration_rate": 0.43086816720257237,
+            "win_rate": 0.5298507462686567,
+            "mean_profit": 0.03130748148907561,
+            "mean_loss": -0.02694624735127519,
+            "worst_trade": -0.0946957738770402,
+            "best_trade": 0.11883790690362717,
+            "ev_per_fill": 0.003919534347716658,
+            "ev_per_order": 0.0016888025806882064,
+            "profit_factor": 1.309385838928992,
+            "sharpe": 0.10742529205752069,
+            "sortino": 0.15249533087854797,
+            "calmar": 0.04532171516443646,
+            "mdd": 0.08873360836628619,
+            "cvar5_daily": -0.007445158938043737,
+            "alpha": -0.03655189424008795,
+            "daily_mean": 2.0515048908076684e-05,
+            "daily_vol": 0.0030315608087545256,
+            "capital_days": 670,
+            "head5_trade_share": 0.17933005615872993,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00019228804932513768,
+              "upper95": 0.001813687475103165,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.003919534347716658,
+                "win_rate": 0.5298507462686567,
+                "profit_factor": 1.309385838928992
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.0034195343477166577,
+                "win_rate": 0.4925373134328358,
+                "profit_factor": 1.264847778443838
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.0029195343477166572,
+                "win_rate": 0.4925373134328358,
+                "profit_factor": 1.2217639970471685
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.0019195343477166561,
+                "win_rate": 0.4925373134328358,
+                "profit_factor": 1.1403936672651842
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 311,
+              "predicted_mean": 0.31998513255484395,
+              "observed_strict_penetration": 0.43086816720257237,
+              "brier": 0.24876037150844924
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.32440559618005393,
+            "mean_predicted_ev_per_order": 0.002926295205182428,
+            "selection_count": 706
+          },
+          "P3": {
+            "offers": 502,
+            "assumed_fills": 69,
+            "penetration_rate": 0.13745019920318724,
+            "win_rate": 0.6086956521739131,
+            "mean_profit": 0.031679991665465305,
+            "mean_loss": -0.028746272656927477,
+            "worst_trade": -0.07791284233727458,
+            "best_trade": 0.15164822018519142,
+            "ev_per_fill": 0.008034931713224653,
+            "ev_per_order": 0.001104402964566735,
+            "profit_factor": 1.7143087600712792,
+            "sharpe": 0.5444637466595782,
+            "sortino": 0.8475647460750961,
+            "calmar": 0.5530111988685261,
+            "mdd": 0.03491219931320333,
+            "cvar5_daily": -0.005452483187293759,
+            "alpha": -0.00578681303502011,
+            "daily_mean": 7.849850312094959e-05,
+            "daily_vol": 0.0022887200717007362,
+            "capital_days": 345,
+            "head5_trade_share": 0.35312669392198254,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": 0.0001368566121810399,
+              "upper95": 0.0015163227827375242,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.008034931713224653,
+                "win_rate": 0.6086956521739131,
+                "profit_factor": 1.7143087600712792
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.007534931713224655,
+                "win_rate": 0.5942028985507246,
+                "profit_factor": 1.6581939347972168
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.0070349317132246516,
+                "win_rate": 0.5797101449275363,
+                "profit_factor": 1.6038097099208615
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.006034931713224651,
+                "win_rate": 0.5797101449275363,
+                "profit_factor": 1.4999447038815645
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 502,
+              "predicted_mean": 0.03912143164138899,
+              "observed_strict_penetration": 0.13745019920318724,
+              "brier": 0.12775406408640744
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.038298039560816524,
+            "mean_predicted_ev_per_order": 0.00135509050115686,
+            "selection_count": 706
+          },
+          "OPEN": {
+            "offers": 179,
+            "assumed_fills": 179,
+            "penetration_rate": 1.0,
+            "win_rate": 0.5418994413407822,
+            "mean_profit": 0.03173862230678957,
+            "mean_loss": -0.03150982238110451,
+            "worst_trade": -0.1599421276888482,
+            "best_trade": 0.09587063715800381,
+            "ev_per_fill": 0.00276447446093865,
+            "ev_per_order": 0.00276447446093865,
+            "profit_factor": 1.1915163277222653,
+            "sharpe": 0.26973671163444557,
+            "sortino": 0.4001106984899826,
+            "calmar": 0.19765284928543542,
+            "mdd": 0.06963298070807566,
+            "cvar5_daily": -0.008122802006279744,
+            "alpha": -0.03868678270102592,
+            "daily_mean": 6.058182879266899e-05,
+            "daily_vol": 0.0035653534585707337,
+            "capital_days": 895,
+            "head5_trade_share": 0.14860524694122693,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0008224562027679985,
+              "upper95": 0.0021490759501497265,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.00276447446093865,
+                "win_rate": 0.5418994413407822,
+                "profit_factor": 1.1915163277222653
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.0022644744609386495,
+                "win_rate": 0.5307262569832403,
+                "profit_factor": 1.154403301059912
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.0017644744609386488,
+                "win_rate": 0.5251396648044693,
+                "profit_factor": 1.1183942488029148
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.0007644744609386479,
+                "win_rate": 0.5251396648044693,
+                "profit_factor": 1.0497114398112761
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 179,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 706
+          }
+        }
+      }
+    },
+    "2303": {
+      "training_and_test_blocks": [
+        {
+          "year": 2024,
+          "train_n": 448,
+          "train_last_label_exit": "2023-12-15",
+          "test_n": 241,
+          "test_first": "2024-01-02",
+          "test_last": "2024-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2025,
+          "train_n": 689,
+          "train_last_label_exit": "2024-12-17",
+          "test_n": 242,
+          "test_first": "2025-01-02",
+          "test_last": "2025-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2026,
+          "train_n": 931,
+          "train_last_label_exit": "2025-12-16",
+          "test_n": 232,
+          "test_first": "2026-01-02",
+          "test_last": "2026-12-24",
+          "purge_sessions": 10
+        }
+      ],
+      "stocks": "2303",
+      "horizons": {
+        "3": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 715,
+              "candidate_actions": 16857,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.022978236422472948,
+              "date_equal_brier": 0.022978236422472948
+            },
+            "500-700": {
+              "dates": 715,
+              "candidate_actions": 10782,
+              "mean_predicted_penetration": 0.0011229202620666515,
+              "observed_strict_penetration": 0.05234261253551561,
+              "date_equal_brier": 0.052123408112277884
+            },
+            "300-500": {
+              "dates": 715,
+              "candidate_actions": 10377,
+              "mean_predicted_penetration": 0.011652094992685703,
+              "observed_strict_penetration": 0.10184631960974813,
+              "date_equal_brier": 0.09911570193385295
+            },
+            "200-300": {
+              "dates": 715,
+              "candidate_actions": 5033,
+              "mean_predicted_penetration": 0.048245680933365204,
+              "observed_strict_penetration": 0.1973931623931624,
+              "date_equal_brier": 0.1793073151068721
+            },
+            "100-200": {
+              "dates": 715,
+              "candidate_actions": 4985,
+              "mean_predicted_penetration": 0.16462464990699494,
+              "observed_strict_penetration": 0.35575258075258076,
+              "date_equal_brier": 0.26001513151201555
+            },
+            "50-100": {
+              "dates": 715,
+              "candidate_actions": 2484,
+              "mean_predicted_penetration": 0.4023120513031101,
+              "observed_strict_penetration": 0.5358275058275058,
+              "date_equal_brier": 0.26200674948685243
+            },
+            "0-50": {
+              "dates": 715,
+              "candidate_actions": 2793,
+              "mean_predicted_penetration": 0.7186071877035071,
+              "observed_strict_penetration": 0.6953613053613055,
+              "date_equal_brier": 0.21494497051698197
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 3,
+            "assumed_fills": 1,
+            "penetration_rate": 0.3333333333333333,
+            "win_rate": 1.0,
+            "mean_profit": 0.1276965038432929,
+            "mean_loss": null,
+            "worst_trade": 0.1276965038432929,
+            "best_trade": 0.1276965038432929,
+            "ev_per_fill": 0.1276965038432929,
+            "ev_per_order": 0.04256550128109763,
+            "profit_factor": null,
+            "sharpe": 1.0096158190005404,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "cvar5_daily": 0.0,
+            "alpha": 0.0003733683021721374,
+            "daily_mean": 1.5686686677885356e-06,
+            "daily_vol": 2.4664672084096427e-05,
+            "capital_days": 3,
+            "head5_trade_share": 1.0,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": 0.0,
+              "upper95": 0.0005305948913156215,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.1276965038432929,
+                "win_rate": 1.0,
+                "profit_factor": null
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.1271965038432929,
+                "win_rate": 1.0,
+                "profit_factor": null
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.1266965038432929,
+                "win_rate": 1.0,
+                "profit_factor": null
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.1256965038432929,
+                "win_rate": 1.0,
+                "profit_factor": null
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 3,
+              "predicted_mean": 0.29657026002580505,
+              "observed_strict_penetration": 0.3333333333333333,
+              "brier": 0.25421485800320337
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.29657026002580505,
+            "mean_predicted_ev_per_order": 0.0001884384461325525,
+            "selection_count": 3
+          },
+          "P1": {
+            "offers": 415,
+            "assumed_fills": 302,
+            "penetration_rate": 0.727710843373494,
+            "win_rate": 0.4337748344370861,
+            "mean_profit": 0.031762395620715804,
+            "mean_loss": -0.03143507786851416,
+            "worst_trade": -0.1997464910653558,
+            "best_trade": 0.23224652232648135,
+            "ev_per_fill": -0.004021604268881299,
+            "ev_per_order": -0.0029265650342220535,
+            "profit_factor": 0.7740586989253496,
+            "sharpe": -0.7934547366004486,
+            "sortino": -0.9969988106621194,
+            "calmar": -0.288722935063867,
+            "mdd": 0.015495105722933,
+            "cvar5_daily": -0.001030150770284683,
+            "alpha": -0.007088387776388595,
+            "daily_mean": -1.7729965649298627e-05,
+            "daily_vol": 0.00035472027097155134,
+            "capital_days": 906,
+            "head5_trade_share": 0.21389740704729573,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0039031255249410107,
+              "upper95": 0.0009336294511381574,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.004021604268881299,
+                "win_rate": 0.4337748344370861,
+                "profit_factor": 0.7740586989253496
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.004521604268881299,
+                "win_rate": 0.4304635761589404,
+                "profit_factor": 0.7499532618671344
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.0050216042688813,
+                "win_rate": 0.4271523178807947,
+                "profit_factor": 0.7266169511996746
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.006021604268881301,
+                "win_rate": 0.40728476821192056,
+                "profit_factor": 0.6822780260908401
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 415,
+              "predicted_mean": 0.8702076196626791,
+              "observed_strict_penetration": 0.727710843373494,
+              "brier": 0.21810771358833236
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8691227090976821,
+            "mean_predicted_ev_per_order": -0.00016976394983644208,
+            "selection_count": 715
+          },
+          "P2": {
+            "offers": 482,
+            "assumed_fills": 235,
+            "penetration_rate": 0.487551867219917,
+            "win_rate": 0.44680851063829785,
+            "mean_profit": 0.03451710803031611,
+            "mean_loss": -0.032747286552959665,
+            "worst_trade": -0.1997464910653558,
+            "best_trade": 0.2459161636856968,
+            "ev_per_fill": -0.0026929825902194293,
+            "ev_per_order": -0.0013129686902522114,
+            "profit_factor": 0.8513438997391071,
+            "sharpe": -0.5776449458861812,
+            "sortino": -0.7196154643604844,
+            "calmar": -0.20275650170482,
+            "mdd": 0.015196442289482026,
+            "cvar5_daily": -0.000977259109062533,
+            "alpha": -0.005507426794262552,
+            "daily_mean": -1.2189638553350946e-05,
+            "daily_vol": 0.00033498867164280267,
+            "capital_days": 705,
+            "head5_trade_share": 0.2545702884924414,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0028065620416780506,
+              "upper95": 0.0014161530779525082,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0026929825902194293,
+                "win_rate": 0.44680851063829785,
+                "profit_factor": 0.8513438997391071
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.00319298259021943,
+                "win_rate": 0.43829787234042555,
+                "profit_factor": 0.8264102072088243
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.0036929825902194302,
+                "win_rate": 0.4340425531914894,
+                "profit_factor": 0.8022522645524279
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0046929825902194315,
+                "win_rate": 0.41702127659574467,
+                "profit_factor": 0.7561422706798153
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 482,
+              "predicted_mean": 0.33698736617291514,
+              "observed_strict_penetration": 0.487551867219917,
+              "brier": 0.27489532361254004
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.3424371144346479,
+            "mean_predicted_ev_per_order": 0.0032802643047093985,
+            "selection_count": 715
+          },
+          "P3": {
+            "offers": 631,
+            "assumed_fills": 85,
+            "penetration_rate": 0.1347068145800317,
+            "win_rate": 0.47058823529411764,
+            "mean_profit": 0.045424638447350056,
+            "mean_loss": -0.043709969328055126,
+            "worst_trade": -0.1972597981752663,
+            "best_trade": 0.16530963093017292,
+            "ev_per_fill": -0.001764271551393866,
+            "ev_per_order": -0.00023765940074243837,
+            "profit_factor": 0.9237585159257554,
+            "sharpe": -0.47972649915367893,
+            "sortino": -0.5929579425380834,
+            "calmar": -0.16623581915750593,
+            "mdd": 0.012496880023243895,
+            "cvar5_daily": -0.0008256685842229345,
+            "alpha": -0.003918376834196661,
+            "daily_mean": -8.215391508414113e-06,
+            "daily_vol": 0.00027185343598039416,
+            "capital_days": 255,
+            "head5_trade_share": 0.3723496925090287,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0019269475767068154,
+              "upper95": 0.0014630258342875388,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.001764271551393866,
+                "win_rate": 0.47058823529411764,
+                "profit_factor": 0.9237585159257554
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0022642715513938668,
+                "win_rate": 0.47058823529411764,
+                "profit_factor": 0.9032580786673161
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.002764271551393867,
+                "win_rate": 0.4588235294117647,
+                "profit_factor": 0.8832188794747842
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.003764271551393868,
+                "win_rate": 0.4470588235294118,
+                "profit_factor": 0.8445276355745062
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 631,
+              "predicted_mean": 0.02318248490926835,
+              "observed_strict_penetration": 0.1347068145800317,
+              "brier": 0.1288239363997725
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.02406642714855655,
+            "mean_predicted_ev_per_order": 0.0006821073687466212,
+            "selection_count": 715
+          },
+          "OPEN": {
+            "offers": 358,
+            "assumed_fills": 358,
+            "penetration_rate": 1.0,
+            "win_rate": 0.40782122905027934,
+            "mean_profit": 0.032923166647098066,
+            "mean_loss": -0.03161797892440557,
+            "worst_trade": -0.1997464910653558,
+            "best_trade": 0.20753995945901038,
+            "ev_per_fill": -0.005296729613121967,
+            "ev_per_order": -0.005296729613121967,
+            "profit_factor": 0.717107871222886,
+            "sharpe": -1.037564558726361,
+            "sortino": -1.3202628540413242,
+            "calmar": -0.28713683238200477,
+            "mdd": 0.02312782907777644,
+            "cvar5_daily": -0.0011978995510545797,
+            "alpha": -0.009537639185475748,
+            "daily_mean": -2.6358894270436505e-05,
+            "daily_vol": 0.0004032852422782845,
+            "capital_days": 1074,
+            "head5_trade_share": 0.16849471303556973,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.005615730298022592,
+              "upper95": 0.0007403757310358078,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.005296729613121967,
+                "win_rate": 0.40782122905027934,
+                "profit_factor": 0.717107871222886
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.005796729613121968,
+                "win_rate": 0.3994413407821229,
+                "profit_factor": 0.6952562939774907
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.006296729613121967,
+                "win_rate": 0.39385474860335196,
+                "profit_factor": 0.6741374104498962
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.007296729613121969,
+                "win_rate": 0.3743016759776536,
+                "profit_factor": 0.6340365717354822
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 358,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 715
+          }
+        },
+        "5": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 715,
+              "candidate_actions": 16857,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.022978236422472948,
+              "date_equal_brier": 0.022978236422472948
+            },
+            "500-700": {
+              "dates": 715,
+              "candidate_actions": 10782,
+              "mean_predicted_penetration": 0.0011229202620666515,
+              "observed_strict_penetration": 0.05234261253551561,
+              "date_equal_brier": 0.052123408112277884
+            },
+            "300-500": {
+              "dates": 715,
+              "candidate_actions": 10377,
+              "mean_predicted_penetration": 0.011652094992685703,
+              "observed_strict_penetration": 0.10184631960974813,
+              "date_equal_brier": 0.09911570193385295
+            },
+            "200-300": {
+              "dates": 715,
+              "candidate_actions": 5033,
+              "mean_predicted_penetration": 0.048245680933365204,
+              "observed_strict_penetration": 0.1973931623931624,
+              "date_equal_brier": 0.1793073151068721
+            },
+            "100-200": {
+              "dates": 715,
+              "candidate_actions": 4985,
+              "mean_predicted_penetration": 0.16462464990699494,
+              "observed_strict_penetration": 0.35575258075258076,
+              "date_equal_brier": 0.26001513151201555
+            },
+            "50-100": {
+              "dates": 715,
+              "candidate_actions": 2484,
+              "mean_predicted_penetration": 0.4023120513031101,
+              "observed_strict_penetration": 0.5358275058275058,
+              "date_equal_brier": 0.26200674948685243
+            },
+            "0-50": {
+              "dates": 715,
+              "candidate_actions": 2793,
+              "mean_predicted_penetration": 0.7186071877035071,
+              "observed_strict_penetration": 0.6953613053613055,
+              "date_equal_brier": 0.21494497051698197
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 74,
+            "assumed_fills": 43,
+            "penetration_rate": 0.581081081081081,
+            "win_rate": 0.46511627906976744,
+            "mean_profit": 0.06922980466259136,
+            "mean_loss": -0.05055481383505449,
+            "worst_trade": -0.12603693181818176,
+            "best_trade": 0.2776916587957923,
+            "ev_per_fill": 0.00515896221036219,
+            "ev_per_order": 0.002997775338453705,
+            "profit_factor": 1.1907833413806679,
+            "sharpe": 0.17437420354884117,
+            "sortino": 0.2452725869648986,
+            "calmar": 0.13654441195256886,
+            "mdd": 0.0053147867973744045,
+            "cvar5_daily": -0.0007050390260409011,
+            "alpha": -0.0011107838589569056,
+            "daily_mean": 2.913876726985918e-06,
+            "daily_vol": 0.00026527065404640207,
+            "capital_days": 215,
+            "head5_trade_share": 0.565949711434616,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0008487584863419724,
+              "upper95": 0.0014929619448321705,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.00515896221036219,
+                "win_rate": 0.46511627906976744,
+                "profit_factor": 1.1907833413806679
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.0046589622103621895,
+                "win_rate": 0.46511627906976744,
+                "profit_factor": 1.1706055324337152
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.004158962210362189,
+                "win_rate": 0.46511627906976744,
+                "profit_factor": 1.150819109032474
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.0031589622103621877,
+                "win_rate": 0.46511627906976744,
+                "profit_factor": 1.112375735742925
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 74,
+              "predicted_mean": 0.2915873050560103,
+              "observed_strict_penetration": 0.581081081081081,
+              "brier": 0.3267553163099114
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.28751102068754486,
+            "mean_predicted_ev_per_order": 0.0002739125916175139,
+            "selection_count": 139
+          },
+          "P1": {
+            "offers": 228,
+            "assumed_fills": 164,
+            "penetration_rate": 0.7192982456140351,
+            "win_rate": 0.4573170731707317,
+            "mean_profit": 0.04416265465413156,
+            "mean_loss": -0.04082491408116812,
+            "worst_trade": -0.26689320248854154,
+            "best_trade": 0.22776383280584955,
+            "ev_per_fill": -0.0019586478912444892,
+            "ev_per_order": -0.0014088519919477904,
+            "profit_factor": 0.9115933505741981,
+            "sharpe": -0.4087217276540845,
+            "sortino": -0.5385842502445414,
+            "calmar": -0.16018774176044073,
+            "mdd": 0.013234025134648775,
+            "cvar5_daily": -0.0009139961162899352,
+            "alpha": -0.004556920131444483,
+            "daily_mean": -8.368548793811005e-06,
+            "daily_vol": 0.00032502943853778563,
+            "capital_days": 820,
+            "head5_trade_share": 0.30544258502214616,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.002641735106204729,
+              "upper95": 0.002306581013675696,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0019586478912444892,
+                "win_rate": 0.4573170731707317,
+                "profit_factor": 0.9115933505741981
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0024586478912444897,
+                "win_rate": 0.45121951219512196,
+                "profit_factor": 0.8903734846911117
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.00295864789124449,
+                "win_rate": 0.4451219512195122,
+                "profit_factor": 0.8696835241428784
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.003958647891244491,
+                "win_rate": 0.4268292682926829,
+                "profit_factor": 0.8298358368552354
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 228,
+              "predicted_mean": 0.8712284201949267,
+              "observed_strict_penetration": 0.7192982456140351,
+              "brier": 0.22459946337840303
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8697669739248929,
+            "mean_predicted_ev_per_order": 0.0004084295221539847,
+            "selection_count": 715
+          },
+          "P2": {
+            "offers": 285,
+            "assumed_fills": 145,
+            "penetration_rate": 0.5087719298245614,
+            "win_rate": 0.496551724137931,
+            "mean_profit": 0.045632196913732735,
+            "mean_loss": -0.04162277448823885,
+            "worst_trade": -0.26158310238283033,
+            "best_trade": 0.23903226990711857,
+            "ev_per_fill": 0.0017038320010159997,
+            "ev_per_order": 0.0008668618952537542,
+            "profit_factor": 1.081309424449608,
+            "sharpe": -0.0550127436801376,
+            "sortino": -0.07469326113841913,
+            "calmar": -0.02565797903352016,
+            "mdd": 0.011323151920507035,
+            "cvar5_daily": -0.0008576798219483503,
+            "alpha": -0.0027113499949612788,
+            "daily_mean": -1.1025148645975332e-06,
+            "daily_vol": 0.00031814230158423837,
+            "capital_days": 725,
+            "head5_trade_share": 0.3225784767386364,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0018901700428181473,
+              "upper95": 0.0030823597355358555,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.0017038320010159997,
+                "win_rate": 0.496551724137931,
+                "profit_factor": 1.081309424449608
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.0012038320010159997,
+                "win_rate": 0.4827586206896552,
+                "profit_factor": 1.0567596904032728
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.0007038320010159987,
+                "win_rate": 0.46206896551724136,
+                "profit_factor": 1.0327766358675516
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0002961679989840021,
+                "win_rate": 0.4482758620689655,
+                "profit_factor": 0.9865487165965343
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 285,
+              "predicted_mean": 0.37348111718146476,
+              "observed_strict_penetration": 0.5087719298245614,
+              "brier": 0.2671949772156567
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.37612798907809086,
+            "mean_predicted_ev_per_order": 0.00402741980217833,
+            "selection_count": 715
+          },
+          "P3": {
+            "offers": 616,
+            "assumed_fills": 33,
+            "penetration_rate": 0.05357142857142857,
+            "win_rate": 0.5757575757575758,
+            "mean_profit": 0.07067579750492492,
+            "mean_loss": -0.08033100025654479,
+            "worst_trade": -0.1853882209089056,
+            "best_trade": 0.2279839145715059,
+            "ev_per_fill": 0.006612307545513529,
+            "ev_per_order": 0.0003542307613667962,
+            "profit_factor": 1.1940241432368968,
+            "sharpe": -0.13609316750781722,
+            "sortino": -0.1833640914362832,
+            "calmar": -0.07427677924344771,
+            "mdd": 0.0067547197153196015,
+            "cvar5_daily": -0.0006677850321789986,
+            "alpha": -0.001985535694349071,
+            "daily_mean": -1.9652060129671215e-06,
+            "daily_vol": 0.00022923030511525665,
+            "capital_days": 165,
+            "head5_trade_share": 0.5246768824733906,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.001169822114808391,
+              "upper95": 0.0019651626821953596,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.006612307545513529,
+                "win_rate": 0.5757575757575758,
+                "profit_factor": 1.1940241432368968
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.006112307545513528,
+                "win_rate": 0.5757575757575758,
+                "profit_factor": 1.178243273321377
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.005612307545513528,
+                "win_rate": 0.5757575757575758,
+                "profit_factor": 1.162656436060881
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.004612307545513527,
+                "win_rate": 0.5757575757575758,
+                "profit_factor": 1.1320507190727234
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 616,
+              "predicted_mean": 0.006716868415118194,
+              "observed_strict_penetration": 0.05357142857142857,
+              "brier": 0.05272339197018003
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.007464946383705402,
+            "mean_predicted_ev_per_order": 0.0002382302646835316,
+            "selection_count": 715
+          },
+          "OPEN": {
+            "offers": 180,
+            "assumed_fills": 180,
+            "penetration_rate": 1.0,
+            "win_rate": 0.4444444444444444,
+            "mean_profit": 0.043416266068296835,
+            "mean_loss": -0.04042800952424716,
+            "worst_trade": -0.2772926537347469,
+            "best_trade": 0.2776916587957923,
+            "ev_per_fill": -0.0031638870386720493,
+            "ev_per_order": -0.0031638870386720493,
+            "profit_factor": 0.8591324001199205,
+            "sharpe": -0.3401187211284753,
+            "sortino": -0.4777801634585936,
+            "calmar": -0.14317405109169717,
+            "mdd": 0.013476688634175837,
+            "cvar5_daily": -0.0009528692534412668,
+            "alpha": -0.004788772458294648,
+            "daily_mean": -7.601314233084045e-06,
+            "daily_vol": 0.000354779419926126,
+            "capital_days": 900,
+            "head5_trade_share": 0.2822706691253126,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.003460351786733742,
+              "upper95": 0.0022734558383716154,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0031638870386720493,
+                "win_rate": 0.4444444444444444,
+                "profit_factor": 0.8591324001199205
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0036638870386720493,
+                "win_rate": 0.4388888888888889,
+                "profit_factor": 0.8388825936268134
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.004163887038672051,
+                "win_rate": 0.43333333333333335,
+                "profit_factor": 0.8191311889781409
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0051638870386720515,
+                "win_rate": 0.4222222222222222,
+                "profit_factor": 0.7811131330689777
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 180,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 715
+          }
+        }
+      }
+    },
+    "5347": {
+      "training_and_test_blocks": [
+        {
+          "year": 2024,
+          "train_n": 448,
+          "train_last_label_exit": "2023-12-15",
+          "test_n": 190,
+          "test_first": "2024-01-02",
+          "test_last": "2024-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2025,
+          "train_n": 638,
+          "train_last_label_exit": "2024-12-17",
+          "test_n": 242,
+          "test_first": "2025-01-02",
+          "test_last": "2025-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2026,
+          "train_n": 880,
+          "train_last_label_exit": "2025-12-16",
+          "test_n": 232,
+          "test_first": "2026-01-02",
+          "test_last": "2026-12-24",
+          "purge_sessions": 10
+        }
+      ],
+      "stocks": "5347",
+      "horizons": {
+        "3": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 664,
+              "candidate_actions": 13242,
+              "mean_predicted_penetration": 0.0016442202731362055,
+              "observed_strict_penetration": 0.02898513634959418,
+              "date_equal_brier": 0.02880535997684446
+            },
+            "500-700": {
+              "dates": 664,
+              "candidate_actions": 8665,
+              "mean_predicted_penetration": 0.007718115995641285,
+              "observed_strict_penetration": 0.06707797484349902,
+              "date_equal_brier": 0.0658485946673402
+            },
+            "300-500": {
+              "dates": 664,
+              "candidate_actions": 8531,
+              "mean_predicted_penetration": 0.04197324965633071,
+              "observed_strict_penetration": 0.13147589528836265,
+              "date_equal_brier": 0.12138879822726412
+            },
+            "200-300": {
+              "dates": 664,
+              "candidate_actions": 4247,
+              "mean_predicted_penetration": 0.12731251756098677,
+              "observed_strict_penetration": 0.253539156626506,
+              "date_equal_brier": 0.2032413946437737
+            },
+            "100-200": {
+              "dates": 664,
+              "candidate_actions": 4066,
+              "mean_predicted_penetration": 0.2666315249390918,
+              "observed_strict_penetration": 0.41377235131000184,
+              "date_equal_brier": 0.2590778605828759
+            },
+            "50-100": {
+              "dates": 664,
+              "candidate_actions": 2049,
+              "mean_predicted_penetration": 0.4608697258525571,
+              "observed_strict_penetration": 0.5795180722891566,
+              "date_equal_brier": 0.2549429605287289
+            },
+            "0-50": {
+              "dates": 664,
+              "candidate_actions": 2334,
+              "mean_predicted_penetration": 0.7303289362103396,
+              "observed_strict_penetration": 0.7128765060240965,
+              "date_equal_brier": 0.2073329911967416
+            },
+            "1000+": {
+              "dates": 1,
+              "candidate_actions": 1,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.0,
+              "date_equal_brier": 0.0
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 1,
+            "assumed_fills": 0,
+            "penetration_rate": 0.0,
+            "win_rate": null,
+            "mean_profit": null,
+            "mean_loss": null,
+            "worst_trade": null,
+            "best_trade": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "profit_factor": null,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "cvar5_daily": 0.0,
+            "alpha": 0.0,
+            "daily_mean": 0.0,
+            "daily_vol": 0.0,
+            "capital_days": 0,
+            "head5_trade_share": null,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": 0.0,
+              "upper95": 0.0,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": null,
+                "win_rate": null,
+                "profit_factor": null
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": null,
+                "win_rate": null,
+                "profit_factor": null
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": null,
+                "win_rate": null,
+                "profit_factor": null
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": null,
+                "win_rate": null,
+                "profit_factor": null
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 1,
+              "predicted_mean": 0.25114102904412317,
+              "observed_strict_penetration": 0.0,
+              "brier": 0.06307181646934111
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.25114102904412317,
+            "mean_predicted_ev_per_order": 0.0002444703365421733,
+            "selection_count": 1
+          },
+          "P1": {
+            "offers": 380,
+            "assumed_fills": 288,
+            "penetration_rate": 0.7578947368421053,
+            "win_rate": 0.3958333333333333,
+            "mean_profit": 0.03830618345901413,
+            "mean_loss": -0.03535687938954197,
+            "worst_trade": -0.1804883841437085,
+            "best_trade": 0.22536725188104612,
+            "ev_per_fill": -0.0061985836786551795,
+            "ev_per_order": -0.004697873945928136,
+            "profit_factor": 0.709823805532654,
+            "sharpe": -1.0910711640022903,
+            "sortino": -1.4301593074691825,
+            "calmar": -0.3357328410320415,
+            "mdd": 0.026760342153529182,
+            "cvar5_daily": -0.0014071551353008898,
+            "alpha": -0.0132318788473215,
+            "daily_mean": -3.56780074891414e-05,
+            "daily_vol": 0.0005190961224434119,
+            "capital_days": 864,
+            "head5_trade_share": 0.17787582932755333,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.004710097331183085,
+              "upper95": 0.00018515532759598837,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0061985836786551795,
+                "win_rate": 0.3958333333333333,
+                "profit_factor": 0.709823805532654
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.00669858367865518,
+                "win_rate": 0.3854166666666667,
+                "profit_factor": 0.6908101359208231
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.00719858367865518,
+                "win_rate": 0.3819444444444444,
+                "profit_factor": 0.6723937644602168
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.008198583678655181,
+                "win_rate": 0.3645833333333333,
+                "profit_factor": 0.6372575125415157
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 380,
+              "predicted_mean": 0.8702561042658126,
+              "observed_strict_penetration": 0.7578947368421053,
+              "brier": 0.1956333733105979
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8699515530557692,
+            "mean_predicted_ev_per_order": 0.0009978902156803132,
+            "selection_count": 664
+          },
+          "P2": {
+            "offers": 464,
+            "assumed_fills": 202,
+            "penetration_rate": 0.4353448275862069,
+            "win_rate": 0.4504950495049505,
+            "mean_profit": 0.042784151259767804,
+            "mean_loss": -0.03994221604769875,
+            "worst_trade": -0.1760319544995712,
+            "best_trade": 0.2377020614963945,
+            "ev_per_fill": -0.002674397112156882,
+            "ev_per_order": -0.0011642849496889874,
+            "profit_factor": 0.8781509552459498,
+            "sharpe": -0.469359769106488,
+            "sortino": -0.6331171680534997,
+            "calmar": -0.20789920593378786,
+            "mdd": 0.016632714022740358,
+            "cvar5_daily": -0.0012730789077765876,
+            "alpha": -0.0070199672510017075,
+            "daily_mean": -1.3639365841207474e-05,
+            "daily_vol": 0.00046130545178801234,
+            "capital_days": 606,
+            "head5_trade_share": 0.21190121114984434,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.002878761980995116,
+              "upper95": 0.0014614772981575328,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.002674397112156882,
+                "win_rate": 0.4504950495049505,
+                "profit_factor": 0.8781509552459498
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0031743971121568825,
+                "win_rate": 0.4504950495049505,
+                "profit_factor": 0.8571584016595797
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.003674397112156883,
+                "win_rate": 0.4504950495049505,
+                "profit_factor": 0.8366785842075187
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.004674397112156884,
+                "win_rate": 0.44554455445544555,
+                "profit_factor": 0.7972173267298281
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 464,
+              "predicted_mean": 0.3058439910181728,
+              "observed_strict_penetration": 0.4353448275862069,
+              "brier": 0.2585826460971489
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.30487053194164904,
+            "mean_predicted_ev_per_order": 0.006211577724283942,
+            "selection_count": 664
+          },
+          "P3": {
+            "offers": 557,
+            "assumed_fills": 107,
+            "penetration_rate": 0.19210053859964094,
+            "win_rate": 0.4485981308411215,
+            "mean_profit": 0.04636839053647296,
+            "mean_loss": -0.04353059232017131,
+            "worst_trade": -0.1493182650073206,
+            "best_trade": 0.17272951179550877,
+            "ev_per_fill": -0.0032020766461626645,
+            "ev_per_order": -0.0006151206483651797,
+            "profit_factor": 0.8665959813088872,
+            "sharpe": -0.339482020249799,
+            "sortino": -0.44992945894952907,
+            "calmar": -0.16255034667332016,
+            "mdd": 0.011115308656677647,
+            "cvar5_daily": -0.0009427745553600018,
+            "alpha": -0.004183912381245085,
+            "daily_mean": -7.1209170344161266e-06,
+            "daily_vol": 0.0003329809731765869,
+            "capital_days": 321,
+            "head5_trade_share": 0.3006803249131378,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0023030750700613932,
+              "upper95": 0.0012978167580085362,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0032020766461626645,
+                "win_rate": 0.4485981308411215,
+                "profit_factor": 0.8665959813088872
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.003702076646162665,
+                "win_rate": 0.4392523364485981,
+                "profit_factor": 0.8475346588838879
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.004202076646162666,
+                "win_rate": 0.4392523364485981,
+                "profit_factor": 0.8289182455973111
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.005202076646162667,
+                "win_rate": 0.42990654205607476,
+                "profit_factor": 0.7929790174964425
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 557,
+              "predicted_mean": 0.10626219318250295,
+              "observed_strict_penetration": 0.19210053859964094,
+              "brier": 0.16492556592160612
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.10304059553407947,
+            "mean_predicted_ev_per_order": 0.003972872977706992,
+            "selection_count": 664
+          },
+          "OPEN": {
+            "offers": 333,
+            "assumed_fills": 333,
+            "penetration_rate": 1.0,
+            "win_rate": 0.3933933933933934,
+            "mean_profit": 0.03816172356540903,
+            "mean_loss": -0.03702955403412194,
+            "worst_trade": -0.1804883841437085,
+            "best_trade": 0.16058137284228668,
+            "ev_per_fill": -0.007449802185657804,
+            "ev_per_order": -0.007449802185657804,
+            "profit_factor": 0.6683430339893742,
+            "sharpe": -1.3731434573552839,
+            "sortino": -1.752899276882043,
+            "calmar": -0.3383346897826953,
+            "mdd": 0.03735292255198497,
+            "cvar5_daily": -0.001586442729354235,
+            "alpha": -0.017165987296087544,
+            "daily_mean": -5.029938361651808e-05,
+            "daily_vol": 0.0005814963881725468,
+            "capital_days": 999,
+            "head5_trade_share": 0.1418228401634433,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.006090730079882546,
+              "upper95": -0.0005311177758842505,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.007449802185657804,
+                "win_rate": 0.3933933933933934,
+                "profit_factor": 0.6683430339893742
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.007949802185657806,
+                "win_rate": 0.39039039039039036,
+                "profit_factor": 0.6508129587103316
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.008449802185657806,
+                "win_rate": 0.38738738738738737,
+                "profit_factor": 0.6337731999574122
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.009449802185657807,
+                "win_rate": 0.37237237237237236,
+                "profit_factor": 0.6011631752722628
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 333,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 664
+          }
+        },
+        "5": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 664,
+              "candidate_actions": 13242,
+              "mean_predicted_penetration": 0.0016442202731362055,
+              "observed_strict_penetration": 0.02898513634959418,
+              "date_equal_brier": 0.02880535997684446
+            },
+            "500-700": {
+              "dates": 664,
+              "candidate_actions": 8665,
+              "mean_predicted_penetration": 0.007718115995641285,
+              "observed_strict_penetration": 0.06707797484349902,
+              "date_equal_brier": 0.0658485946673402
+            },
+            "300-500": {
+              "dates": 664,
+              "candidate_actions": 8531,
+              "mean_predicted_penetration": 0.04197324965633071,
+              "observed_strict_penetration": 0.13147589528836265,
+              "date_equal_brier": 0.12138879822726412
+            },
+            "200-300": {
+              "dates": 664,
+              "candidate_actions": 4247,
+              "mean_predicted_penetration": 0.12731251756098677,
+              "observed_strict_penetration": 0.253539156626506,
+              "date_equal_brier": 0.2032413946437737
+            },
+            "100-200": {
+              "dates": 664,
+              "candidate_actions": 4066,
+              "mean_predicted_penetration": 0.2666315249390918,
+              "observed_strict_penetration": 0.41377235131000184,
+              "date_equal_brier": 0.2590778605828759
+            },
+            "50-100": {
+              "dates": 664,
+              "candidate_actions": 2049,
+              "mean_predicted_penetration": 0.4608697258525571,
+              "observed_strict_penetration": 0.5795180722891566,
+              "date_equal_brier": 0.2549429605287289
+            },
+            "0-50": {
+              "dates": 664,
+              "candidate_actions": 2334,
+              "mean_predicted_penetration": 0.7303289362103396,
+              "observed_strict_penetration": 0.7128765060240965,
+              "date_equal_brier": 0.2073329911967416
+            },
+            "1000+": {
+              "dates": 1,
+              "candidate_actions": 1,
+              "mean_predicted_penetration": 0.0,
+              "observed_strict_penetration": 0.0,
+              "date_equal_brier": 0.0
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 41,
+            "assumed_fills": 22,
+            "penetration_rate": 0.5365853658536586,
+            "win_rate": 0.5454545454545454,
+            "mean_profit": 0.08460383081453599,
+            "mean_loss": -0.07341259384139898,
+            "worst_trade": -0.21640719808605802,
+            "best_trade": 0.19198084369268398,
+            "ev_per_fill": 0.012778183243656456,
+            "ev_per_order": 0.006856586130742489,
+            "profit_factor": 1.3829316152045732,
+            "sharpe": 0.15798660526318864,
+            "sortino": 0.22575049387559193,
+            "calmar": 0.12210262899780595,
+            "mdd": 0.004224832520408173,
+            "cvar5_daily": -0.0005159622452845079,
+            "alpha": -0.0006675137119841205,
+            "daily_mean": 2.0681115604735776e-06,
+            "daily_vol": 0.00020780402984552497,
+            "capital_days": 110,
+            "head5_trade_share": 0.700313140183944,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.000582283117345453,
+              "upper95": 0.0012695650567347702,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.012778183243656456,
+                "win_rate": 0.5454545454545454,
+                "profit_factor": 1.3829316152045732
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.012278183243656456,
+                "win_rate": 0.5454545454545454,
+                "profit_factor": 1.3654587362203303
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.011778183243656455,
+                "win_rate": 0.5454545454545454,
+                "profit_factor": 1.3482206680131639
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.010778183243656455,
+                "win_rate": 0.5454545454545454,
+                "profit_factor": 1.3144302818427538
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 41,
+              "predicted_mean": 0.3341573006173714,
+              "observed_strict_penetration": 0.5365853658536586,
+              "brier": 0.290838104531333
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.3341417498269569,
+            "mean_predicted_ev_per_order": 0.00038396841935959885,
+            "selection_count": 56
+          },
+          "P1": {
+            "offers": 212,
+            "assumed_fills": 154,
+            "penetration_rate": 0.7264150943396226,
+            "win_rate": 0.44805194805194803,
+            "mean_profit": 0.047713049644498386,
+            "mean_loss": -0.05219377930158795,
+            "worst_trade": -0.2323589824616843,
+            "best_trade": 0.17401296641978292,
+            "ev_per_fill": -0.007430329968601216,
+            "ev_per_order": -0.005397503845115978,
+            "profit_factor": 0.7420763590928153,
+            "sharpe": -0.9552617815951253,
+            "sortino": -1.2185173347286582,
+            "calmar": -0.31824259846047653,
+            "mdd": 0.02247979970124514,
+            "cvar5_daily": -0.001321381704592713,
+            "alpha": -0.011159083585876098,
+            "daily_mean": -2.837954635712656e-05,
+            "daily_vol": 0.00047161033820324933,
+            "capital_days": 770,
+            "head5_trade_share": 0.24987010878076688,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0037113810422585987,
+              "upper95": 0.0008515390190551008,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.007430329968601216,
+                "win_rate": 0.44805194805194803,
+                "profit_factor": 0.7420763590928153
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.007930329968601216,
+                "win_rate": 0.44805194805194803,
+                "profit_factor": 0.7273322936113674
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.008430329968601217,
+                "win_rate": 0.44155844155844154,
+                "profit_factor": 0.7128943535789728
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.009430329968601218,
+                "win_rate": 0.44155844155844154,
+                "profit_factor": 0.684832079496996
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 212,
+              "predicted_mean": 0.870263578651553,
+              "observed_strict_penetration": 0.7264150943396226,
+              "brier": 0.21884488206654154
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8699515530557692,
+            "mean_predicted_ev_per_order": 0.0005740700531226233,
+            "selection_count": 664
+          },
+          "P2": {
+            "offers": 297,
+            "assumed_fills": 124,
+            "penetration_rate": 0.4175084175084175,
+            "win_rate": 0.4838709677419355,
+            "mean_profit": 0.044019313749650145,
+            "mean_loss": -0.05434144316980605,
+            "worst_trade": -0.2323589824616843,
+            "best_trade": 0.18694328217667655,
+            "ev_per_fill": -0.006747528531359503,
+            "ev_per_order": -0.0028171499592208027,
+            "profit_factor": 0.7594223530527613,
+            "sharpe": -0.7100655386841043,
+            "sortino": -0.9151442992392572,
+            "calmar": -0.29751440476174223,
+            "mdd": 0.017092980724184303,
+            "cvar5_daily": -0.0012585631058688281,
+            "alpha": -0.00904380777711582,
+            "daily_mean": -2.013031099132166e-05,
+            "daily_vol": 0.00045004124658235163,
+            "capital_days": 620,
+            "head5_trade_share": 0.3145972616720894,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0032718242501111276,
+              "upper95": 0.001081679423112093,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.006747528531359503,
+                "win_rate": 0.4838709677419355,
+                "profit_factor": 0.7594223530527613
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.007247528531359503,
+                "win_rate": 0.46774193548387094,
+                "profit_factor": 0.7439755089440407
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.007747528531359504,
+                "win_rate": 0.4596774193548387,
+                "profit_factor": 0.7288814990275466
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.008747528531359506,
+                "win_rate": 0.45161290322580644,
+                "profit_factor": 0.6996187140611987
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 297,
+              "predicted_mean": 0.32047728505569834,
+              "observed_strict_penetration": 0.4175084175084175,
+              "brier": 0.24261949693910181
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.3244340972348872,
+            "mean_predicted_ev_per_order": 0.006316721009957566,
+            "selection_count": 664
+          },
+          "P3": {
+            "offers": 458,
+            "assumed_fills": 69,
+            "penetration_rate": 0.15065502183406113,
+            "win_rate": 0.463768115942029,
+            "mean_profit": 0.0484284544303513,
+            "mean_loss": -0.052509162762018204,
+            "worst_trade": -0.1823411506762086,
+            "best_trade": 0.20688452247019518,
+            "ev_per_fill": -0.005697514209035241,
+            "ev_per_order": -0.0008583591275620778,
+            "profit_factor": 0.7976525713492488,
+            "sharpe": -0.3690263843310308,
+            "sortino": -0.49413185929236186,
+            "calmar": -0.2547032858372252,
+            "mdd": 0.008049999965028753,
+            "cvar5_daily": -0.0009831260853552688,
+            "alpha": -0.004841135241290125,
+            "daily_mean": -8.084278091052264e-06,
+            "daily_vol": 0.0003477635789731316,
+            "capital_days": 345,
+            "head5_trade_share": 0.47173635468328134,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0017855642930586911,
+              "upper95": 0.0007661872272381353,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.005697514209035241,
+                "win_rate": 0.463768115942029,
+                "profit_factor": 0.7976525713492488
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.006197514209035242,
+                "win_rate": 0.4492753623188406,
+                "profit_factor": 0.782007962075806
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.006697514209035242,
+                "win_rate": 0.4492753623188406,
+                "profit_factor": 0.7666807503191844
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.007697514209035243,
+                "win_rate": 0.4492753623188406,
+                "profit_factor": 0.7368918976936323
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 458,
+              "predicted_mean": 0.09390851713653255,
+              "observed_strict_penetration": 0.15065502183406113,
+              "brier": 0.13377237115400684
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.08657155335644613,
+            "mean_predicted_ev_per_order": 0.0035945308690551216,
+            "selection_count": 664
+          },
+          "OPEN": {
+            "offers": 167,
+            "assumed_fills": 167,
+            "penetration_rate": 1.0,
+            "win_rate": 0.4550898203592814,
+            "mean_profit": 0.046602448714565155,
+            "mean_loss": -0.04703413477669762,
+            "worst_trade": -0.16713878133278992,
+            "best_trade": 0.1673799334284356,
+            "ev_per_fill": -0.004421078816601987,
+            "ev_per_order": -0.004421078816601987,
+            "profit_factor": 0.8274995720397561,
+            "sharpe": -0.5775635706341266,
+            "sortino": -0.775066441392664,
+            "calmar": -0.285817223268387,
+            "mdd": 0.016089394939374446,
+            "cvar5_daily": -0.0013335837139855388,
+            "alpha": -0.008836229415898476,
+            "daily_mean": -1.8165942199329295e-05,
+            "daily_vol": 0.0004992963666786969,
+            "capital_days": 835,
+            "head5_trade_share": 0.21420988958657014,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0030793846956293455,
+              "upper95": 0.0013943755615831816,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.004421078816601987,
+                "win_rate": 0.4550898203592814,
+                "profit_factor": 0.8274995720397561
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.004921078816601987,
+                "win_rate": 0.4431137724550898,
+                "profit_factor": 0.8100450928236341
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.005421078816601988,
+                "win_rate": 0.4311377245508982,
+                "profit_factor": 0.793013220701141
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.0064210788166019885,
+                "win_rate": 0.41916167664670656,
+                "profit_factor": 0.7600708637350294
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 167,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 664
+          }
+        }
+      }
+    },
+    "6770": {
+      "training_and_test_blocks": [
+        {
+          "year": 2024,
+          "train_n": 447,
+          "train_last_label_exit": "2023-12-15",
+          "test_n": 242,
+          "test_first": "2024-01-02",
+          "test_last": "2024-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2025,
+          "train_n": 689,
+          "train_last_label_exit": "2024-12-17",
+          "test_n": 243,
+          "test_first": "2025-01-02",
+          "test_last": "2025-12-31",
+          "purge_sessions": 10
+        },
+        {
+          "year": 2026,
+          "train_n": 932,
+          "train_last_label_exit": "2025-12-16",
+          "test_n": 232,
+          "test_first": "2026-01-02",
+          "test_last": "2026-12-24",
+          "purge_sessions": 10
+        }
+      ],
+      "stocks": "6770",
+      "horizons": {
+        "3": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 717,
+              "candidate_actions": 11651,
+              "mean_predicted_penetration": 0.0013909429982102788,
+              "observed_strict_penetration": 0.04051500777704425,
+              "date_equal_brier": 0.04022015495333984
+            },
+            "500-700": {
+              "dates": 717,
+              "candidate_actions": 7592,
+              "mean_predicted_penetration": 0.0063682851574296305,
+              "observed_strict_penetration": 0.08316686640585237,
+              "date_equal_brier": 0.08112030648380032
+            },
+            "300-500": {
+              "dates": 717,
+              "candidate_actions": 7484,
+              "mean_predicted_penetration": 0.032936232837253505,
+              "observed_strict_penetration": 0.16724607711142161,
+              "date_equal_brier": 0.15339027671726224
+            },
+            "200-300": {
+              "dates": 717,
+              "candidate_actions": 3724,
+              "mean_predicted_penetration": 0.09904777490225802,
+              "observed_strict_penetration": 0.29467025303845384,
+              "date_equal_brier": 0.24016147020278256
+            },
+            "100-200": {
+              "dates": 717,
+              "candidate_actions": 3687,
+              "mean_predicted_penetration": 0.21761252501891046,
+              "observed_strict_penetration": 0.45545704102189455,
+              "date_equal_brier": 0.2972633126222298
+            },
+            "50-100": {
+              "dates": 717,
+              "candidate_actions": 1907,
+              "mean_predicted_penetration": 0.40069997944603214,
+              "observed_strict_penetration": 0.6032078103207811,
+              "date_equal_brier": 0.2776947412102505
+            },
+            "0-50": {
+              "dates": 717,
+              "candidate_actions": 2176,
+              "mean_predicted_penetration": 0.6954224969755849,
+              "observed_strict_penetration": 0.7125755462575546,
+              "date_equal_brier": 0.21367120357430122
+            },
+            "1000+": {
+              "dates": 6,
+              "candidate_actions": 6,
+              "mean_predicted_penetration": 0.00010152647488266939,
+              "observed_strict_penetration": 0.0,
+              "date_equal_brier": 6.184575061260781e-08
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 2,
+            "assumed_fills": 1,
+            "penetration_rate": 0.5,
+            "win_rate": 0.0,
+            "mean_profit": null,
+            "mean_loss": -0.054839957337583956,
+            "worst_trade": -0.054839957337583956,
+            "best_trade": -0.054839957337583956,
+            "ev_per_fill": -0.054839957337583956,
+            "ev_per_order": -0.027419978668791978,
+            "profit_factor": 0.0,
+            "sharpe": -0.6573159605653526,
+            "sortino": -0.6635238455365459,
+            "calmar": -0.31066126342207473,
+            "mdd": 0.0005257695579425903,
+            "cvar5_daily": -1.4211378720905697e-05,
+            "alpha": -0.00017026407362073412,
+            "daily_mean": -6.480900452540937e-07,
+            "daily_vol": 1.565169741605672e-05,
+            "capital_days": 3,
+            "head5_trade_share": null,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00022786685874342364,
+              "upper95": 0.0,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.054839957337583956,
+                "win_rate": 0.0,
+                "profit_factor": 0.0
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.055339957337583956,
+                "win_rate": 0.0,
+                "profit_factor": 0.0
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.055839957337583956,
+                "win_rate": 0.0,
+                "profit_factor": 0.0
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.05683995733758396,
+                "win_rate": 0.0,
+                "profit_factor": 0.0
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 2,
+              "predicted_mean": 0.29116898097150423,
+              "observed_strict_penetration": 0.5,
+              "brier": 0.28706226545396435
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.29116898097150423,
+            "mean_predicted_ev_per_order": 0.0004595253427667957,
+            "selection_count": 2
+          },
+          "P1": {
+            "offers": 411,
+            "assumed_fills": 307,
+            "penetration_rate": 0.7469586374695864,
+            "win_rate": 0.36807817589576547,
+            "mean_profit": 0.05328527440190208,
+            "mean_loss": -0.04265304684728391,
+            "worst_trade": -0.18660031124367782,
+            "best_trade": 0.24870430516204833,
+            "ev_per_fill": -0.007340244563381573,
+            "ev_per_order": -0.005482859077757039,
+            "profit_factor": 0.7276689779846266,
+            "sharpe": -1.0203561224245505,
+            "sortino": -1.3162205042155928,
+            "calmar": -0.32128870918508173,
+            "mdd": 0.011529078362371381,
+            "cvar5_daily": -0.000634805847200263,
+            "alpha": -0.005390480579780037,
+            "daily_mean": -1.4700121598106153e-05,
+            "daily_vol": 0.00022870171582005182,
+            "capital_days": 921,
+            "head5_trade_share": 0.1832404147312746,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0065195530033213146,
+              "upper95": 0.0009531749784617579,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.007340244563381573,
+                "win_rate": 0.36807817589576547,
+                "profit_factor": 0.7276689779846266
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.007840244563381574,
+                "win_rate": 0.36482084690553745,
+                "profit_factor": 0.7124932150599154
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.008340244563381574,
+                "win_rate": 0.3550488599348534,
+                "profit_factor": 0.6977164328105327
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.009340244563381575,
+                "win_rate": 0.34527687296416937,
+                "profit_factor": 0.6692410451597681
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 411,
+              "predicted_mean": 0.8583536105231654,
+              "observed_strict_penetration": 0.7469586374695864,
+              "brier": 0.20007103513693927
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8576484648675718,
+            "mean_predicted_ev_per_order": -0.001630433618217857,
+            "selection_count": 717
+          },
+          "P2": {
+            "offers": 481,
+            "assumed_fills": 237,
+            "penetration_rate": 0.49272349272349275,
+            "win_rate": 0.3755274261603376,
+            "mean_profit": 0.051782001723450086,
+            "mean_loss": -0.04221173059091088,
+            "worst_trade": -0.17589961732389503,
+            "best_trade": 0.23031233182515787,
+            "ev_per_fill": -0.006914506219695157,
+            "ev_per_order": -0.0034069396550265117,
+            "profit_factor": 0.7376901225362144,
+            "sharpe": -0.8549746344321618,
+            "sortino": -1.0910198153884312,
+            "calmar": -0.27752197897569275,
+            "mdd": 0.010069831276779073,
+            "cvar5_daily": -0.000588701468814152,
+            "alpha": -0.004356235466384892,
+            "daily_mean": -1.1083992796562017e-05,
+            "daily_vol": 0.00020579900707448138,
+            "capital_days": 711,
+            "head5_trade_share": 0.22474111575836103,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.004898988111312655,
+              "upper95": 0.0008207677883641648,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.006914506219695157,
+                "win_rate": 0.3755274261603376,
+                "profit_factor": 0.7376901225362144
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0074145062196951566,
+                "win_rate": 0.37130801687763715,
+                "profit_factor": 0.7220203580798471
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.007914506219695158,
+                "win_rate": 0.3628691983122363,
+                "profit_factor": 0.7067696773806627
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.008914506219695157,
+                "win_rate": 0.350210970464135,
+                "profit_factor": 0.6774279126544348
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 481,
+              "predicted_mean": 0.28111677972624144,
+              "observed_strict_penetration": 0.49272349272349275,
+              "brier": 0.28967806990557765
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.28373575496162906,
+            "mean_predicted_ev_per_order": 0.003612557936984727,
+            "selection_count": 717
+          },
+          "P3": {
+            "offers": 607,
+            "assumed_fills": 111,
+            "penetration_rate": 0.1828665568369028,
+            "win_rate": 0.4594594594594595,
+            "mean_profit": 0.04877434485657071,
+            "mean_loss": -0.059105868281472976,
+            "worst_trade": -0.180633283343697,
+            "best_trade": 0.1926143261837312,
+            "ev_per_fill": -0.009006798566863063,
+            "ev_per_order": -0.0016470422420457992,
+            "profit_factor": 0.7133111414042065,
+            "sharpe": -0.9821718754258177,
+            "sortino": -1.2131127088301692,
+            "calmar": -0.25889045466446364,
+            "mdd": 0.009652650100191007,
+            "cvar5_daily": -0.0004996946824975984,
+            "alpha": -0.003714340408011906,
+            "daily_mean": -9.916117758578445e-06,
+            "daily_vol": 0.00016027081746189544,
+            "capital_days": 333,
+            "head5_trade_share": 0.2968580637081975,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0031923318049614444,
+              "upper95": 0.0007209331568646053,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.009006798566863063,
+                "win_rate": 0.4594594594594595,
+                "profit_factor": 0.7133111414042065
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.00950679856686306,
+                "win_rate": 0.4594594594594595,
+                "profit_factor": 0.6999770353468372
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.010006798566863062,
+                "win_rate": 0.4594594594594595,
+                "profit_factor": 0.686868469416057
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.011006798566863065,
+                "win_rate": 0.44144144144144143,
+                "profit_factor": 0.6613985908273216
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 607,
+              "predicted_mean": 0.05265414042068253,
+              "observed_strict_penetration": 0.1828665568369028,
+              "brier": 0.16115618585386296
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.05491172676723641,
+            "mean_predicted_ev_per_order": 0.002117348133517443,
+            "selection_count": 717
+          },
+          "OPEN": {
+            "offers": 359,
+            "assumed_fills": 359,
+            "penetration_rate": 1.0,
+            "win_rate": 0.39275766016713093,
+            "mean_profit": 0.04847928604624894,
+            "mean_loss": -0.04432412746573516,
+            "worst_trade": -0.1915166429219013,
+            "best_trade": 0.2085837918273843,
+            "ev_per_fill": -0.007874875919245588,
+            "ev_per_order": -0.007874875919245588,
+            "profit_factor": 0.7074221262909894,
+            "sharpe": -1.0592394421386744,
+            "sortino": -1.4006324874901979,
+            "calmar": -0.3360364011810208,
+            "mdd": 0.01394117483547297,
+            "cvar5_daily": -0.0007805715019916706,
+            "alpha": -0.006765733083721575,
+            "daily_mean": -1.8594975621328386e-05,
+            "daily_vol": 0.0002786773934513446,
+            "capital_days": 1077,
+            "head5_trade_share": 0.1416419627622562,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00740290357104286,
+              "upper95": -4.316503651888252e-05,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.007874875919245588,
+                "win_rate": 0.39275766016713093,
+                "profit_factor": 0.7074221262909894
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.008374875919245585,
+                "win_rate": 0.38440111420612816,
+                "profit_factor": 0.6923522157246782
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.008874875919245585,
+                "win_rate": 0.38440111420612816,
+                "profit_factor": 0.6776299153998274
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.009874875919245588,
+                "win_rate": 0.3649025069637883,
+                "profit_factor": 0.6492554118646627
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 359,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 717
+          }
+        },
+        "5": {
+          "penetration_probability_by_discount_band": {
+            "700-1000": {
+              "dates": 717,
+              "candidate_actions": 11651,
+              "mean_predicted_penetration": 0.0013909429982102788,
+              "observed_strict_penetration": 0.04051500777704425,
+              "date_equal_brier": 0.04022015495333984
+            },
+            "500-700": {
+              "dates": 717,
+              "candidate_actions": 7592,
+              "mean_predicted_penetration": 0.0063682851574296305,
+              "observed_strict_penetration": 0.08316686640585237,
+              "date_equal_brier": 0.08112030648380032
+            },
+            "300-500": {
+              "dates": 717,
+              "candidate_actions": 7484,
+              "mean_predicted_penetration": 0.032936232837253505,
+              "observed_strict_penetration": 0.16724607711142161,
+              "date_equal_brier": 0.15339027671726224
+            },
+            "200-300": {
+              "dates": 717,
+              "candidate_actions": 3724,
+              "mean_predicted_penetration": 0.09904777490225802,
+              "observed_strict_penetration": 0.29467025303845384,
+              "date_equal_brier": 0.24016147020278256
+            },
+            "100-200": {
+              "dates": 717,
+              "candidate_actions": 3687,
+              "mean_predicted_penetration": 0.21761252501891046,
+              "observed_strict_penetration": 0.45545704102189455,
+              "date_equal_brier": 0.2972633126222298
+            },
+            "50-100": {
+              "dates": 717,
+              "candidate_actions": 1907,
+              "mean_predicted_penetration": 0.40069997944603214,
+              "observed_strict_penetration": 0.6032078103207811,
+              "date_equal_brier": 0.2776947412102505
+            },
+            "0-50": {
+              "dates": 717,
+              "candidate_actions": 2176,
+              "mean_predicted_penetration": 0.6954224969755849,
+              "observed_strict_penetration": 0.7125755462575546,
+              "date_equal_brier": 0.21367120357430122
+            },
+            "1000+": {
+              "dates": 6,
+              "candidate_actions": 6,
+              "mean_predicted_penetration": 0.00010152647488266939,
+              "observed_strict_penetration": 0.0,
+              "date_equal_brier": 6.184575061260781e-08
+            }
+          },
+          "NO_TRADE": {
+            "offers": 0,
+            "assumed_fills": 0,
+            "penetration_rate": null,
+            "win_rate": null,
+            "ev_per_fill": null,
+            "ev_per_order": 0.0,
+            "sharpe": null,
+            "sortino": null,
+            "calmar": null,
+            "mdd": 0.0,
+            "alpha": 0.0,
+            "capital_days": 0,
+            "selection_count": 0,
+            "label": "cash_baseline_not_hedge_evidence"
+          },
+          "P0": {
+            "offers": 18,
+            "assumed_fills": 11,
+            "penetration_rate": 0.6111111111111112,
+            "win_rate": 0.45454545454545453,
+            "mean_profit": 0.1044314236940517,
+            "mean_loss": -0.05482959578966349,
+            "worst_trade": -0.09272738031836203,
+            "best_trade": 0.3690604976283598,
+            "ev_per_fill": 0.01756177670293432,
+            "ev_per_order": 0.010732196874015418,
+            "profit_factor": 1.5872118909203408,
+            "sharpe": 0.15224484999038115,
+            "sortino": 0.24375366543238153,
+            "calmar": 0.1303511178711623,
+            "mdd": 0.0015690524977149956,
+            "cvar5_daily": -0.00016858244032143819,
+            "alpha": -9.65000901688595e-05,
+            "daily_mean": 8.151419110213702e-07,
+            "daily_vol": 8.499451166688705e-05,
+            "capital_days": 55,
+            "head5_trade_share": 1.0,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0004223237708528461,
+              "upper95": 0.0014167037852190615,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": 0.01756177670293432,
+                "win_rate": 0.45454545454545453,
+                "profit_factor": 1.5872118909203408
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": 0.01706177670293432,
+                "win_rate": 0.45454545454545453,
+                "profit_factor": 1.5653380168235969
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": 0.01656177670293432,
+                "win_rate": 0.45454545454545453,
+                "profit_factor": 1.543855939833519
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": 0.01556177670293432,
+                "win_rate": 0.45454545454545453,
+                "profit_factor": 1.5020258117086376
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 18,
+              "predicted_mean": 0.2920962259896771,
+              "observed_strict_penetration": 0.6111111111111112,
+              "brier": 0.34181677567448543
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.2930682892371572,
+            "mean_predicted_ev_per_order": 0.0007793910888045359,
+            "selection_count": 25
+          },
+          "P1": {
+            "offers": 219,
+            "assumed_fills": 166,
+            "penetration_rate": 0.7579908675799086,
+            "win_rate": 0.37349397590361444,
+            "mean_profit": 0.08700677064370348,
+            "mean_loss": -0.05341694285895704,
+            "worst_trade": -0.26207038545818195,
+            "best_trade": 0.42415866215189,
+            "ev_per_fill": -0.0009695317916983081,
+            "ev_per_order": -0.0007348962439357038,
+            "profit_factor": 0.9710293810266574,
+            "sharpe": -0.19276326631154228,
+            "sortino": -0.27348187891536835,
+            "calmar": -0.11363621080516947,
+            "mdd": 0.006253668112700783,
+            "cvar5_daily": -0.0006001569153818082,
+            "alpha": -0.0025838910701053456,
+            "daily_mean": -2.7945660737496093e-06,
+            "daily_vol": 0.0002301390818371996,
+            "capital_days": 830,
+            "head5_trade_share": 0.2774517696362211,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0031055114983590784,
+              "upper95": 0.003354190088694806,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.0009695317916983081,
+                "win_rate": 0.37349397590361444,
+                "profit_factor": 0.9710293810266574
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.0014695317916983092,
+                "win_rate": 0.37349397590361444,
+                "profit_factor": 0.9564960716059041
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.0019695317916983103,
+                "win_rate": 0.3674698795180723,
+                "profit_factor": 0.9422334240525052
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.002969531791698311,
+                "win_rate": 0.3614457831325301,
+                "profit_factor": 0.914494976567288
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 219,
+              "predicted_mean": 0.8593186970694897,
+              "observed_strict_penetration": 0.7579908675799086,
+              "brier": 0.1929411747367608
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.8576484648675718,
+            "mean_predicted_ev_per_order": -0.003339446932909808,
+            "selection_count": 717
+          },
+          "P2": {
+            "offers": 301,
+            "assumed_fills": 140,
+            "penetration_rate": 0.46511627906976744,
+            "win_rate": 0.36428571428571427,
+            "mean_profit": 0.07580554025260687,
+            "mean_loss": -0.054901799038582375,
+            "worst_trade": -0.23149662725304165,
+            "best_trade": 0.3997146932952924,
+            "ev_per_fill": -0.007286982582506301,
+            "ev_per_order": -0.0033892942244215353,
+            "profit_factor": 0.7912150524820988,
+            "sharpe": -0.5714210993634812,
+            "sortino": -0.7657448922941655,
+            "calmar": -0.26942943494406396,
+            "mdd": 0.007247201601321418,
+            "cvar5_daily": -0.000598531024388695,
+            "alpha": -0.0036324451326421024,
+            "daily_mean": -7.732950242003642e-06,
+            "daily_vol": 0.00021482717313695942,
+            "capital_days": 700,
+            "head5_trade_share": 0.37433432371803166,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.003985999098108,
+              "upper95": 0.0015684105847676613,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.007286982582506301,
+                "win_rate": 0.36428571428571427,
+                "profit_factor": 0.7912150524820988
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.007786982582506303,
+                "win_rate": 0.36428571428571427,
+                "profit_factor": 0.778902737863965
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.008286982582506302,
+                "win_rate": 0.36428571428571427,
+                "profit_factor": 0.766810672232982
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.009286982582506303,
+                "win_rate": 0.35,
+                "profit_factor": 0.74331160072099
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 301,
+              "predicted_mean": 0.22898283089854427,
+              "observed_strict_penetration": 0.46511627906976744,
+              "brier": 0.2943374918258649
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.23928158996836912,
+            "mean_predicted_ev_per_order": 0.0032432810691698584,
+            "selection_count": 717
+          },
+          "P3": {
+            "offers": 556,
+            "assumed_fills": 55,
+            "penetration_rate": 0.09892086330935251,
+            "win_rate": 0.4,
+            "mean_profit": 0.07375824560637337,
+            "mean_loss": -0.06949516935752847,
+            "worst_trade": -0.2205561700110602,
+            "best_trade": 0.3690604976283598,
+            "ev_per_fill": -0.012193803371967736,
+            "ev_per_order": -0.0012062215565795422,
+            "profit_factor": 0.7075623268807155,
+            "sharpe": -0.7813596148750337,
+            "sortino": -0.9700636901971953,
+            "calmar": -0.2747848387997734,
+            "mdd": 0.006824749535718433,
+            "cvar5_daily": -0.0004808726245901724,
+            "alpha": -0.0030877540854334193,
+            "daily_mean": -7.437373499935762e-06,
+            "daily_vol": 0.00015110154387602324,
+            "capital_days": 275,
+            "head5_trade_share": 0.5151315693599287,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.0024658848016824377,
+              "upper95": 0.000727527220067009,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.012193803371967736,
+                "win_rate": 0.4,
+                "profit_factor": 0.7075623268807155
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.012693803371967731,
+                "win_rate": 0.38181818181818183,
+                "profit_factor": 0.6977735887706353
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.013193803371967737,
+                "win_rate": 0.38181818181818183,
+                "profit_factor": 0.6881639468756663
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.014193803371967737,
+                "win_rate": 0.38181818181818183,
+                "profit_factor": 0.6693598097414434
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 556,
+              "predicted_mean": 0.019210415697727412,
+              "observed_strict_penetration": 0.09892086330935251,
+              "brier": 0.09233422304147644
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "mean_predicted_penetration": 0.022920757875815812,
+            "mean_predicted_ev_per_order": 0.0013881571250441388,
+            "selection_count": 717
+          },
+          "OPEN": {
+            "offers": 180,
+            "assumed_fills": 180,
+            "penetration_rate": 1.0,
+            "win_rate": 0.36666666666666664,
+            "mean_profit": 0.07704513447336292,
+            "mean_loss": -0.05739868151771801,
+            "worst_trade": -0.26423449711864155,
+            "best_trade": 0.3678809999311343,
+            "ev_per_fill": -0.008102615654321674,
+            "ev_per_order": -0.008102615654321674,
+            "profit_factor": 0.7771097989285826,
+            "sharpe": -0.7171834051201615,
+            "sortino": -0.9717870393099296,
+            "calmar": -0.32346765429825347,
+            "mdd": 0.008392106535598742,
+            "cvar5_daily": -0.0006513875521236713,
+            "alpha": -0.00464935269720621,
+            "daily_mean": -1.0758397428290094e-05,
+            "daily_vol": 0.00023813192467343874,
+            "capital_days": 900,
+            "head5_trade_share": 0.24709413270827638,
+            "ev_block_bootstrap_20d_daily_signal": {
+              "lower95": -0.00515055587433079,
+              "upper95": 0.0015643040293867002,
+              "n_dates": 722,
+              "block": 20,
+              "reps": 1000
+            },
+            "cost_sensitivity": {
+              "0": {
+                "extra_cost_bps_round_trip": 0,
+                "mean_net_per_fill": -0.008102615654321674,
+                "win_rate": 0.36666666666666664,
+                "profit_factor": 0.7771097989285826
+              },
+              "5": {
+                "extra_cost_bps_round_trip": 5,
+                "mean_net_per_fill": -0.008602615654321672,
+                "win_rate": 0.36666666666666664,
+                "profit_factor": 0.7653991940253025
+              },
+              "10": {
+                "extra_cost_bps_round_trip": 10,
+                "mean_net_per_fill": -0.009102615654321675,
+                "win_rate": 0.35555555555555557,
+                "profit_factor": 0.7539013020617824
+              },
+              "20": {
+                "extra_cost_bps_round_trip": 20,
+                "mean_net_per_fill": -0.010102615654321676,
+                "win_rate": 0.34444444444444444,
+                "profit_factor": 0.7315850735233849
+              }
+            },
+            "offered_order_penetration_calibration": {
+              "n": 180,
+              "predicted_mean": 1.0,
+              "observed_strict_penetration": 1.0,
+              "brier": 0.0
+            },
+            "non_overlapping": true,
+            "label": "historical_reconstructed_development",
+            "selection_count": 717
+          }
+        }
+      }
+    }
+  }
+}

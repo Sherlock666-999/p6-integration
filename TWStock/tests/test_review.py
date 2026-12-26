@@ -93,12 +93,15 @@ class ReviewTests(unittest.TestCase):
         evidence = dict(
             strategy="limit-ev-v1", stock="2330", stage="evening", hold=3,
             approved=True, track="prospective", non_overlapping=True,
-            prospective_days=60, mature_fills=50, win=.55, lower95_20d=.51,
+            prospective_days=60, mature_fills=50, win=.35, ev_lower95_20d=.0001,
             risk_passed=True, penetration_passed=True, sharpe=1.0,
             sortino=1.5, calmar=1.0, pf=1.3, mdd=.15, alpha=.001, ev=.001,
         )
         self.assertTrue(release_passes(evidence, "2330", "evening", "3", policy))
+        self.assertFalse(release_passes(dict(evidence, ev_lower95_20d=0.0), "2330", "evening", "3", policy))
+        self.assertFalse(release_passes(dict(evidence, ev_lower95_20d=-.0001), "2330", "evening", "3", policy))
         self.assertFalse(release_passes(dict(evidence, prospective_days=59), "2330", "evening", "3", policy))
         self.assertFalse(release_passes(dict(evidence, mdd=.150001), "2330", "evening", "3", policy))
         self.assertFalse(release_passes(dict(evidence, alpha=-.001), "2330", "evening", "3", policy))
         self.assertFalse(release_passes({k:v for k,v in evidence.items() if k!="prospective_days"}, "2330", "evening", "3", policy))
+        self.assertFalse(release_passes({k:v for k,v in evidence.items() if k!="ev_lower95_20d"}, "2330", "evening", "3", policy))
