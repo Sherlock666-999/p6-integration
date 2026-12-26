@@ -4,155 +4,325 @@
   const panel = document.querySelector("#market-intelligence");
   if (!panel) return;
   const output = panel.querySelector("#intelligence-content");
+  const meta = panel.querySelector("#intelligence-meta");
   const historyBox = panel.querySelector("#intelligence-history");
+  const historyPanel = panel.querySelector("#intelligence-history-panel");
   const statusLine = panel.querySelector("#intelligence-status");
   const refresh = panel.querySelector("#intelligence-refresh");
   const base = "/api/v1/ai-news/";
-  const markets = [["全球市場", "global_sentiment"], ["美國市場", "us_sentiment"], ["台灣市場", "taiwan_sentiment"],
-    ["半導體產業", "semiconductor_sentiment"]];
-  const stocks = {"2330": "台積電", "2303": "聯電", "5347": "世界先進", "6770": "力積電"};
-  const statusText = {READY: "情報已更新", UPDATING: "正在更新情報", STALE: "顯示上次情報，資料已過期",
-    INSUFFICIENT_DATA: "目前無法評估：尚無相關來源", NO_API_KEY: "尚未設定 OpenAI API 金鑰",
-    API_ERROR: "情報服務暫時無法更新", BUDGET_EXHAUSTED: "本機額度已達上限或使用期限已過",
-    RATE_LIMITED: "更新冷卻中，請稍後查看"};
+  const markets = [["全球市場", "global_sentiment"], ["美國市場", "us_sentiment"],
+    ["台灣市場", "taiwan_sentiment"], ["半導體產業", "semiconductor_sentiment"]];
+  const stocks = [["2330", "台積電"], ["2303", "聯電"], ["5347", "世界先進"], ["6770", "力積電"]];
+  const statusText = {
+    READY: "情報已更新", UPDATING: "正在更新情報", STALE: "資料已過期，顯示上次報告",
+    INSUFFICIENT_DATA: "目前無法評估，尚無相關來源", NO_API_KEY: "尚未設定 OpenAI API 金鑰",
+    API_ERROR: "情報暫時無法更新", BUDGET_EXHAUSTED: "本機額度已達上限或使用期限已過",
+    RATE_LIMITED: "更新冷卻中，請稍後再試"
+  };
   const classification = {CONFIRMED_FACT: "已確認事實", REPORTED_EXPECTATION: "報導預期",
     UNVERIFIED: "待確認", AI_INFERENCE: "AI 推論"};
+  const freshness = {"24h": "24 小時內", "72h": "72 小時內", "7d": "7 日內", "30d": "30 日背景"};
   const format = new Intl.DateTimeFormat("zh-TW", {timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "short"});
   const stamp = value => value ? format.format(new Date(value)) : "時間未核實";
-  const freshnessLabels = {"24h": "24 小時內", "72h": "72 小時內", "7d": "7 日內", "30d": "30 日背景", unknown: "時間未核實"};
-  const score = signal => Number.isInteger(signal.sentiment_index) ? signal.sentiment_index + "／100" : "—";
-  const label = signal => signal.direction === "資料不足" ? "無法評估" : signal.direction;
-  const confidence = signal => signal.confidence ? "信心 " + signal.confidence : "未記錄信心";
-  let selected = "", loaded = false, timer, pendingUntil = 0;
+  const direction = signal => signal?.direction === "資料不足" ? "無法評估" : signal?.direction || "未提供";
+  const score = signal => Number.isInteger(signal?.sentiment_index) ? signal.sentiment_index : null;
+  let selectedReport = "", selectedStock = panel.dataset.symbol, renderedReport, timer, pendingUntil = 0;
+  let loadVersion = 0;
 
-  function element(tag, value, cls) {
-    const item = document.createElement(tag);
-    if (value) item.textContent = value;
-    if (cls) item.className = cls;
-    return item;
+  function element(tag, value = "", cls = "") {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = value;
+    return node;
   }
 
   async function read(path, options) {
     const response = await fetch(base + path, {signal: AbortSignal.timeout(8000), ...options});
+    if (!response.ok && !options) throw Error("AI News response unavailable");
     return response.json();
   }
 
-  function citations(target, refs, report) {
-    for (const id of refs || []) {
-      const source = report.sources.find(row => row.id === id);
-      if (!source || !source.url.startsWith("https://")) continue;
-      const link = element("a", source.title, "intelligence-cite");
-      link.href = source.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      const reference = element("span", "", "intelligence-reference");
-      reference.append(link, element("small", source.provider + "｜" + stamp(source.published_at) +
-        (source.published_at && freshnessLabels[source.freshness] ? "｜" + freshnessLabels[source.freshness] : ""), "dim"));
-      target.append(reference);
+  function disclosure(label, cls = "") {
+    const node = element("details", "", "mi-disclosure " + cls);
+    const body = element("div", "", "mi-details-body");
+    node.append(element("summary", label), body);
+    return {node, body};
+  }
+
+  function section(title, cls = "") {
+    const node = element("section", "", "mi-section " + cls);
+    node.append(element("h3", title, "mi-section-title"));
+    return node;
+  }
+
+  function badge(signal, showScore = false) {
+    const label = direction(signal);
+    const node = element("span", label, "mi-badge");
+    node.dataset.tone = label.includes("偏多") ? "positive" : label.includes("偏空") ? "negative" : "neutral";
+    if (showScore && score(signal) !== null) node.append(element("span", score(signal) + " / 100", "mi-badge-score"));
+    return node;
+  }
+
+  function firstSentence(value) {
+    const first = (value || "").trim().split(/(?<=[。！？])|\n/u)[0];
+    return first || "";
+  }
+
+  function renderMeta(report) {
+    meta.replaceChildren();
+    meta.hidden = !report;
+    if (!report) return;
+    const fields = [
+      ["報告時間", stamp(report.generated_at)],
+      ["資料截至", stamp(report.data_as_of)],
+      ["模型", report.model + (report.model_degraded ? "（mini 降級）" : "")],
+      ["採用來源", Number.isInteger(report.source_coverage?.cited) ? report.source_coverage.cited + " 項" : "未記錄"]
+    ];
+    for (const [label, value] of fields) {
+      const node = element("div");
+      node.append(element("dt", label), element("dd", value));
+      meta.append(node);
     }
   }
 
+  function createCitations(sources) {
+    const {node, body} = disclosure("原文引用", "mi-sources");
+    node.id = "intelligence-sources";
+    const groups = new Map(), byId = new Map();
+    const list = element("ol", "", "mi-source-list");
+    const context = element("p", "", "mi-source-context");
+    context.hidden = true;
+    body.append(context, list);
+    for (const source of sources || []) {
+      if (!source.url?.startsWith("https://")) continue;
+      let group = groups.get(source.url);
+      if (!group) {
+        const row = element("li", "", "mi-source");
+        const link = element("a", source.title || source.provider);
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        row.append(link);
+        group = {row, records: [], number: groups.size + 1};
+        groups.set(source.url, group);
+        list.append(row);
+      }
+      group.records.push(source);
+      byId.set(source.id, group);
+    }
+    node.querySelector("summary").textContent = "原文引用 · " + groups.size + " 個連結";
+    for (const group of groups.values()) {
+      for (const source of group.records) {
+        const date = source.published_at ? stamp(source.published_at) : "時間未核實";
+        const prefix = group.records.length > 1 ? source.title + " · " : "";
+        group.row.append(element("small", [prefix + source.provider, date, freshness[source.freshness],
+          source.used === false ? "未採用於結論" : ""].filter(Boolean).join(" · ")));
+      }
+    }
+    if (!groups.size) body.append(element("p", "這份報告沒有可開啟的原文連結。", "mi-muted"));
+
+    function refs(target, ids) {
+      const related = [...new Set((ids || []).map(id => byId.get(id)).filter(Boolean))];
+      if (!related.length) return;
+      const control = element("button", "引用 " + related.map(item => item.number).join("、"), "mi-ref");
+      control.type = "button";
+      control.setAttribute("aria-controls", node.id);
+      control.onclick = () => {
+        node.open = true;
+        for (const group of groups.values()) group.row.classList.toggle("mi-source-highlight", related.includes(group));
+        context.textContent = "已標示相關引用 " + related.map(item => item.number).join("、");
+        context.hidden = false;
+        related[0].row.tabIndex = -1;
+        related[0].row.focus();
+      };
+      target.append(control);
+    }
+    return {node, refs};
+  }
+
+  function renderMood(report) {
+    const moods = section("市場情緒");
+    const grid = element("div", "", "mi-moods");
+    for (const [title, key] of markets) {
+      const signal = report[key];
+      if (key === "us_sentiment" && !signal) continue;
+      const card = element("div", "", "mi-card mi-mood");
+      card.append(element("h4", title), badge(signal),
+        element("small", signal?.confidence ? "信心 " + signal.confidence : "未記錄信心"));
+      if (score(signal) !== null) {
+        const index = element("p", "", "mi-score");
+        index.append(element("strong", String(score(signal))), element("span", " / 100"));
+        index.setAttribute("aria-label", "情緒指數 " + score(signal) + "，滿分 100");
+        card.append(index);
+      }
+      grid.append(card);
+    }
+    moods.append(grid, element("p", "情緒指數反映報告的新聞方向。", "mi-caption"));
+    return moods;
+  }
+
+  function factorList(items, citations, empty = "暫無列入報告的因素。") {
+    const list = element("ul", "", "mi-factor-list");
+    for (const item of items || []) {
+      const row = element("li");
+      row.append(element("p", item.text));
+      citations.refs(row, item.source_ids);
+      list.append(row);
+    }
+    return list.childElementCount ? list : element("p", empty, "mi-muted");
+  }
+
+  function renderDrivers(report, citations) {
+    const area = section("主要利多與利空");
+    const grid = element("div", "", "mi-drivers");
+    for (const [title, tone, items = []] of [["利多", "positive", report.bullish_factors], ["利空", "negative", report.bearish_factors]]) {
+      const card = element("div", "", "mi-card mi-driver");
+      const heading = element("h4", title, "mi-direction");
+      heading.dataset.tone = tone;
+      card.append(heading, factorList(items.slice(0, 2), citations));
+      if (items.length > 2) {
+        const more = disclosure("其他" + title + "（" + (items.length - 2) + "）", "mi-inline-disclosure");
+        more.body.append(factorList(items.slice(2), citations));
+        card.append(more.node);
+      }
+      grid.append(card);
+    }
+    area.append(grid);
+    return area;
+  }
+
+  function renderEvents(report, citations) {
+    const area = section("重要事件");
+    const events = report.key_events || [];
+    function cards(items, start) {
+      const list = element("ol", "", "mi-events");
+      list.start = start;
+      for (const [index, event] of items.entries()) {
+        const row = element("li", "", "mi-card mi-event");
+        const content = element("div", "", "mi-event-copy");
+        const tags = element("div", "", "mi-event-tags");
+        const code = event.stocks?.join("、");
+        tags.append(badge(event), element("span", [event.scope, classification[event.classification], code].filter(Boolean).join(" · ")));
+        const thought = disclosure("事件摘要與證據", "mi-inline-disclosure");
+        thought.body.append(element("p", event.summary), element("p",
+          [event.evidence_strength ? event.evidence_strength + "證據" : "", event.published_at ? "引用來源發布 " + stamp(event.published_at) : "發布時間未核實"].filter(Boolean).join(" · "), "mi-caption"));
+        citations.refs(thought.body, event.source_ids);
+        content.append(tags, element("h4", event.title), thought.node);
+        row.append(element("span", String(start + index).padStart(2, "0"), "mi-event-rank"), content);
+        list.append(row);
+      }
+      return list;
+    }
+    if (!events.length) {
+      area.append(element("p", "本份報告未列出事件。", "mi-muted"));
+      return area;
+    }
+    area.append(cards(events.slice(0, 3), 1));
+    if (events.length > 3) {
+      const more = disclosure("其他事件（" + (events.length - 3) + "）");
+      more.body.append(cards(events.slice(3), 4));
+      area.append(more.node);
+    }
+    return area;
+  }
+
+  function renderStocks(report, citations) {
+    const area = section("四檔個股情緒比較");
+    const choices = element("div", "", "mi-stock-options");
+    choices.setAttribute("role", "group");
+    choices.setAttribute("aria-label", "選擇個股分析");
+    const detail = element("div", "", "mi-card mi-stock-detail");
+    detail.id = "intelligence-stock-detail";
+    const buttons = [];
+    function selectStock(symbol) {
+      selectedStock = symbol;
+      const info = report.stock_analysis?.[symbol];
+      const name = stocks.find(([code]) => code === symbol)?.[1] || symbol;
+      for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.stock === symbol));
+      detail.replaceChildren(element("h4", name + " " + symbol + " 個股分析"));
+      if (!info) {
+        detail.append(element("p", "此報告沒有個股分析。", "mi-muted"));
+        return;
+      }
+      const status = element("div", "", "mi-stock-status");
+      status.append(badge(info.sentiment, true));
+      if (info.sentiment.confidence) status.append(element("small", "信心 " + info.sentiment.confidence));
+      detail.append(status, element("p", firstSentence(info.sentiment.reason)));
+      const more = disclosure("完整個股分析", "mi-inline-disclosure");
+      more.body.append(element("p", info.sentiment.reason));
+      const transmission = [info.relation, info.transmission, info.horizon].filter(Boolean);
+      if (transmission.length) more.body.append(element("p", transmission.join(" · "), "mi-muted"));
+      citations.refs(more.body, info.sentiment.source_ids);
+      for (const [title, items] of [["正面影響", info.positive], ["負面影響", info.negative], ["待確認", info.uncertainties]]) {
+        if (items?.length) more.body.append(element("h5", title), factorList(items, citations));
+      }
+      detail.append(more.node);
+    }
+    for (const [symbol, name] of stocks) {
+      const signal = report.stock_analysis?.[symbol]?.sentiment;
+      const button = element("button", "", "mi-card mi-stock-choice");
+      button.type = "button";
+      button.dataset.stock = symbol;
+      button.setAttribute("aria-controls", detail.id);
+      const identity = element("span", name, "mi-stock-name");
+      identity.append(element("small", symbol));
+      button.append(identity, badge(signal, true));
+      button.onclick = () => selectStock(symbol);
+      choices.append(button);
+      buttons.push(button);
+    }
+    area.append(choices, detail);
+    selectStock(stocks.some(([code]) => code === selectedStock) ? selectedStock : stocks[0][0]);
+    return area;
+  }
+
+  function renderFullReport(report, citations) {
+    const {node, body} = disclosure("完整 AI 分析");
+    body.append(element("h4", "市場摘要"), element("p", report.market_summary?.text));
+    citations.refs(body, report.market_summary?.source_ids);
+    for (const [title, key] of markets) {
+      const signal = report[key];
+      if (!signal?.reason) continue;
+      body.append(element("h4", title), element("p", signal.reason));
+      citations.refs(body, signal.source_ids);
+    }
+    const labels = {macro: "全球宏觀", asia_us: "美國與亞洲", taiwan: "台灣市場", supply_chain: "半導體供應鏈",
+      changes: "與前次變化", upcoming: "後續關注"};
+    for (const [key, part] of Object.entries(report.deep_sections || {})) {
+      if (!part.text) continue;
+      body.append(element("h4", labels[key] || key), element("p", part.text));
+      citations.refs(body, part.source_ids);
+    }
+    for (const [title, items] of [["主要風險", report.risk_factors], ["後續觀察", report.watchlist_events]]) {
+      if (items?.length) body.append(element("h4", title), factorList(items, citations));
+    }
+    if (report.evidence_limitations?.length) {
+      body.append(element("h4", "證據限制"));
+      for (const note of report.evidence_limitations) body.append(element("p", note, "mi-muted"));
+    }
+    return node;
+  }
+
   function render(report) {
+    renderMeta(report);
     output.replaceChildren();
     if (!report) {
-      output.append(element("p", "尚未取得可發布的市場情報。請查看更新狀態或重新取得來源。", "dim"));
+      output.append(element("p", "尚未取得可發布的市場情報。", "mi-card mi-empty"));
       return;
     }
-    output.append(element("p", stamp(report.generated_at) + " 產生｜" + report.model +
-      (report.model_degraded ? "（mini 降級）" : "") + "｜採用 " + report.source_coverage.cited + " 項來源", "dim"));
-    const webCount = report.source_coverage.web || 0;
-    output.append(element("p", "網路引用候選 " + webCount + " 則｜分析資料截至 " + stamp(report.data_as_of) +
-      "｜情緒指數反映新聞方向，與漲跌或獲利機率無關。", "dim"));
-    const moods = element("div", "", "intelligence-sentiment");
-    for (const [label, key] of markets) {
-      const mood = report[key], card = element("section", "", "intelligence-reading");
-      if (!mood) {
-        card.append(element("h3", label), element("p", "此歷史報告未提供獨立分析。", "dim"));
-        moods.append(card);
-        continue;
-      }
-      card.dataset.tone = mood.direction.includes("偏多") ? "positive" : mood.direction.includes("偏空") ? "negative" : "";
-      card.append(element("h3", label), element("strong", score(mood)), element("p", (mood.direction === "資料不足" ? "無法評估" : mood.direction) + "｜" + confidence(mood)), element("p", mood.reason));
-      citations(card, mood.source_ids, report);
-      moods.append(card);
-    }
-    output.append(moods, element("h3", report.kind === "deep" ? "每日深度研究" : "市場重點"),
-      element("p", report.market_summary.text));
-    citations(output, report.market_summary.source_ids, report);
-    const events = element("ol", "", "intelligence-events");
-    for (const event of report.key_events) {
-      const row = element("li");
-      row.append(element("strong", event.title),
-        element("p", event.summary),
-        element("p", [classification[event.classification], event.direction, event.scope,
-          event.evidence_strength + "證據", event.stocks.join("／"), (event.published_at ? "引用來源發布 " + stamp(event.published_at) : stamp(null))].filter(Boolean).join("｜"), "dim"));
-      citations(row, event.source_ids, report);
-      events.append(row);
-    }
-    output.append(events);
-    if (report.kind === "deep") {
-      const labels = {macro:"全球宏觀", asia_us:"美國與亞洲", taiwan:"台灣市場", supply_chain:"半導體供應鏈",
-        changes:"與前次變化", upcoming:"後續關注"};
-      for (const [key, section] of Object.entries(report.deep_sections)) {
-        if (!section.text) continue;
-        output.append(element("h3", labels[key]), element("p", section.text));
-        citations(output, section.source_ids, report);
-      }
-    }
-    const stock = report.stock_analysis[panel.dataset.symbol];
-    function factors(target, groups) {
-      const grid = element("div", "", "intelligence-grid");
-      for (const [label, list] of groups) {
-        const card = element("div", "", "intelligence-reading");
-        card.append(element("h3", label));
-        if (!list.length) card.append(element("p", "目前無相關證據", "dim"));
-        for (const item of list) {
-          card.append(element("p", item.text));
-          citations(card, item.source_ids, report);
-        }
-        grid.append(card);
-      }
-      target.append(grid);
-    }
-    if (stock) {
-      output.append(element("h3", stocks[panel.dataset.symbol] + "｜" + label(stock.sentiment) + "｜" + score(stock.sentiment) + "｜" + confidence(stock.sentiment)),
-        element("p", stock.sentiment.reason), element("p", [stock.relation, stock.transmission, stock.horizon].filter(Boolean).join("｜")));
-      citations(output, stock.sentiment.source_ids, report);
-      factors(output, [["正面影響", stock.positive], ["負面影響", stock.negative], ["待確認", stock.uncertainties]]);
-    }
-    const comparison = element("section", "", "intelligence-reading");
-    const wrap = element("div", "", "table-scroll");
-    const compareTable = element("table", "", "intelligence-comparison");
-    const heading = compareTable.createTHead().insertRow();
-    for (const value of ["股票", "情緒", "指數", "分析信心", "主要依據"]) {
-      const cell = element("th", value);
-      cell.scope = "col";
-      heading.append(cell);
-    }
-    const body = compareTable.createTBody();
-    for (const [symbol, name] of Object.entries(stocks)) {
-      const signal = report.stock_analysis[symbol].sentiment;
-      const row = body.insertRow();
-      for (const value of [symbol + " " + name, label(signal), score(signal), signal.confidence || "未記錄"]) {
-        row.append(element("td", value));
-      }
-      const basis = element("td", signal.reason);
-      citations(basis, signal.source_ids, report);
-      row.append(basis);
-    }
-    wrap.append(compareTable);
-    comparison.append(element("h3", "四檔影響比較"), wrap);
-    output.append(comparison);
-    factors(output, [["利多", report.bullish_factors], ["利空", report.bearish_factors],
-      ["主要風險", report.risk_factors], ["後續觀察", report.watchlist_events]]);
-    for (const note of report.evidence_limitations) output.append(element("p", note, "dim"));
+    const citations = createCitations(report.sources);
+    const headline = section("市場核心觀點", "mi-headline");
+    const sentence = firstSentence(report.market_summary?.text);
+    headline.append(element("p", sentence || "本份報告未提供市場觀點。"));
+    output.append(headline, renderMood(report), renderDrivers(report, citations), renderEvents(report, citations),
+      renderStocks(report, citations), renderFullReport(report, citations), citations.node);
   }
 
   async function loadHistory() {
     const {reports} = await read("history/");
     historyBox.replaceChildren();
     if (!reports?.length) {
-      historyBox.append(element("p", "尚無歷史報告與情緒紀錄。", "dim"));
+      historyBox.append(element("p", "尚無歷史報告與情緒紀錄。", "mi-muted"));
       return;
     }
     const select = element("select");
@@ -160,55 +330,87 @@
     select.append(new Option("最新市場情報", ""));
     for (const row of reports) select.append(new Option(stamp(row.generated_at) +
       (row.kind === "deep" ? " 深度研究" : " 市場情報"), row.report_id));
-    select.value = selected;
-    select.onchange = async () => {
-      selected = select.value;
-      try { await load(); }
-      catch { statusLine.textContent = "歷史情報暫時無法讀取"; }
+    select.value = selectedReport;
+    select.onchange = () => {
+      selectedReport = select.value;
+      load().catch(showError);
     };
-    const wrap = element("div", "", "table-scroll");
-    const table = element("table", "", "intelligence-trend");
-    for (const [index, cells] of [[0, ["分析時間", ...markets.map(([label]) => label)]],
-      ...reports.slice(0, 12).map(row => [1, [stamp(row.generated_at), ...markets.map(([, key]) => row[key] || "—")]])]) {
-      const tr = table.insertRow();
-      for (const value of cells) tr.append(element(index ? "td" : "th", value));
+    const wrap = element("div", "", "mi-table-wrap");
+    const table = element("table", "", "mi-history-table");
+    const shownMarkets = markets.filter(([, key]) => reports.some(row => row[key]));
+    const head = table.createTHead().insertRow();
+    for (const value of ["分析時間", ...shownMarkets.map(([label]) => label)]) {
+      const cell = element("th", value);
+      cell.scope = "col";
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const row of reports.slice(0, 12)) {
+      const tr = body.insertRow();
+      for (const value of [stamp(row.generated_at), ...shownMarkets.map(([, key]) => row[key] || "—")]) {
+        tr.append(element("td", value));
+      }
     }
     wrap.append(table);
     historyBox.append(select, wrap);
   }
 
   async function load() {
-    const [status, data] = await Promise.all([read("status/"),
-      read(selected ? "history/?id=" + encodeURIComponent(selected) : "latest/")]);
-    const working = status.status === "UPDATING" || Date.now() < pendingUntil;
-    statusLine.textContent = (working ? statusText.UPDATING : statusText[status.status] || "狀態待確認") +
-      (status.generated_at ? "｜上次 " + stamp(status.generated_at) : "") +
-      (status.stale && status.status !== "STALE" ? "｜最近報告已過期" : "") +
-      "｜下個預定時段 " + stamp(status.next_slot);
-    refresh.disabled = working || ["BUDGET_EXHAUSTED", "NO_API_KEY"].includes(status.status);
-    render(data.report);
     clearTimeout(timer);
-    if (working) timer = setTimeout(() => load().catch(showError), 5000);
+    const version = ++loadVersion;
+    const [status, data] = await Promise.all([read("status/"),
+      read(selectedReport ? "history/?id=" + encodeURIComponent(selectedReport) : "latest/")]);
+    if (version !== loadVersion) return;
+    const working = status.status === "UPDATING" || Date.now() < pendingUntil;
+    statusLine.dataset.state = working ? "UPDATING" : status.status;
+    statusLine.textContent = (working ? statusText.UPDATING : statusText[status.status] || "狀態待確認") +
+      (selectedReport ? " · 正在查閱歷史報告" : "") +
+      (status.stale && status.status !== "STALE" ? " · 最近報告已過期" : "") +
+      (status.next_slot ? " · 下次 " + stamp(status.next_slot) : "");
+    refresh.disabled = working || ["BUDGET_EXHAUSTED", "NO_API_KEY"].includes(status.status);
+    refresh.setAttribute("aria-busy", String(working));
+    const reportId = data.report?.report_id ?? null;
+    if (renderedReport !== reportId) {
+      render(data.report);
+      renderedReport = reportId;
+    }
+    if (working && location.hash === "#news") timer = setTimeout(() => load().catch(showError), 5000);
   }
 
-  function showError() { statusLine.textContent = "情報暫時無法讀取"; }
-  function visible() {
-    if (location.hash !== "#news") return;
-    load().catch(showError);
-    if (!loaded) { loaded = true; loadHistory().catch(showError); }
+  function showError() {
+    statusLine.dataset.state = "API_ERROR";
+    statusLine.textContent = "情報暫時無法讀取";
   }
-  panel.querySelector("details").addEventListener("toggle", event => {
-    if (event.target.open) loadHistory().catch(showError);
+
+  panel.querySelector("#intelligence-original").onclick = event => {
+    const original = document.querySelector("#original-news-heading");
+    if (!original) return;
+    event.preventDefault();
+    original.focus();
+  };
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#news") load().catch(showError);
+    else clearTimeout(timer);
+  });
+  historyPanel.addEventListener("toggle", () => {
+    if (historyPanel.open) loadHistory().catch(() => {
+      historyBox.replaceChildren(element("p", "歷史報告暫時無法讀取。", "mi-muted"));
+    });
   });
   refresh.onclick = async () => {
     refresh.disabled = true;
     try {
-      const result = await read("refresh/", {method:"POST", headers:{"X-TWStock-Refresh":"1"}});
+      const result = await read("refresh/", {method: "POST", headers: {"X-TWStock-Refresh": "1"}});
       pendingUntil = result.status === "UPDATING" ? Date.now() + 6000 : 0;
       await load();
-      if (result.status === "RATE_LIMITED") statusLine.textContent = statusText.RATE_LIMITED;
-    } catch { showError(); refresh.disabled = false; }
+      if (result.status === "RATE_LIMITED") {
+        statusLine.dataset.state = result.status;
+        statusLine.textContent = statusText.RATE_LIMITED;
+      }
+    } catch {
+      showError();
+      refresh.disabled = false;
+    }
   };
-  window.addEventListener("hashchange", visible);
-  visible();
+  if (location.hash === "#news") load().catch(showError);
 })();
