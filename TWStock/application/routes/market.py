@@ -106,6 +106,8 @@ def quote(symbol):
     )
     recent = minute[0] if minute else None
     today = datetime.now(TAIPEI).replace(tzinfo=None)
+    if recent and recent["bar_time"].date() == day and recent["bar_time"].time() == time(13, 33):
+        stamp = recent["bar_time"]
     intra = bool(recent and day and recent["bar_time"].date() > day)
     if intra:
         stamp = recent["bar_time"]
@@ -228,7 +230,7 @@ def candles(symbol):
             started_at=r["bar_time"],
             ended_at=min(
                 r["bar_time"] + timedelta(minutes=1),
-                datetime.combine(r["bar_time"].date(), time(13, 30)),
+                datetime.combine(r["bar_time"].date(), time(13, 33) if r["bar_time"].time() == time(13, 33) else time(13, 30)),
             ),
             volume_lots=r["volume"] / 1000,
             gap=False,

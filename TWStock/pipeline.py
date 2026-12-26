@@ -62,7 +62,7 @@ def publish(cur, s, record, target, kind, stage):
                 *[r[h][k] for k in ("win_probability", "mean") for h in ("3", "5")],
                 record.get("touch_probability"),
                 "獲利機率採 CORE 歷史條件分布，未啟用新聞修正。穿價為模擬條件。",
-                VERSION,
+                record.get("opening_version", VERSION),
                 stamp,
                 json.dumps(record, ensure_ascii=False, allow_nan=False, default=float),
             )
@@ -87,6 +87,9 @@ def opening(stage):
                 raise ValueError("not current preopen")
             pred, model = p.fit(p.n)
             result = pred(p.n, True)
+            if stage == "preopen" and s == "6770":
+                from opening_gap import apply_if_ready
+                result, model = apply_if_ready(p, result, model, at)
             path = DATA / (result["model_hash"] + ".model.json")
             if not path.exists():
                 path.write_text(json.dumps(model, allow_nan=False, default=float))
@@ -116,12 +119,13 @@ def model_intraday(cur, p, day, slot, band):
     last = idx - 15
     if last < 0:
         return None
-    # Estimate future strict penetration only from the minute AFTER issuance.
+    # Use TIME on both sides. MySQL can compare HH:MM:SS to an HH:MM
+    # string lexically and count the issuance minute as a later bar.
     cur.execute(
-        """SELECT DATE(bar_time),MAX(CASE WHEN TIME(bar_time)<%s AND TIME(bar_time)>=%s THEN bar_time END),
-           MIN(CASE WHEN TIME(bar_time)>%s THEN low_price END),MAX(TIME(bar_time)),COUNT(*)
+        """SELECT DATE(bar_time),MAX(CASE WHEN TIME(bar_time)<CAST(%s AS TIME) AND TIME(bar_time)>=CAST(%s AS TIME) THEN bar_time END),
+           MIN(CASE WHEN TIME(bar_time)>CAST(%s AS TIME) THEN low_price END),MAX(TIME(bar_time)),COUNT(*)
            FROM minute_prices WHERE stock_id=%s AND bar_time<%s AND volume>0 GROUP BY DATE(bar_time)""",
-        (slot, (cut - dt.timedelta(minutes=5)).time(), slot, p.s, p.dates[last + 1]),
+        (cut.time(), (cut - dt.timedelta(minutes=5)).time(), cut.time(), p.s, p.dates[last + 1]),
     )
     refs = cur.fetchall()
     scenarios = []
@@ -173,6 +177,7 @@ def model_intraday(cur, p, day, slot, band):
         model_hash=digest(
             [
                 VERSION,
+                "intraday-after-minute-v2",
                 p.s,
                 slot,
                 [

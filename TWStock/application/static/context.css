@@ -64,3 +64,42 @@
  #news-check td,#news-check th{font-size:12px;padding:10px 3px}
  #news-check td:first-child,#news-check th:first-child{white-space:normal}
 }
+
+#ai .price-duo{display:flex;justify-content:space-between;gap:12px;margin:12px 0}
+#ai .price-duo dl{margin:0;flex:1}
+#ai .price-duo dl+dl{text-align:right;border-left:1px solid #414144}
+#ai .price-duo dt{font-size:14px;color:#c2c2c8}
+#ai .price-duo small{font-size:11px;color:#bbb}
+#ai .price-duo dd{font-size:clamp(26px,2.25vw,36px);font-weight:600;line-height:1.25;letter-spacing:-.04em;margin:3px 0 0;color:white}
+#ai .dim,#ai .pair{margin:7px 0;line-height:1.5}
+#ai .price-duo,#ai .sweet-stats{font-variant-numeric:tabular-nums}
+#ai .sweet-stats{display:flex;justify-content:space-between;gap:6px;margin:10px 0}
+#ai .sweet-stats span,#ai .sweet-stats strong{display:block;white-space:nowrap}
+#ai .sweet-stats span{font-size:13px;color:#bdbdc2}
+#ai .sweet-stats strong{font-size:clamp(16px,1.3vw,21px);font-weight:560}
+#ai .sweet-stats div:last-child{text-align:right}
+#ai #review-status{font-size:13px;border:1px solid #555;border-radius:5px;padding:1px 7px}
+#ai #review-summary{padding:6px 0 10px}
+#ai .segmented:not(:has(button:not([hidden]) ~ button:not([hidden]))){display:none}
+#ai #ai-note{font-size:13px}
+#ai .ai-number dd{font-size:clamp(23px,1.8vw,30px)}
+#ai .warning{font-size:12px}
+#ai hr{margin:12px 0}
+.research-page .trial .chosen-row{background:#303035;color:#fff;font-weight:650}
+.research-page .trial-cap{flex-wrap:wrap;align-items:center}
+.research-page .trial .segmented{width:auto;margin:0}
+.news-picker{margin-top:24px;border-top:1px solid #353538;padding-top:16px}
+.research-page select{font:inherit;background:#19191b;color:#eee;border:1px solid #606063;border-radius:8px;padding:8px}
+.frozen-review>summary{cursor:pointer;font-weight:560}
+.research-page .frozen-review{min-width:0;max-width:100%}
+@media(max-width:600px){.frozen-review[open]{padding:10px}.research-page .trial-cap h2{font-size:19px}.research-page .trial .segmented button{padding:6px 12px}}
+.filing{padding:12px 0;border-top:1px solid #343438}.filing a{color:#eee;text-decoration:underline;text-underline-offset:4px}.filing small{display:block;margin-top:5px}
+
+#peer-list {font-size:13px;line-height:1.55;margin-top:10px;font-variant-numeric:tabular-nums}
+#peer-list summary {cursor:pointer;color:#eee;padding:6px 0}
+#peer-list small,#dynamic-est,.peer-header{color:#bcbcc1}
+.peer-header,#peer-ranks a {display:grid;grid-template-columns:.76fr 1.55fr .94fr 1.12fr;gap:4px;text-align:right;padding:8px 0;border-bottom:1px solid #353537;font-size:12px}
+.peer-header :first-child,#peer-ranks strong{text-align:left}
+#peer-ranks a {color:#ccc;text-decoration:none}
+#peer-ranks a[aria-current],#peer-ranks a:hover{color:white;background:#252527}
+#review-reason,#dynamic-est {font-size:13px;line-height:1.55}

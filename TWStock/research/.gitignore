@@ -1,0 +1,7 @@
+*
+!*/
+!*.py
+!protocol.md
+!README.md
+!.gitignore
+!.gitattributes

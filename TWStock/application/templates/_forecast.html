@@ -3,7 +3,10 @@
 <div id="ai-body" hidden>
 <div class="segmented" role="group" aria-label="預測類型"><button data-kind="opening" aria-pressed="true">次日開盤</button><button data-kind="intraday" aria-pressed="false">盤中紀錄</button></div>
 <p id="ai-date" class="dim"></p>
-<dl class="ai-number"><dt id="ai-price-name">預測開盤價</dt><dd id="ai-price"></dd></dl>
+<div class="price-duo">
+<dl><dt id="ai-price-name">預測開盤價</dt><dd id="ai-price"></dd></dl>
+<dl id="sweet-quote" hidden><dt>甜蜜點價格 <small>試算</small></dt><dd id="sweet-price"></dd></dl>
+</div>
 <div class="pair"><span id="range-label">開盤預測區間</span><strong id="price-range"></strong></div>
 <div class="pair" id="touch-line" hidden><span>觸價機率</span><strong id="touch"></strong></div>
 <hr>
@@ -13,9 +16,19 @@
 <p id="ai-note" class="dim"></p>
 <section id="review-summary" hidden aria-live="polite">
 <div class="pair"><span id="review-h"></span><strong id="review-status"></strong></div>
+<div class="sweet-stats">
+<div><span>預估穿價率</span><strong id="sweet-hit"></strong></div>
+<div><span>穿價後獲利</span><strong id="sweet-win"></strong></div>
+<div><span>平均淨報酬</span><strong id="sweet-net"></strong></div>
+</div>
 <p id="review-risk"></p><p id="review-reason"></p>
+<p id="dynamic-est"></p>
+<details id="peer-list"><summary id="peer-caption"></summary>
+<div class="peer-header"><span>代碼</span><span>強度排名</span><span>甜蜜價</span><span>掛單期望</span></div>
+<div id="peer-ranks"></div>
+<small>依扣費後每次掛單期望排序。強度為近 20 日含息報酬減大盤漲跌幅，僅比較同時段。穿價為假設成交。</small></details>
 </section>
-<a id="context-link" class="text-link" hidden href="/research/?symbol={{selected_symbol}}&amp;market={{selected_market}}#daily-context">甜蜜價、風險與新聞權重</a>
+<a id="context-link" class="text-link" hidden href="/research/?symbol={{selected_symbol}}&amp;market={{selected_market}}#daily-context">比較限價、風險與新聞權重</a>
 <button type="button" id="buy-shortcut" class="text-link"></button>
 <details><summary>預測明細與限制</summary><div id="ai-detail"></div></details>
 </div>

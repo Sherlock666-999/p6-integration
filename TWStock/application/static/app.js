@@ -7,7 +7,7 @@ const priceText=n=>fmt(n), integerText=n=>fmt(n,3), lotsText=n=>n==null?"—":fm
 const pct=n=>n==null?"—":(n*100).toFixed(2)+"%";
 const stamp=v=>v?new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",dateStyle:"short",timeStyle:"short"}).format(new Date(v)):"未提供";
 const taipeiTime=stamp;
-const state={period:"60d",chartMode:"candle",chartRows:[],point:0,locked:false,kind:"opening",h:3};
+const state={period:"60d",chartMode:"candle",chartRows:[],point:0,locked:false,kind:"opening",h:new URLSearchParams(location.search).get("hold")==="5"?5:3};
 const ui={chart:$("history-chart"),chartWrap:$("chart-wrap"),chartReadout:$("chart-readout"),chartUnpin:$("chart-unpin"),
   historyBody:$("history-table-body"),historyTable:$("history-table-wrap")};
 const app=$("market-app"), study=$("study"), sym=app?.dataset.defaultSymbol??study.dataset.symbol;
@@ -67,13 +67,29 @@ function forecast(){
  const rec=state.kind==="intraday" && state.selected ? state.selected : state.output.forecasts[state.kind], f=rec?.forecast, intra=state.kind==="intraday";
  $("context-link").hidden=intra||!f||!state.output.daily_comparison_available;
  const audit=state.output.decision_review?.[state.h];
- $("review-summary").hidden=intra||!f||!audit;
- if(audit&&!intra&&f){
-  const old=stamp(new Date()).slice(0,10)>=rec.target_session;
-  text("review-h",(old?"歷史":"")+state.h+" 日量化評估");
-  text("review-status",audit.action==="NO_TRADE"?"觀望":"僅供研究");
-  text("review-risk","試算限價 "+priceText(audit.price)+" 元　·　穿價後獲利機率 "+pct(audit.win_probability));
-  text("review-reason","估計穿價率 "+pct(f.order.penetration)+"　·　條件淨報酬 "+pct(audit.mean)+"。策略未達標，新聞未調整機率。");
+ const sweet=!intra && !!(audit && f?.order);
+ $("sweet-quote").hidden=$("review-summary").hidden=!sweet;
+ if(sweet){
+   const old=stamp(new Date())>=rec.target_session+" 09:00";
+   text("sweet-price",priceText(audit.price));
+   text("review-h",(old?"歷史甜蜜價":"甜蜜價")+" · 持有 "+state.h+" 日");
+   text("review-status",old?"歷史紀錄":audit.status);
+   text("sweet-hit",pct(audit.penetration));
+   text("sweet-win",pct(audit.win_probability));
+   text("sweet-net",pct(audit.mean));
+   text("review-risk","每次掛單期望 "+pct(audit.ev)+" · 穿價樣本 "+audit.samples+" 筆");
+   text("review-reason",audit.reasons.join("。"));
+   text("dynamic-est","動態開盤獲利試算 "+pct(audit.dynamic)+" · 研究中");
+   const peers=$("peer-ranks");
+   peers.replaceChildren();
+   for(const p of audit.peers){
+     const a=node("a");a.href="/?symbol="+p.symbol+"&market="+(p.symbol==="5347"?"TPEX":"TWSE")+"&hold="+state.h;
+     if(p.symbol===sym)a.setAttribute("aria-current","page");
+     a.append(node("strong",p.symbol),node("span",p.rank+" · "+pct(p.strength)),node("span",priceText(p.price)),node("span",pct(p.ev)));
+     peers.append(a);
+   }
+   text("peer-caption",state.h+" 日機會排序 · "+audit.peers.length+" 檔");
+   $("context-link").href="/research/?symbol="+sym+"&market="+market+"&hold="+state.h+"#daily-context";
  }
  $("ai-body").hidden=!f; text("ai-status",f?"":"本檔未取得模型輸出，不沿用其他股票的價格或機率。");
  text("ai-tag",f?(intra?(stamp(new Date()).slice(0,10)===rec.target_session?"盤中估計":"歷史時點"):(stamp(new Date())>=rec.target_session+" 09:00"?"歷史預測":(f.stage==="preopen"?"盤前預測":f.stage==="initial"?"最新估計":"盤後預測"))):"未取得");if(!f)return;
@@ -81,17 +97,17 @@ function forecast(){
  const dynamic=!intra;
  const r=f.returns?.[state.h], range=intra?f.remaining_low_quantiles:f.opening_price_quantiles;
  text("ai-date",stamp(rec.generated_at)+" 產生　·　"+(intra?"當日盤中":"預測 "+rec.target_session.slice(5)));
- text("ai-price-name",intra?"AI參考買入價":dynamic?"動態預測開盤價":"基準開盤估計");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
+ text("ai-price-name",intra?"AI參考買入價":dynamic?"預測開盤價":"基準開盤估計");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
  text("range-label",intra?"剩餘最低價區間":"開盤預測區間");text("price-range",fmt(range?.p10)+" – "+fmt(range?.p90));
  $("touch-line").hidden=!intra;text("touch",pct(f.touch_probability));text("win-label",intra?"穿價後獲利機率":"開盤進場獲利機率");
  text("win",r?.win_probability==null?"樣本不足":pct(r.win_probability));text("net",pct(r?.mean));
- text("ai-note",dynamic?"較開盤競價基準 "+fmt(f.reference)+" 元 "+(f.predicted_gap>0?"+":"")+pct(f.predicted_gap)+"。依交易所公布參考價。":intra?"當時市價 "+fmt(f.current)+" 元，與參考價差 "+fmt(f.current-f.reference_buy)+" 元。限價穿越是假設進場，無法保證成交。":"以 "+fmt(f.reference)+" 元為基準。開盤跳空中位數 "+pct(f.opening_gap_quantiles?.p50)+"，未確認次日公司行動調整。");
+ text("ai-note",dynamic?"較交易所參考價 "+fmt(f.reference)+" 元 "+(f.predicted_gap>0?"+":"")+pct(f.predicted_gap)+"。":intra?"當時市價 "+fmt(f.current)+" 元，與參考價差 "+fmt(f.current-f.reference_buy)+" 元。限價穿越是假設進場，無法保證成交。":"以 "+fmt(f.reference)+" 元為基準。開盤跳空中位數 "+pct(f.opening_gap_quantiles?.p50)+"，未確認次日公司行動調整。");
  const old=state.output.forecasts.intraday;$("buy-shortcut").hidden=intra||!old;
  if(old)text("buy-shortcut","查看 "+old.target_session.slice(5)+" AI參考買入價 "+fmt(old.forecast.reference_buy)+" 元 ›");
  $("ai-detail").replaceChildren();
  pair($("ai-detail"),"目標交易日",rec.target_session);pair($("ai-detail"),"條件樣本",r?.samples);
  if(dynamic){
-  pair($("ai-detail"),"開盤模型","量價與市場指標 · Ridge");
+  pair($("ai-detail"),"開盤模型",f.opening_version==="CORE-US-Gap-1"?"美股隔夜變動 · 線性迴歸":"量價與市場指標 · Ridge");
   pair($("ai-detail"),"最近交易價位",fmt(f.nearest_tick)+" 元");
   pair($("ai-detail"),"估計區間","歷史殘差第 10 至 90 百分位");
   pair($("ai-detail"),"獲利機率",f.returns_model+" · 開盤進場");
@@ -235,11 +251,10 @@ function report(data){
   const panel=node("section",null,"section-block");panel.append(node("h2",title),node("p",desc));study.append(panel);return panel;
  }
  const d=data.audit,rec=data.forecasts.opening;
+ renderReview(data);
  if(rec){
-   const f=rec.forecast,o=f.order;
-   const a=section("條件試算　·　"+sym+"　"+rec.target_session,"參考價 "+fmt(f.reference)+" 元　·　試算限價 "+fmt(o.price)+" 元　·　嚴格穿價率 "+pct(o.penetration)+"。以 "+o.samples+" 個穿價情境估計。");
-   table(a,[["持有","開盤獲利機率","穿價後獲利機率","穿價後平均淨報酬"],...["3","5"].map(h=>[h+" 日",pct(f.returns[h].win_probability),pct(o[h].win_probability),pct(o[h].mean)])]);
-   section("模型與新聞","行情日 "+f.feature_day+"　·　訓練標籤截至 "+f.trained_through+"　·　"+rec.model_version+"　·　"+f.model_hash.slice(0,12)+"。預測時近 72 小時可見 "+f.visible_event_ids.length+" 則訊息，新聞修正未通過驗證，未介入定價及機率。");
+   const f=rec.forecast;
+   section(sym+" 模型與新聞","行情日 "+f.feature_day+"　·　訓練標籤截至 "+f.trained_through+"　·　"+rec.model_version+"　·　"+f.model_hash.slice(0,12)+"。預測時近 72 小時可見 "+f.visible_event_ids.length+" 則訊息，新聞修正未通過驗證，未介入定價及機率。");
  }
  if(d){
    const q=d.quality;
@@ -254,6 +269,7 @@ function report(data){
    risk.append(details);
  }
  section("前瞻結算","本檔已記錄 "+data.counts.issued+" 筆預測，已結算 "+data.counts.settled_labels+" 個持有期。歷史重放另計。");
+ if(data.has_archive)archivedReview();
  showRecords(section("預測紀錄","依實際產生時間排序，開盤與盤中進場條件不同。"),data.history);
 }
 if(app){
@@ -265,7 +281,7 @@ if(app){
      const u="/api/v1/quotes/"+sym+"/?market="+market;
      const [q,j]=await Promise.all([get(u),get(url+"&view=summary")]);
      renderQuote(q);
-     if(j.history[0]?.generated_at!==state.output?.history[0]?.generated_at){
+     if(j.history[0]?.generated_at!==state.output?.history[0]?.generated_at || j.decision_review?.[state.h]?.status!==state.output?.decision_review?.[state.h]?.status){
        setOutput(j);all("[data-kind]").forEach(b=>b.hidden=!j.forecasts[b.dataset.kind]);forecast();showRecords($("records"),j.history);
      }
      if(state.intraday?.data_as_of!==q.provider_asof || state.period==="intraday")

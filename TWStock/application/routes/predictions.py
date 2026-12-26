@@ -67,10 +67,8 @@ def forecasts(symbol):
         },
     )
     if latest["opening"]:
-        a = latest["opening"]["forecast"]["order"]
-        data["decision_review"] = {
-            h: dict(price=a["price"], action="NO_TRADE", **a[h]) for h in ("3", "5")
-        }
+        from ..services.opportunities import review
+        data["decision_review"] = review(symbol, latest["opening"])
     if not summary:
         path = (
             Path(__file__).resolve().parents[2] / ".private" / (symbol + "-audit.json")
@@ -79,6 +77,9 @@ def forecasts(symbol):
             audit = json.loads(path.read_bytes())
             if audit["stock"] == symbol:
                 data["audit"] = audit
+        from ..services.price_review import evidence
+        data["review"] = evidence(symbol, latest["opening"])
+        data["has_archive"] = symbol == "2330" and (path.parent / "review-archive.json").is_file()
         data["counts"] = query(
             """SELECT COUNT(*) AS issued,
             (SELECT COUNT(*) FROM settlements WHERE stock_id=%s) AS settled_labels
@@ -104,3 +105,21 @@ def coverage():
         counts=counts,
         feeds=query("SELECT * FROM update_log ORDER BY received DESC LIMIT 22"),
     )
+
+@bp.get("/api/v4/forecasts/<symbol>/archive/")
+def research_archive(symbol):
+    from flask import abort
+
+    lookup(symbol)
+    path = Path(__file__).resolve().parents[2] / ".private" / "review-archive.json"
+    if symbol != "2330" or not path.is_file():
+        abort(404)
+    archive = json.loads(path.read_bytes())
+    frozen = archive["study"]
+    if (frozen["symbol"] != symbol or frozen["production"] is not False
+            or frozen["track"] != "historical_reconstructed_development"
+            or frozen["target"] != frozen["quant"]["target"]
+            or frozen["quant"]["symbol"] != symbol
+            or archive["summary"]["historical_validation"]["symbol"] != symbol):
+        abort(404)
+    return archive

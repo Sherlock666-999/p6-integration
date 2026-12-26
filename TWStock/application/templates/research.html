@@ -8,4 +8,4 @@
 <div id="daily-context" hidden></div>
 <div id="study" data-symbol="{{selected_symbol}}" data-market="{{selected_market}}" aria-live="polite">正在讀取驗證紀錄…</div>
 </main>{% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='app.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='review.js') }}"></script><script defer src="{{ url_for('static',filename='archive.js') }}"></script><script defer src="{{ url_for('static',filename='app.js') }}"></script>{% endblock %}

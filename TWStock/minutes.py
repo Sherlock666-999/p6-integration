@@ -63,7 +63,10 @@ def read_bars(raw, s, at):
         )
         for r in parse_minute_payload(payload, s)
         if r.started_at + dt.timedelta(minutes=1) <= at
-        and "09:00" <= r.started_at.astimezone(TW).strftime("%H:%M") <= "13:30"
+        and (
+            "09:00" <= (minute := r.started_at.astimezone(TW).strftime("%H:%M")) <= "13:30"
+            or (minute == "13:33" and r.volume_lots > 0)
+        )
     ]
 
 
