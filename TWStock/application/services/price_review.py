@@ -5,6 +5,7 @@ import re
 import numpy as np
 from engine import Panel, buy, ceil_tick, digest, floor_tick, grid
 from sources import DATA, STOCKS
+from opportunity import POLICY
 
 
 def intervals(ids, weights, wins):
@@ -22,6 +23,27 @@ def intervals(ids, weights, wins):
     if np.any(total[:, 0] <= 0):
         return None
     return np.quantile(total[:, 1:] / total[:, :1], [.025, .975], axis=0).T.tolist()
+
+
+def expected_shortfall(losses, weights, tail=0.05):
+    losses = np.asarray(losses, dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    if losses.shape != weights.shape or not 0 < tail <= 1:
+        raise ValueError("invalid weighted tail input")
+    mass = float(np.sum(weights))
+    if mass <= 0:
+        return 0.0
+    need = mass * tail
+    order = np.argsort(-losses)
+    remaining = need
+    total = 0.0
+    for i in order:
+        take = min(float(weights[i]), remaining)
+        total += float(losses[i]) * take
+        remaining -= take
+        if remaining <= 1e-14:
+            break
+    return total / need
 
 
 @lru_cache(maxsize=12)
@@ -54,13 +76,33 @@ def ladder(symbol, model_hash, input_hash, preopen, feature_day, price_band, ord
         mapped = np.maximum(floor_tick(limit/anchor*ref), floor)
         hit = (lo < mapped)*w
         prob = hit.sum()
-        if prob < .25 or prob**2/(hit@hit) < 60:
-            continue
+        ess = float(prob**2 / max(1e-14, hit @ hit))
+        rule = POLICY["candidate"]
+        eligible = bool(prob >= rule["min_penetration"] and ess >= rule["min_effective_samples"])
         net = np.array(cash).T/buy(np.minimum(op,mapped))[:,None]-1
+        if prob <= 0:
+            rows.append(dict(price=float(limit),touch=float((lo <= mapped).astype(float)@w),
+                penetration=0.0,ess=0.0,samples=0,p3=None,p5=None,joint3=0.0,joint5=0.0,
+                both=0.0,means=[None,None],ev=[0.0,0.0],cvar95=[None,None],
+                downside_order=[0.0,0.0],risk_lambda=POLICY["price_optimization"]["risk_lambda"],
+                risk_adjusted=[0.0,0.0],eligible=False))
+            continue
         wins = net>0
         p3,p5 = hit@wins/prob
-        row = dict(price=float(limit), penetration=float(prob), p3=float(p3), p5=float(p5),
-                   both=float(hit@wins.all(axis=1)/prob), means=(hit@net/prob).tolist())
+        means=hit@net/prob
+        touch=float((lo <= mapped).astype(float)@w)
+        joint=np.array([hit@wins[:,i] for i in range(2)])
+        cvar=np.array([expected_shortfall(np.maximum(0,-net[:,i]),hit) for i in range(2)])
+        ev=hit@net
+        risk=prob*cvar
+        row = dict(price=float(limit), touch=float(touch), penetration=float(prob), ess=ess,
+                   samples=int(np.count_nonzero(hit)), p3=float(p3), p5=float(p5),
+                   joint3=float(joint[0]), joint5=float(joint[1]),
+                   both=float(hit@wins.all(axis=1)/prob), means=means.tolist(),
+                   ev=ev.tolist(), cvar95=cvar.tolist(), downside_order=risk.tolist(),
+                   risk_lambda=POLICY["price_optimization"]["risk_lambda"],
+                   risk_adjusted=(ev-POLICY["price_optimization"]["risk_lambda"]*risk).tolist(),
+                   eligible=eligible)
         rows.append(row)
         if limit == order["price"]:
             actual = [prob, p3, p5, row["both"], *row["means"]]
@@ -72,7 +114,37 @@ def ladder(symbol, model_hash, input_hash, preopen, feature_day, price_band, ord
             ci = intervals(ids, hit, wins)
     if not rows or not any(v["price"]==order["price"] for v in rows):
         raise ValueError("order absent")
-    return dict(rows=rows, intervals=ci)
+    methods={}
+    lam=POLICY["price_optimization"]["risk_lambda"]
+    for hix,h in enumerate(("3","5")):
+        source=next((v for v in rows if v["price"]==order["price"]),None)
+        if source is None:
+            raise ValueError("original CORE order absent")
+        candidates=[v for v in rows if v["penetration"]>0 and v["eligible"]]
+        if not candidates:
+            candidates=[v for v in rows if v["penetration"]>0]
+        if not candidates:
+            candidates=rows
+        keys={
+            "P0": lambda v: (float(v["price"]==order["price"]),v["penetration"],-v["price"]),
+            "P1": lambda v: (v["joint"+h],v["penetration"],-v["price"]),
+            "P2": lambda v: (v["ev"][hix],v["penetration"],-v["price"]),
+            "P3": lambda v: (v["risk_adjusted"][hix],v["penetration"],-v["price"]),
+        }
+        methods[h]={}
+        for name,key in keys.items():
+            selected=source if name=="P0" else max(candidates,key=key)
+            methods[h][name]={
+                "price":selected["price"],"penetration":selected["penetration"],
+                "p_win_given_fill":selected["p"+h],"p_joint_win":selected["joint"+h],
+                "e_net_given_fill":selected["means"][hix],"e_order":selected["ev"][hix],
+                "cvar95_loss_given_fill":selected["cvar95"][hix],
+                "downside_per_order":selected["downside_order"][hix],
+                "score":selected["risk_adjusted"][hix] if name=="P3" else selected["ev"][hix],
+                "ess":selected["ess"],"samples":selected["samples"],"eligible":selected["eligible"],
+            }
+    return dict(rows=rows, intervals=ci, methods=methods,
+                protocol={"version":POLICY["version"],"risk_lambda":lam})
 
 
 def evidence(symbol, opening):

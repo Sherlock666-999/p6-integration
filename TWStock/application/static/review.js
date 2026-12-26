@@ -39,17 +39,45 @@ function renderReview(data){
   card.append(node("p","共同甜蜜價試算。最低價須嚴格低於限價，開盤已穿價時按開盤估算，盤中按限價估算。無法保證成交或獲利。","trial-caution"));
   if(prices?.rows?.length){
     const list=prices.rows, detail=node("details");
-    detail.append(node("summary","比較 "+list.length+" 個合格限價 · 共評估 "+q.ticks+" 個價位"));
-    detail.append(node("p","在參考價以下及參考價本身，保留預估穿價率至少 25%、有效樣本至少 60 的合法價位。共同甜蜜價優先比較穿價後兩期都獲利的機率。"));
+    detail.append(node("summary","檢視 "+list.length+" 個合法限價 · 共評估 "+q.ticks+" 個價位"));
+    detail.append(node("p","完整列出合法候選價位。候選資格需同時達到預估穿價率至少 25%、有效樣本至少 60；未達資格的價格仍保留作診斷，但不產生前瞻模擬候選。甜蜜價與各持有期最適價是不同決策。"));
     for(const h of ["3","5"]){
-     const key="p"+h, top=list.reduce((a,b)=>a[key]>b[key]?a:b);
-     detail.append(node("p",h+" 日單獨估計最高為 "+priceText(top.price)+" 元，穿價後獲利機率 "+pct(top[key])+"，穿價率 "+pct(top.penetration)+"。"));
+     const key="p"+h, candidates=list.filter(v=>v.eligible&&v[key]!=null);
+     if(candidates.length){
+      const top=candidates.reduce((a,b)=>a[key]>b[key]?a:b);
+      detail.append(node("p",h+" 日合格候選中估計最高為 "+priceText(top.price)+" 元，穿價後獲利機率 "+pct(top[key])+"，穿價率 "+pct(top.penetration)+"。"));
+     }else detail.append(node("p",h+" 日目前沒有同時符合穿價率與有效樣本門檻的價格。"));
     }
-    table(detail,[["限價","穿價率","3 日獲利","5 日獲利","兩期均獲利","3 日淨報酬","5 日淨報酬"],...list.map(v=>[priceText(v.price),pct(v.penetration),pct(v.p3),pct(v.p5),pct(v.both),...v.means.map(pct)])]);
+    table(detail,[["限價","候選資格","穿價率","3 日獲利","5 日獲利","兩期均獲利","3 日淨報酬","5 日淨報酬"],...list.map(v=>[priceText(v.price),v.eligible?"符合":"未符合",pct(v.penetration),pct(v.p3),pct(v.p5),pct(v.both),...v.means.map(pct)])]);
     const tr=detail.querySelectorAll("tr")[list.findIndex(v=>v.price===q.price)+1];
     tr?.classList.add("chosen-row");card.append(detail);
+    if(prices.methods){
+     const methods=node("details"),methodRows=[["方法","持有期","價格","資格","穿價率","穿價且獲利","每次掛單期望","尾端風險","有效樣本"]];
+     const methodNames={P0:"原 CORE",P1:"最高聯合獲利",P2:"最高掛單期望",P3:"風險調整期望"};
+     for(const h of ["3","5"])for(const id of ["P0","P1","P2","P3"]){
+      const m=prices.methods[h][id];
+      methodRows.push([methodNames[id],h+" 日",priceText(m.price),m.eligible?"符合":"未符合",pct(m.penetration),pct(m.p_joint_win),pct(m.e_order),pct(m.downside_per_order),fmt(m.ess,1)]);
+     }
+     methods.append(node("summary","比較 P0 至 P3 獨立選價"));
+     methods.append(node("p","每次掛單期望 = 嚴格穿價機率 × 穿價後平均淨報酬。未穿價報酬計零。P3 風險係數 λ = "+prices.protocol.risk_lambda+"，風險為穿價機率乘穿價條件 CVaR95。"));
+     table(methods,methodRows);card.append(methods);
+    }
   }else card.append(node("small","本次缺少可核對的模型或輸入快照，僅顯示已保存結果。"));
   root.append(card);
+ }
+ if(data.decision_review){
+  const section=node("section",null,"section-block trial"),head=node("div",null,"trial-cap");
+  head.append(node("h2","四檔橫向候選排名"),node("span","依每次掛單期望排序"));section.append(head);
+  const ledger=data.paper_ledger||{count:0};
+  section.append(node("small","本機前瞻影子帳本："+ledger.count+" 筆；只記錄正式預測時點新產生的候選，不回填歷史預測。"));
+  const statusNames={QUALIFIED:"正式合格",PAPER_TRADE:"前瞻模擬",WATCH:"觀察",NO_TRADE:"不交易",INSUFFICIENT_DATA:"資料不足",STALE_DATA:"資料過期",RISK_BLOCKED:"風險阻擋",HISTORICAL:"歷史紀錄"};
+  for(const h of ["3","5"]){
+   const d=data.decision_review[h];if(!d?.peers)continue;
+   section.append(node("h3",h+" 日 · "+(statusNames[d.status]||d.status)));
+   table(section,[["排名","股票","相對強弱名次","參考價","每次掛單期望"],...d.peers.map(v=>[v.rank,v.symbol,v.relative_strength_rank,priceText(v.price),pct(v.ev)])]);
+   section.append(node("small",d.reasons?.join("；")||"符合候選條件。網站不送出券商委託。"));
+  }
+  root.append(section);
  }
  if(hist){
   const panel=node("section",null,"section-block trial"),head=node("div",null,"trial-cap");

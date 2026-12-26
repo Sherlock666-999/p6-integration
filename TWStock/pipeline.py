@@ -7,6 +7,7 @@ from sources import DATA, STOCKS, now
 from engine import Panel, VERSION, digest, buy, floor_tick, ceil_tick
 from market.services.probabilistic_core import intraday_forecast, InstrumentConfig
 from storage import writer, log, save
+from shadow_ledger import append as append_shadow
 
 
 def publish(cur, s, record, target, kind, stage):
@@ -28,7 +29,7 @@ def publish(cur, s, record, target, kind, stage):
         (s, target, kind, stage),
     )
     if cur.fetchone():
-        return
+        return None
     stamp = now().replace(tzinfo=None)
     if kind == "intraday" and stamp.strftime("%H:%M") != stage:
         raise ValueError("late")
@@ -37,7 +38,7 @@ def publish(cur, s, record, target, kind, stage):
         and stamp.strftime("%H:%M") != {"preopen": "08:45", "evening": "20:00"}[stage]
     ):
         raise ValueError("late")
-    record.update(stage=stage, news_applied=False)
+    record.update(stage=stage, news_applied=False, issued_at=stamp.isoformat())
     cur.execute(
         "SELECT id FROM news WHERE (stock_id=%s OR stock_id IS NULL) AND published_at BETWEEN %s AND %s ORDER BY id",
         (s, stamp - dt.timedelta(hours=72), stamp),
@@ -70,9 +71,71 @@ def publish(cur, s, record, target, kind, stage):
     )
     log(cur, s + "-" + stage, target)
     print("saved", s, stage, stamp, target, flush=True)
+    return record
+
+
+def record_shadow(published, stage):
+    """Append current scheduled decisions only; never reconstruct earlier signals."""
+    from opportunity import evaluate, reasons
+    from application.services.opportunities import qualified
+
+    rows = []
+    for p, forecast in published:
+        _, estimates = next(evaluate(p, p.n, p.n + 1, p.band), (None, {}))
+        symbol = forecast.get("symbol", p.s)
+        for h in (3, 5):
+            q = estimates.get(str(h))
+            release = qualified(symbol, stage, str(h))
+            failed = reasons(q) if q else ["本次沒有足夠且可用的研究情境"]
+            if q and release and not failed:
+                status, action = "QUALIFIED", "QUALIFIED"
+            elif q and not failed:
+                status, action = "PAPER_TRADE", "PAPER_TRADE"
+            elif q and q.get("ev", 0) <= 0:
+                status, action = "RISK_BLOCKED", "NO_TRADE"
+            elif q:
+                status, action = "WATCH", "NO_TRADE"
+            else:
+                status, action = "INSUFFICIENT_DATA", "NO_TRADE"
+            original = forecast.get("order", {}).get(str(h), {})
+            rows.append(
+                dict(
+                    track="prospective",
+                    symbol=symbol,
+                    target_session=str(p.target),
+                    stage=stage,
+                    horizon=h,
+                    issued_at=forecast.get("issued_at"),
+                    data_cutoff=forecast.get("feature_day"),
+                    model_version=forecast.get("opening_version", VERSION),
+                    model_hash=forecast.get("model_hash"),
+                    input_hash=forecast.get("input_hash"),
+                    forecast_hash=forecast.get("forecast_hash"),
+                    original_core_limit=original.get("price"),
+                    original_core_probability=original.get("win_probability"),
+                    candidate_price=q.get("price") if q else None,
+                    candidate_probability=q.get("win_probability") if q else None,
+                    penetration=q.get("penetration") if q else None,
+                    mean_net_if_fill=q.get("mean") if q else None,
+                    expected_net_per_order=q.get("ev") if q else None,
+                    effective_sample_size=q.get("ess") if q else None,
+                    status=status,
+                    action=action,
+                    reasons=failed,
+                    real_order_sent=False,
+                )
+            )
+    for h in (3, 5):
+        peers = [r for r in rows if r["horizon"] == h and r["expected_net_per_order"] is not None]
+        peers.sort(key=lambda r: (-r["expected_net_per_order"], r["symbol"]))
+        for rank, row in enumerate(peers, 1):
+            row["rank"] = rank
+            row["peer_count"] = len(peers)
+    return append_shadow(rows)
 
 
 def opening(stage):
+    published = []
     for s in STOCKS:
         try:
             p = Panel(s, preopen=stage == "preopen")
@@ -94,11 +157,19 @@ def opening(stage):
             if not path.exists():
                 path.write_text(json.dumps(model, allow_nan=False, default=float))
             with writer() as cur:
-                publish(cur, s, result, p.target, "overnight", stage)
+                saved = publish(cur, s, result, p.target, "overnight", stage)
+            if saved:
+                published.append((p, saved))
         except Exception as exc:
             print("opening blocked", s, type(exc).__name__, flush=True)
             with writer() as cur:
                 log(cur, s + "-blocked", type(exc).__name__)
+    if published:
+        try:
+            count = record_shadow(published, stage)
+            print("shadow decisions", stage, count, flush=True)
+        except Exception as exc:
+            print("shadow ledger unavailable", stage, type(exc).__name__, flush=True)
 
 
 def model_intraday(cur, p, day, slot, band):

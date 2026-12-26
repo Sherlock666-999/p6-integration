@@ -69,6 +69,8 @@ def forecasts(symbol):
     if latest["opening"]:
         from ..services.opportunities import review
         data["decision_review"] = review(symbol, latest["opening"])
+    from shadow_ledger import stats as shadow_stats
+    data["paper_ledger"] = shadow_stats(symbol)
     if not summary:
         path = (
             Path(__file__).resolve().parents[2] / ".private" / (symbol + "-audit.json")

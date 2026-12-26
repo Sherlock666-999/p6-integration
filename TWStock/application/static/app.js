@@ -71,9 +71,10 @@ function forecast(){
  $("sweet-quote").hidden=$("review-summary").hidden=!sweet;
  if(sweet){
    const old=stamp(new Date())>=rec.target_session+" 09:00";
+   const statusNames={QUALIFIED:"正式合格",PAPER_TRADE:"前瞻模擬",WATCH:"觀察",NO_TRADE:"不交易",INSUFFICIENT_DATA:"資料不足",STALE_DATA:"資料過期",RISK_BLOCKED:"風險阻擋",HISTORICAL:"歷史紀錄"};
    text("sweet-price",priceText(audit.price));
-   text("review-h",(old?"歷史甜蜜價":"甜蜜價")+" · 持有 "+state.h+" 日");
-   text("review-status",old?"歷史紀錄":audit.status);
+   text("review-h",(old?"歷史研究參考價":"研究甜蜜價")+" · 持有 "+state.h+" 日");
+   text("review-status",old?"歷史紀錄":(statusNames[audit.status]||audit.status));
    text("sweet-hit",pct(audit.penetration));
    text("sweet-win",pct(audit.win_probability));
    text("sweet-net",pct(audit.mean));
