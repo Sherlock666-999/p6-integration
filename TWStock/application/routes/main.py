@@ -1,4 +1,5 @@
 from flask import Blueprint, render_template, request, jsonify, abort
+from ..market_stress import snapshot as market_stress_snapshot
 from ..db import check, query
 from .market import validate
 
@@ -40,6 +41,16 @@ def news_page(symbol=None):
         news_symbol=symbol,
         default_tab="news",
     )
+
+
+@bp.get("/api/v1/market-stress/<symbol>/")
+def market_stress(symbol):
+    if symbol not in NEWS_STOCKS:
+        abort(404)
+    try:
+        return jsonify(market_stress_snapshot(symbol, NEWS_STOCKS[symbol][0]))
+    except (OSError, ValueError, KeyError, IndexError, StopIteration):
+        abort(503, description=("STRESS_DATA_UNAVAILABLE", "暫時無法核對本股急跌研究資料。"))
 
 
 @bp.get("/healthz")

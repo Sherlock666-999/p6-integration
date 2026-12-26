@@ -1,0 +1,23 @@
+<div id="market-assistant" class="market-assistant" data-symbol="{{ selected_symbol }}">
+  <section id="assistant-panel" class="assistant-panel" aria-labelledby="assistant-title" hidden>
+    <header class="assistant-header">
+      <span class="assistant-avatar" aria-hidden="true"><span class="assistant-bot"></span></span>
+      <div><h2 id="assistant-title">台股問答</h2><p>{{ news_stocks[selected_symbol][0] }} {{ selected_symbol }} · 網站資料問答</p></div>
+      <button type="button" id="assistant-close" class="assistant-close" aria-label="關閉台股問答"><span aria-hidden="true">×</span></button>
+    </header>
+    <div id="assistant-log" class="assistant-log" role="log" aria-label="對話紀錄" aria-live="polite" aria-relevant="additions text">
+      <p class="assistant-message">想知道這檔股票的甜蜜價、近期新聞，或急跌風險為何是這個等級？</p>
+    </div>
+    <div class="assistant-examples" aria-label="常見問題">
+      <button type="button">3／5 日機率</button><button type="button">為什麼是這個風險等級？</button><button type="button">近期新聞</button>
+    </div>
+    <form id="assistant-form" class="assistant-form">
+      <label for="assistant-question" class="visually-hidden">輸入問題</label>
+      <input id="assistant-question" name="question" type="text" maxlength="180" required autocomplete="off" placeholder="例如：聯電的甜蜜價是多少？">
+      <button type="submit" id="assistant-send">送出</button>
+    </form>
+  </section>
+  <button type="button" id="assistant-launch" class="assistant-launch" aria-label="台股問答" aria-controls="assistant-panel" aria-expanded="false">
+    <span class="assistant-bot" aria-hidden="true"></span>
+  </button>
+</div>

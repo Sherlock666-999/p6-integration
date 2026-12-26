@@ -2,18 +2,29 @@
 <div class="section-heading"><h2>AI智慧預測</h2><span class="source-tag" id="ai-tag">讀取中</span></div>
 <div id="ai-body" hidden>
 <div class="segmented" role="group" aria-label="預測類型"><button data-kind="opening" aria-pressed="true">次日開盤</button><button data-kind="intraday" aria-pressed="false">盤中紀錄</button></div>
-<p id="ai-date" class="dim"></p>
-<div class="price-duo">
+<div class="forecast-anchor">
 <dl><dt id="ai-price-name">預測開盤價</dt><dd id="ai-price"></dd></dl>
-<dl id="sweet-quote" hidden><dt>甜蜜點價格 <small>試算</small></dt><dd id="sweet-price"></dd></dl>
+<p id="ai-date"></p>
 </div>
-<div class="pair"><span id="range-label">開盤預測區間</span><strong id="price-range"></strong></div>
+<div class="pair" id="intraday-range" hidden><span>剩餘最低價區間</span><strong id="price-range"></strong></div>
 <div class="pair" id="touch-line" hidden><span>觸價機率</span><strong id="touch"></strong></div>
-<hr>
-<div class="segmented" role="group" aria-label="持有期間"><button data-horizon="3" aria-pressed="true">持有3日</button><button data-horizon="5" aria-pressed="false">持有5日</button></div>
-<dl class="ai-number"><dt id="win-label">估計獲利機率</dt><dd id="win"></dd></dl>
-<div class="pair"><span>估計平均淨報酬</span><strong id="net"></strong></div>
-<p id="ai-note" class="dim"></p>
+<section class="forecast-scenario" aria-labelledby="forecast-scenario-title">
+  <div class="forecast-scenario-bar">
+    <h3 id="forecast-scenario-title">持有期試算</h3>
+    <div class="forecast-periods" role="group" aria-label="持有期間">
+      <button type="button" data-horizon="3" aria-pressed="true">3 日</button>
+      <button type="button" data-horizon="5" aria-pressed="false">5 日</button>
+    </div>
+  </div>
+  <dl class="forecast-values" aria-live="polite" aria-atomic="true">
+    <div id="sweet-quote" hidden><dt>甜蜜價</dt><dd id="sweet-price"></dd></div>
+    <div><dt id="forecast-win-label">開盤進場獲利機率</dt><dd id="win"></dd></div>
+  </dl>
+</section>
+<p id="ai-note" class="dim" hidden></p>
+<details id="forecast-details">
+<summary>模型與估計依據</summary>
+<div id="ai-detail"></div>
 <section id="review-summary" hidden aria-live="polite">
 <div class="pair"><span id="review-h"></span><strong id="review-status"></strong></div>
 <div class="sweet-stats">
@@ -30,8 +41,7 @@
 </section>
 <a id="context-link" class="text-link" hidden href="/research/?symbol={{selected_symbol}}&amp;market={{selected_market}}#daily-context">比較限價、風險與新聞權重</a>
 <button type="button" id="buy-shortcut" class="text-link"></button>
-<details><summary>預測明細與限制</summary><div id="ai-detail"></div></details>
+</details>
 </div>
 <p id="ai-status" role="status"></p>
-<p class="warning">AI預測為模型估計，僅供參考，不保證實際獲利。</p>
 </aside>

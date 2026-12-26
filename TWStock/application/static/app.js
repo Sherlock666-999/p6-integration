@@ -71,7 +71,7 @@ function forecast(){
  $("sweet-quote").hidden=$("review-summary").hidden=!sweet;
  if(sweet){
    const old=stamp(new Date())>=rec.target_session+" 09:00";
-   const statusNames={QUALIFIED:"正式合格",PAPER_TRADE:"前瞻模擬",WATCH:"觀察",NO_TRADE:"不交易",INSUFFICIENT_DATA:"資料不足",STALE_DATA:"資料過期",RISK_BLOCKED:"風險阻擋",HISTORICAL:"歷史紀錄"};
+   const statusNames={QUALIFIED:"正式合格",PAPER_TRADE:"前瞻模擬",WATCH:"觀察",NO_TRADE:"不交易",INSUFFICIENT_DATA:"資料不足",STALE_DATA:"資料過期",RISK_BLOCKED:"未達進場條件",HISTORICAL:"歷史紀錄"};
    text("sweet-price",priceText(audit.price));
    text("review-h",(old?"歷史研究參考價":"研究甜蜜價")+" · 持有 "+state.h+" 日");
    text("review-status",old?"歷史紀錄":(statusNames[audit.status]||audit.status));
@@ -95,30 +95,41 @@ function forecast(){
  $("ai-body").hidden=!f; text("ai-status",f?"":"本檔未取得模型輸出，不沿用其他股票的價格或機率。");
  text("ai-tag",f?(intra?(stamp(new Date()).slice(0,10)===rec.target_session?"盤中估計":"歷史時點"):(stamp(new Date())>=rec.target_session+" 09:00"?"歷史預測":(f.stage==="preopen"?"盤前預測":f.stage==="initial"?"最新估計":"盤後預測"))):"未取得");if(!f)return;
  select("kind",state.kind);select("horizon",state.h);
- const dynamic=!intra;
  const r=f.returns?.[state.h], range=intra?f.remaining_low_quantiles:f.opening_price_quantiles;
- text("ai-date",stamp(rec.generated_at)+" 產生　·　"+(intra?"當日盤中":"預測 "+rec.target_session.slice(5)));
- text("ai-price-name",intra?"AI參考買入價":dynamic?"預測開盤價":"基準開盤估計");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
- text("range-label",intra?"剩餘最低價區間":"開盤預測區間");text("price-range",fmt(range?.p10)+" – "+fmt(range?.p90));
- $("touch-line").hidden=!intra;text("touch",pct(f.touch_probability));text("win-label",intra?"穿價後獲利機率":"開盤進場獲利機率");
- text("win",r?.win_probability==null?"樣本不足":pct(r.win_probability));text("net",pct(r?.mean));
- text("ai-note",dynamic?"較交易所參考價 "+fmt(f.reference)+" 元 "+(f.predicted_gap>0?"+":"")+pct(f.predicted_gap)+"。":intra?"當時市價 "+fmt(f.current)+" 元，與參考價差 "+fmt(f.current-f.reference_buy)+" 元。限價穿越是假設進場，無法保證成交。":"以 "+fmt(f.reference)+" 元為基準。開盤跳空中位數 "+pct(f.opening_gap_quantiles?.p50)+"，未確認次日公司行動調整。");
+ const rangeText=fmt(range?.p10)+" – "+fmt(range?.p90);
+ const winText=probability=>probability==null?"樣本不足":pct(probability);
+ text("ai-date",(intra?"盤中紀錄 ":"預測 ")+rec.target_session.slice(5));
+ text("ai-price-name",intra?"AI參考買入價":"預測開盤價");text("ai-price",priceText(intra?f.reference_buy:f.predicted_open));
+ $("intraday-range").hidden=$("touch-line").hidden=$("ai-note").hidden=!intra;
+ text("forecast-win-label",intra?"穿價後獲利機率":"開盤進場獲利機率");
+ text("win",winText(r?.win_probability));
+ if(intra){
+  text("price-range",rangeText);text("touch",pct(f.touch_probability));
+  text("ai-note","當時市價 "+fmt(f.current)+" 元，與參考價差 "+fmt(f.current-f.reference_buy)+" 元。限價穿越是假設進場，無法保證成交。");
+ }
  const old=state.output.forecasts.intraday;$("buy-shortcut").hidden=intra||!old;
  if(old)text("buy-shortcut","查看 "+old.target_session.slice(5)+" AI參考買入價 "+fmt(old.forecast.reference_buy)+" 元 ›");
- $("ai-detail").replaceChildren();
- pair($("ai-detail"),"目標交易日",rec.target_session);pair($("ai-detail"),"條件樣本",r?.samples);
- if(dynamic){
-  pair($("ai-detail"),"開盤模型",f.opening_version==="CORE-US-Gap-1"?"美股隔夜變動 · 線性迴歸":"量價與市場指標 · Ridge");
-  pair($("ai-detail"),"最近交易價位",fmt(f.nearest_tick)+" 元");
-  pair($("ai-detail"),"估計區間","歷史殘差第 10 至 90 百分位");
-  pair($("ai-detail"),"獲利機率",f.returns_model+" · 開盤進場");
-  pair($("ai-detail"),"驗證狀態","歷史開發 · 前瞻待驗證");
+ const detail=$("ai-detail");
+ detail.replaceChildren();
+ pair(detail,"預測產生時間",stamp(rec.generated_at));
+ pair(detail,"目標交易日",rec.target_session);
+ pair(detail,"持有 "+state.h+" 日條件樣本",r?.samples);
+ if(!intra){
+  pair(detail,"開盤進場 · 持有 "+state.h+" 日平均淨報酬",pct(r?.mean));
+  pair(detail,"開盤預測區間",rangeText);
+  pair(detail,"較交易所參考價 "+fmt(f.reference)+" 元",(f.predicted_gap>0?"+":"")+pct(f.predicted_gap));
+  pair(detail,"開盤模型",f.opening_version==="CORE-US-Gap-1"?"美股隔夜變動 · 線性迴歸":"量價與市場指標 · Ridge");
+  pair(detail,"最近交易價位",fmt(f.nearest_tick)+" 元");
+  pair(detail,"估計區間","歷史殘差第 10 至 90 百分位");
+  pair(detail,"獲利機率",f.returns_model+" · 開盤進場");
+  pair(detail,"驗證狀態","歷史開發 · 前瞻待驗證");
  }else{
-  pair($("ai-detail"),"價格區間","第10至90百分位");pair($("ai-detail"),"模型",rec.model_version);
+  pair(detail,"估計平均淨報酬",pct(r?.mean));
+  pair(detail,"價格區間","第10至90百分位");pair(detail,"模型",rec.model_version);
  }
- if(intra)pair($("ai-detail"),"嚴格穿價機率",pct(f.strict_penetration_probability));
- else if(f.opening_direction)pair($("ai-detail"),"開高／持平／開低",[f.opening_direction.up,f.opening_direction.flat,f.opening_direction.down].map(pct).join(" / "));
- $("ai-detail").append(node("p",rec.note));
+ if(intra)pair(detail,"嚴格穿價機率",pct(f.strict_penetration_probability));
+ else if(f.opening_direction)pair(detail,"開高／持平／開低",[f.opening_direction.up,f.opening_direction.flat,f.opening_direction.down].map(pct).join(" / "));
+ detail.append(node("p",rec.note));
 }
 function showRecords(container,history){
  container.replaceChildren();
@@ -162,11 +173,94 @@ function feed(filter){
  }
  if(!$("feed").children.length)text("feed","尚無這類訊息。");
 }
+function stressEventLabel(event){
+ const dates=event.first_trigger===event.last_trigger?event.first_trigger:event.first_trigger+" 至 "+event.last_trigger;
+ const values=[event.worst_day==null?null:"單日 "+pct(event.worst_day),
+   event.worst_three_days==null?null:"連續 3 日 "+pct(event.worst_three_days)].filter(Boolean);
+ return dates+" ｜ "+values.join(" ／ ");
+}
+function renderStressChart(data){
+ const plot=$("stress-plot"),years=$("stress-years");
+ const start=Date.parse(data.start),end=Date.parse(data.as_of);
+ const progress=date=>100*(Date.parse(date)-start)/Math.max(1,end-start);
+ const drop=Math.max(.20,...data.events.flatMap(e=>[-(e.worst_day??0),-(e.worst_three_days??0)]));
+ const ceiling=Math.ceil(drop*20)/20;
+ for(let i=0;i<=4;i++){
+  const line=node("div",null,"stress-gridline");
+  line.style.top=i*25+"%";
+  line.setAttribute("aria-hidden","true");
+  line.append(node("span",i===0?"0%":"−"+fmt(ceiling*i*25,1)+"%"));
+  plot.append(line);
+ }
+ const lastYear=Number(data.as_of.slice(0,4));
+ for(let year=Number(data.start.slice(0,4));year<=lastYear;year++){
+  const place=Math.max(0,progress(year+"-01-01"));
+  if(place>91)continue;
+  const label=node("span",year);
+  label.style.left=place+"%";
+  years.append(label);
+ }
+ const controls=[];
+ function selectEvent(selected,label){
+  for(const button of controls)button.setAttribute("aria-pressed",String(button===selected));
+  text("stress-inspection",label);
+ }
+ const positions=data.events.map(event=>Math.min(100,Math.max(0,progress(event.first_trigger))));
+ data.events.forEach((event,i)=>{
+  const label=stressEventLabel(event),bar=node("button",null,"stress-event");
+  bar.type="button";
+  const position=positions[i];
+  const space=Math.min(position-(positions[i-1]??-100),(positions[i+1]??200)-position);
+  bar.style.left=position+"%";
+  bar.style.width="min(34px, "+space+"%)";
+  bar.setAttribute("aria-label",label);
+  bar.setAttribute("aria-pressed","false");
+  for(const [key,cls] of [["worst_day","stress-day"],["worst_three_days","stress-three-day"]]){
+   if(event[key]==null)continue;
+   const stem=node("span",null,cls);
+   stem.style.height=100*Math.abs(event[key])/ceiling+"%";
+   stem.setAttribute("aria-hidden","true");
+   bar.append(stem);
+  }
+  bar.onclick=()=>selectEvent(bar,label);
+  controls.push(bar);
+  plot.append(bar);
+ });
+ const latest=controls.at(-1);
+ if(latest)selectEvent(latest,latest.getAttribute("aria-label"));
+ else text("stress-inspection","統計期間沒有達到門檻的急跌事件。");
+}
+function loadStress(){
+ if(!$("stress-content") || state.stressLoading || state.stressLoaded)return;
+ state.stressLoading=true;
+ job("/api/v1/market-stress/"+encodeURIComponent(sym)+"/",j=>{
+  text("stress-status",j.start+" 至 "+j.as_of+" · "+j.sessions+" 個交易日");
+  text("stress-count",j.event_count+" 次");
+  text("stress-level",j.level);
+  $("stress-level").dataset.level=j.level;
+  text("stress-reason",j.reason);
+  text("stress-news",j.news.note);
+  const exclusions=[];
+  if(j.excluded_action_dates?.length)exclusions.push("公司行動待核對："+j.excluded_action_dates.join("、"));
+  if(j.close_gaps?.length)exclusions.push("沒有有效收盤價："+j.close_gaps.join("、"));
+  $("stress-exclusions").hidden=!exclusions.length;
+  if(exclusions.length)text("stress-exclusions",exclusions.join("。")+"。急跌統計略過跨越這些日期的報酬區間。");
+  const activeTier=all(".stress-scale li").find(tier=>tier.dataset.level===j.level);
+  activeTier?.setAttribute("aria-current","true");
+  renderStressChart(j);
+  const list=$("stress-events");
+  list.replaceChildren(...j.events.map(e=>node("li",stressEventLabel(e))));
+  $("stress-content").hidden=false;
+  state.stressLoaded=true;
+ },"stress-status").finally(()=>{state.stressLoading=false});
+}
 function tab(name){
  const t=$("tab-"+name);if(!t)return;
  all("[data-panel]").forEach(e=>e.hidden=e.dataset.panel!==name);
  all("[data-tab]").forEach(e=>{e.setAttribute("aria-selected",String(e===t));e.tabIndex=e===t?0:-1});
  app.dataset.activeTab=name;if(name==="overview"&&state.chartRows.length)requestAnimationFrame(drawChart);
+ all(".quote-stock-nav a").forEach(link=>link.hash=name==="legacy"?"legacy":"");
+ if(name==="legacy")loadStress();
 }
 function lookup(){
  const input=$("stock-search"),list=$("search-results");
@@ -241,13 +335,28 @@ function start(){
  job(url+"&view=summary",j=>{
   setOutput(j);
   all("[data-kind]").forEach(b=>b.hidden=!j.forecasts[b.dataset.kind]);
-  if(j.forecasts.intraday&&(!j.forecasts.opening || j.history[0]?.forecast_type==="intraday"&&j.forecasts.intraday.target_session===stamp(new Date()).slice(0,10)))state.kind="intraday";forecast();showRecords($("records"),j.history);
+  if(j.forecasts.intraday&&(!j.forecasts.opening || j.history[0]?.forecast_type==="intraday"&&j.forecasts.intraday.target_session===stamp(new Date()).slice(0,10)))state.kind="intraday";forecast();
  },"ai-status").then(()=>{if(!state.output)text("ai-tag","未取得")});
  job("/api/v1/intraday/hot/",j=>{
-  text("hot-list-status",j.rank_date+"　收錄標的依成交股數排序");
+  text("hot-list-status",j.rank_date?j.rank_date+" · "+j.results.length+" 檔追蹤股":"目前沒有可用的日線成交量");
+  const largest=Math.max(0,...j.results.map(r=>r.volume_shares));
+  const list=$("hot-list");
   for(const [i,r] of j.results.entries()){
-   const li=node("li"),btn=node("button",(i+1)+"　"+r.symbol+" "+r.name+"　"+lotsText(r.volume_shares)+" 張");
-   btn.onclick=()=>location.assign("/?symbol="+r.symbol+"&market="+r.exchange);li.append(btn);$("hot-list").append(li);
+   const li=node("li"),link=node("a",null,"volume-rank-link");
+   link.href="/?symbol="+encodeURIComponent(r.symbol)+"&market="+encodeURIComponent(r.exchange);
+   if(r.symbol===sym)link.setAttribute("aria-current","page");
+   const rank=node("span",String(i+1).padStart(2,"0"),"volume-rank");
+   rank.setAttribute("aria-label","第 "+(i+1)+" 名");
+   const issuer=node("span",null,"volume-issuer");
+   issuer.append(node("strong",r.symbol==="5347"?"世界先進":r.name),node("small",r.symbol));
+   const value=node("span",null,"volume-value");
+   value.append(node("strong",lotsText(r.volume_shares)),node("small","張"));
+   const track=node("span",null,"volume-track"),bar=node("span");
+   track.setAttribute("aria-hidden","true");
+   bar.style.width=(largest>0?r.volume_shares/largest*100:0)+"%";
+   track.append(bar);
+   link.append(rank,issuer,value,track);
+   li.append(link);list.append(li);
   }
  },"hot-list-status");
 }
@@ -288,7 +397,7 @@ if(app){
      const [q,j]=await Promise.all([get(u),get(url+"&view=summary")]);
      renderQuote(q);
      if(j.history[0]?.generated_at!==state.output?.history[0]?.generated_at || j.decision_review?.[state.h]?.status!==state.output?.decision_review?.[state.h]?.status){
-       setOutput(j);all("[data-kind]").forEach(b=>b.hidden=!j.forecasts[b.dataset.kind]);forecast();showRecords($("records"),j.history);
+       setOutput(j);all("[data-kind]").forEach(b=>b.hidden=!j.forecasts[b.dataset.kind]);forecast();
      }
      if(state.intraday?.data_as_of!==q.provider_asof || state.period==="intraday")
        setMinutes(await get("/api/v1/intraday/candles/"+sym+"/?market="+market));

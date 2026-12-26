@@ -7,10 +7,17 @@
 <link rel="stylesheet" href="{{url_for('static',filename='snapshot.css')}}">
 <link rel="stylesheet" href="{{url_for('static',filename='context.css')}}">
 <link rel="stylesheet" href="{{url_for('static',filename='ai-news.css')}}">
+{% if selected_symbol is defined and news_stocks is defined and selected_symbol in news_stocks %}
+<link rel="stylesheet" href="{{url_for('static',filename='assistant.css')}}">
+{% endif %}
 </head><body>{% block content %}{% endblock %}
 <footer class="site-footer shell">包你發台股網　·　資料時間均為台北時間。AI預測為模型估計，僅供參考，不保證實際獲利。
 {% if session.get('workspace_user') %}<form class="workspace-logout" action="{{ url_for('auth.logout') }}" method="post">
 <input type="hidden" name="csrf_token" value="{{ workspace_csrf() }}">
 <button type="submit" class="text-link">登出</button>
 </form>{% endif %}</footer>
+{% if selected_symbol is defined and news_stocks is defined and selected_symbol in news_stocks %}
+{% include "_assistant.html" %}
+<script defer src="{{url_for('static',filename='assistant.js')}}"></script>
+{% endif %}
 {% block scripts %}{% endblock %}</body></html>
