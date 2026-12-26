@@ -1,4 +1,5 @@
 import tempfile
+from datetime import timedelta
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -7,10 +8,11 @@ from unittest.mock import patch
 
 from application import create_app
 from ai_news.config import now
-from ai_news.news_sources import PublicationMeta, canonical, select_sources
+from ai_news.news_sources import PublicationMeta, canonical, search_sources, select_sources
 from ai_news.openai_client import Blocked, call
 from ai_news.repository import Ledger
 from ai_news.scheduler import scheduled_slot
+from ai_news.schemas import ANALYSIS, validate_analysis
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -92,3 +94,65 @@ class IntelligenceTests(unittest.TestCase):
         client = create_app().test_client()
         with patch("application.routes.ai_news.ledger", return_value=self.ledger), patch("application.routes.ai_news.credentials", return_value=("fixture", "")), patch("application.routes.ai_news.CREDIT_END", "9999-12-31"):
             self.assertEqual(client.get("/api/v1/ai-news/status/").json["status"], "INSUFFICIENT_DATA")
+
+    def test_hosted_search_is_live_and_not_domain_restricted(self):
+        response = SimpleNamespace(status="completed", output_text="fixture", output=[],
+                                   model="gpt-5.4", usage=None)
+        client = SimpleNamespace(responses=SimpleNamespace(create=unittest.mock.Mock(return_value=response)))
+        call(self.ledger, client, "manual", "gpt-5.4", "data", "rules", 4300, search=True)
+        kwargs = client.responses.create.call_args.kwargs
+        self.assertEqual(kwargs["tool_choice"], "required")
+        self.assertGreater(kwargs["max_tool_calls"], 4)
+        self.assertEqual(kwargs["tools"], [
+            dict(type="web_search", external_web_access=True, search_context_size="high")])
+
+    def test_media_citations_and_time_tiers(self):
+        at = now()
+        text = "公開市場報導 [引文]"
+        cited = SimpleNamespace(type="url_citation", url="https://money.udn.com/news/one?utm_source=test",
+                                title="公開報導", start_index=text.index("["), end_index=len(text))
+        part = SimpleNamespace(text=text, annotations=[cited])
+        response = SimpleNamespace(output=[SimpleNamespace(content=[part])])
+        row, = search_sources(response, at)
+        self.assertEqual(row["url"], "https://money.udn.com/news/one")
+        self.assertEqual(row["fact"], "公開市場報導")
+        self.assertIsNone(canonical("https://127.0.0.1/private"))
+        self.assertIsNone(canonical("https://[::1]/private"))
+        self.assertIsNone(canonical("https://localhost/private"))
+        rows = [row]
+        for age in (1, 36, 96, 240, 750):
+            url = f"https://www.reuters.com/markets/{age}/"
+            rows.append(dict(row, url=url, identity=url, title=str(age), provider="www.reuters.com",
+                             published_at=(at - timedelta(hours=age)).isoformat()))
+        selected, excluded = select_sources(rows, at)
+        self.assertEqual([s["freshness"] for s in selected], ["unknown", "24h", "72h", "7d", "30d"])
+        self.assertEqual(excluded[0]["reason"], "outside_publication_window")
+
+    def test_unknown_source_time_can_support_low_confidence_with_real_reference(self):
+        def blank(schema):
+            if schema["type"] == "object":
+                return {key: blank(prop) for key, prop in schema["properties"].items()}
+            if schema["type"] == "array":
+                return []
+            return schema.get("enum", [""])[0]
+        data = blank(ANALYSIS)
+        signal = dict(direction="偏多", confidence="高", reason="有條件偏多，發布時間未核實", source_ids=["S1"])
+        for key in ("global_sentiment", "us_sentiment", "taiwan_sentiment", "semiconductor_sentiment"):
+            data[key] = dict(signal)
+        for symbol, row in data["stock_analysis"].items():
+            row["sentiment"] = dict(signal, reason=f"{symbol}間接影響")
+        data["market_summary"] = dict(text="有條件偏多", source_ids=["S1"])
+        data["key_events"] = [dict(title="市場事件", summary="市場因素", direction="偏多",
+            scope="美國", stocks=[], source_ids=["S1"], evidence_strength="弱",
+            classification="REPORTED_EXPECTATION", event_key="市場因素")]
+        sources = [dict(id="S1", provider="www.reuters.com", published_at=None, freshness="unknown")]
+        validate_analysis(data, sources, now())
+        self.assertEqual(data["us_sentiment"]["sentiment_index"], 70)
+        self.assertEqual(data["us_sentiment"]["confidence"], "低")
+        self.assertIsNone(data["key_events"][0]["published_at"])
+        bad = blank(ANALYSIS)
+        for key in ("global_sentiment", "us_sentiment", "taiwan_sentiment", "semiconductor_sentiment"):
+            bad[key] = dict(signal)
+        bad["us_sentiment"] = dict(signal, source_ids=["fake"])
+        with self.assertRaisesRegex(ValueError, "invalid source references|missing sentiment evidence"):
+            validate_analysis(bad, sources, now())

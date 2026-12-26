@@ -1,4 +1,4 @@
-"""Only approved official metadata may leave the local system."""
+"""Search citations and approved local metadata for market intelligence."""
 
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -9,8 +9,9 @@ import unicodedata
 
 from .config import STOCKS, TW
 
-DOMAINS = ("federalreserve.gov", "bls.gov", "bea.gov", "commerce.gov", "bis.gov",
+METADATA_DOMAINS = ("federalreserve.gov", "bls.gov", "bea.gov", "commerce.gov", "bis.gov",
            "sec.gov", "openapi.twse.com.tw", "mops.twse.com.tw", "tpex.org.tw", "moea.gov.tw")
+DATE_CHECK_DOMAINS = METADATA_DOMAINS + ("cna.com.tw", "udn.com", "reuters.com", "cnbc.com", "investing.com", "finance.yahoo.com", "tw.stock.yahoo.com")
 LOCAL = {"Federal Reserve": "federalreserve.gov", "MOPS": "mops.twse.com.tw"}
 
 
@@ -39,12 +40,14 @@ class PublicationMeta(HTMLParser):
 def verify_search_dates(rows, cutoff):
     import httpx
 
-    # Only official domains already screened by canonical(). No redirects or article storage.
+    # Only known publisher hosts may be contacted for metadata. No redirects or article storage.
     checked = {}
     with httpx.Client(timeout=3, follow_redirects=False, trust_env=False,
                       headers={"User-Agent": "TWStock-News-AI/1.0", "Accept": "text/html"}) as client:
         for row in rows:
-            url = row["url"]
+            url = canonical(row["url"], DATE_CHECK_DOMAINS)
+            if not url:
+                continue
             host = urlsplit(url).hostname
             if host == "sec.gov" or host.endswith(".sec.gov"):
                 continue
@@ -69,22 +72,25 @@ def verify_search_dates(rows, cutoff):
                     continue
             published = checked[url]
             if published and published <= cutoff:
-                row.update(published_at=published.isoformat(), time_evidence="official_html_meta")
+                row.update(published_at=published.isoformat(), time_evidence="publisher_html_meta")
     return rows
 
 
-def canonical(url, domains=DOMAINS):
+def canonical(url, domains=None):
     try:
         p = urlsplit(url or "")
-        host = p.hostname
-        if (p.scheme != "https" or not host or p.username or p.password or
-            p.port not in (None, 443) or not any(host == d or host.endswith("." + d) for d in domains)):
+        host = (p.hostname or "").encode("idna").decode("ascii").rstrip(".").lower()
+        if (p.scheme != "https" or p.username is not None or p.password is not None or
+                p.port not in (None, 443) or not re.fullmatch(
+                    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", host)
+                or host.rsplit(".", 1)[-1] in {"local", "localhost", "internal", "invalid", "test", "example"}
+                or (domains and not any(host == d or host.endswith("." + d) for d in domains))):
             return None
-        if any(c.isspace() or c == "\\" for c in url):
+        if any(c.isspace() or ord(c) < 32 or c in "\\<>\"" for c in url):
             return None
         query = urlencode(sorted((k, v) for k, v in parse_qsl(p.query) if not k.startswith("utm_")))
         return urlunsplit(("https", host, p.path or "/", query, ""))
-    except ValueError:
+    except (ValueError, UnicodeError):
         return None
 
 
@@ -105,7 +111,7 @@ def local_sources(cutoff):
                         WHERE source IN ('MOPS','Federal Reserve')
                           AND published_at BETWEEN %s AND %s
                         ORDER BY published_at DESC,id DESC LIMIT 100""",
-                     ((cutoff - timedelta(hours=72)).replace(tzinfo=None), cutoff.replace(tzinfo=None)))
+                     ((cutoff - timedelta(days=30)).replace(tzinfo=None), cutoff.replace(tzinfo=None)))
     out = []
     for row in rows:
         url = canonical(row["link"], (LOCAL[row["source"]],))
@@ -129,10 +135,17 @@ def search_sources(response, cutoff):
                 if citation.type != "url_citation":
                     continue
                 url = canonical(citation.url)
-                if not url:
+                if not url or re.search(r"/(?:search|tag|tags)(?:/|$)", urlsplit(url).path, re.I):
                     continue
-                start = body.rfind("\n", 0, citation.start_index) + 1
-                fact = body[start:citation.start_index].strip(" -|")
+                start = max(0, min(len(body), citation.start_index))
+                end = max(start, min(len(body), citation.end_index))
+                paragraph_start = body.rfind("\n", 0, start) + 1
+                paragraph_end = body.find("\n", end)
+                if paragraph_end == -1:
+                    paragraph_end = len(body)
+                fact = (body[paragraph_start:start] + body[end:paragraph_end]).strip(" -|")
+                fact = re.sub(r"https?://[^\s)]+", "", fact)
+                fact = re.sub(r"\[\s*\]\(\s*\)|\(\s*\)", "", fact).strip()
                 if not fact:
                     continue
                 out.append(dict(title=(citation.title or urlsplit(url).hostname)[:180], url=url,
@@ -143,11 +156,24 @@ def search_sources(response, cutoff):
     return out
 
 
+def media_coverage(rows):
+    origins = set()
+    for row in rows:
+        if row["fetched_at_kind"] != "web_search_response":
+            continue
+        host = urlsplit(row["url"]).hostname
+        if host.endswith(".gov") or ".gov." in host or canonical(row["url"], METADATA_DOMAINS):
+            continue
+        origins.add("taiwan" if host.endswith(".tw") or host.endswith(".udn.com") or host == "udn.com" else "international")
+    return {group: group in origins for group in ("taiwan", "international")}
+
+
 def select_sources(rows, cutoff):
     picked, excluded, names, urls = [], [], set(), set()
     for row in rows:
         published = datetime.fromisoformat(row["published_at"]) if row["published_at"] else None
-        if published and not timedelta(0) <= cutoff - published <= timedelta(hours=72):
+        age = cutoff - published if published else None
+        if age is not None and not timedelta(0) <= age <= timedelta(days=30):
             excluded.append(dict(url=row["url"], reason="outside_publication_window"))
             continue
         link = (row["url"], row["identity"]) if row["provider"] == "MOPS" else row["url"]
@@ -159,9 +185,10 @@ def select_sources(rows, cutoff):
             excluded.append(dict(url=row["url"], reason="context_limit"))
             continue
         picked.append(dict(row, id=f"S{len(picked) + 1}", content_hash=digest(row["fact"]),
-                           freshness=("unknown" if not row["published_at"] else
-                                      "24h" if cutoff - datetime.fromisoformat(row["published_at"]) <= timedelta(hours=24)
-                                      else "72h")))
+                           freshness=(
+                               "unknown" if age is None else "24h" if age <= timedelta(hours=24)
+                               else "72h" if age <= timedelta(hours=72)
+                               else "7d" if age <= timedelta(days=7) else "30d")))
         names.add(name)
         urls.add(link)
     return picked, excluded

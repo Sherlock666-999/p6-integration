@@ -8,17 +8,21 @@
   const statusLine = panel.querySelector("#intelligence-status");
   const refresh = panel.querySelector("#intelligence-refresh");
   const base = "/api/v1/ai-news/";
-  const markets = [["全球市場", "global_sentiment"], ["台灣市場", "taiwan_sentiment"],
+  const markets = [["全球市場", "global_sentiment"], ["美國市場", "us_sentiment"], ["台灣市場", "taiwan_sentiment"],
     ["半導體產業", "semiconductor_sentiment"]];
   const stocks = {"2330": "台積電", "2303": "聯電", "5347": "世界先進", "6770": "力積電"};
   const statusText = {READY: "情報已更新", UPDATING: "正在更新情報", STALE: "顯示上次情報，資料已過期",
-    INSUFFICIENT_DATA: "尚未累積足夠來源證據", NO_API_KEY: "尚未設定 OpenAI API 金鑰",
+    INSUFFICIENT_DATA: "目前無法評估：尚無相關來源", NO_API_KEY: "尚未設定 OpenAI API 金鑰",
     API_ERROR: "情報服務暫時無法更新", BUDGET_EXHAUSTED: "本機額度已達上限或使用期限已過",
     RATE_LIMITED: "更新冷卻中，請稍後查看"};
   const classification = {CONFIRMED_FACT: "已確認事實", REPORTED_EXPECTATION: "報導預期",
     UNVERIFIED: "待確認", AI_INFERENCE: "AI 推論"};
   const format = new Intl.DateTimeFormat("zh-TW", {timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "short"});
-  const stamp = value => value ? format.format(new Date(value)) : "時間待核實";
+  const stamp = value => value ? format.format(new Date(value)) : "時間未核實";
+  const freshnessLabels = {"24h": "24 小時內", "72h": "72 小時內", "7d": "7 日內", "30d": "30 日背景", unknown: "時間未核實"};
+  const score = signal => Number.isInteger(signal.sentiment_index) ? signal.sentiment_index + "／100" : "—";
+  const label = signal => signal.direction === "資料不足" ? "無法評估" : signal.direction;
+  const confidence = signal => signal.confidence ? "信心 " + signal.confidence : "未記錄信心";
   let selected = "", loaded = false, timer, pendingUntil = 0;
 
   function element(tag, value, cls) {
@@ -41,24 +45,34 @@
       link.href = source.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.title = source.provider + " · " + stamp(source.published_at);
-      target.append(link);
+      const reference = element("span", "", "intelligence-reference");
+      reference.append(link, element("small", source.provider + "｜" + stamp(source.published_at) +
+        (source.published_at && freshnessLabels[source.freshness] ? "｜" + freshnessLabels[source.freshness] : ""), "dim"));
+      target.append(reference);
     }
   }
 
   function render(report) {
     output.replaceChildren();
     if (!report) {
-      output.append(element("p", "備援判斷：觀望。尚無可用報告，不能推定漲跌；這不是 AI 分析，取得可驗證資料後再更新。", "dim"));
+      output.append(element("p", "尚未取得可發布的市場情報。請查看更新狀態或重新取得來源。", "dim"));
       return;
     }
     output.append(element("p", stamp(report.generated_at) + " 產生｜" + report.model +
       (report.model_degraded ? "（mini 降級）" : "") + "｜採用 " + report.source_coverage.cited + " 項來源", "dim"));
+    const webCount = report.source_coverage.web || 0;
+    output.append(element("p", "網路引用候選 " + webCount + " 則｜分析資料截至 " + stamp(report.data_as_of) +
+      "｜情緒指數反映新聞方向，與漲跌或獲利機率無關。", "dim"));
     const moods = element("div", "", "intelligence-sentiment");
     for (const [label, key] of markets) {
-      const mood = report[key], card = element("div", "", "intelligence-reading");
+      const mood = report[key], card = element("section", "", "intelligence-reading");
+      if (!mood) {
+        card.append(element("h3", label), element("p", "此歷史報告未提供獨立分析。", "dim"));
+        moods.append(card);
+        continue;
+      }
       card.dataset.tone = mood.direction.includes("偏多") ? "positive" : mood.direction.includes("偏空") ? "negative" : "";
-      card.append(element("h3", label), element("strong", mood.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : mood.direction), element("p", mood.reason));
+      card.append(element("h3", label), element("strong", score(mood)), element("p", (mood.direction === "資料不足" ? "無法評估" : mood.direction) + "｜" + confidence(mood)), element("p", mood.reason));
       citations(card, mood.source_ids, report);
       moods.append(card);
     }
@@ -71,7 +85,7 @@
       row.append(element("strong", event.title),
         element("p", event.summary),
         element("p", [classification[event.classification], event.direction, event.scope,
-          event.evidence_strength + "證據", event.stocks.join("／"), stamp(event.published_at)].filter(Boolean).join("｜"), "dim"));
+          event.evidence_strength + "證據", event.stocks.join("／"), (event.published_at ? "引用來源發布 " + stamp(event.published_at) : stamp(null))].filter(Boolean).join("｜"), "dim"));
       citations(row, event.source_ids, report);
       events.append(row);
     }
@@ -101,19 +115,33 @@
       target.append(grid);
     }
     if (stock) {
-      output.append(element("h3", stocks[panel.dataset.symbol] + "｜" + (stock.sentiment.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : stock.sentiment.direction)),
+      output.append(element("h3", stocks[panel.dataset.symbol] + "｜" + label(stock.sentiment) + "｜" + score(stock.sentiment) + "｜" + confidence(stock.sentiment)),
         element("p", stock.sentiment.reason), element("p", [stock.relation, stock.transmission, stock.horizon].filter(Boolean).join("｜")));
       citations(output, stock.sentiment.source_ids, report);
       factors(output, [["正面影響", stock.positive], ["負面影響", stock.negative], ["待確認", stock.uncertainties]]);
     }
-    const comparison = element("details", "", "chart-help");
-    comparison.append(element("summary", "四檔影響比較"));
-    for (const [symbol, name] of Object.entries(stocks)) {
-      const item = report.stock_analysis[symbol];
-      const text = element("p", symbol + " " + name + "｜" + (item.sentiment.direction === "資料不足" ? "備援：觀望（證據有限，非漲跌預測）" : item.sentiment.direction) + "｜" + item.sentiment.reason);
-      citations(text, item.sentiment.source_ids, report);
-      comparison.append(text);
+    const comparison = element("section", "", "intelligence-reading");
+    const wrap = element("div", "", "table-scroll");
+    const compareTable = element("table", "", "intelligence-comparison");
+    const heading = compareTable.createTHead().insertRow();
+    for (const value of ["股票", "情緒", "指數", "分析信心", "主要依據"]) {
+      const cell = element("th", value);
+      cell.scope = "col";
+      heading.append(cell);
     }
+    const body = compareTable.createTBody();
+    for (const [symbol, name] of Object.entries(stocks)) {
+      const signal = report.stock_analysis[symbol].sentiment;
+      const row = body.insertRow();
+      for (const value of [symbol + " " + name, label(signal), score(signal), signal.confidence || "未記錄"]) {
+        row.append(element("td", value));
+      }
+      const basis = element("td", signal.reason);
+      citations(basis, signal.source_ids, report);
+      row.append(basis);
+    }
+    wrap.append(compareTable);
+    comparison.append(element("h3", "四檔影響比較"), wrap);
     output.append(comparison);
     factors(output, [["利多", report.bullish_factors], ["利空", report.bearish_factors],
       ["主要風險", report.risk_factors], ["後續觀察", report.watchlist_events]]);
@@ -141,7 +169,7 @@
     const wrap = element("div", "", "table-scroll");
     const table = element("table", "", "intelligence-trend");
     for (const [index, cells] of [[0, ["分析時間", ...markets.map(([label]) => label)]],
-      ...reports.slice(0, 12).map(row => [1, [stamp(row.generated_at), ...markets.map(([, key]) => row[key])]])]) {
+      ...reports.slice(0, 12).map(row => [1, [stamp(row.generated_at), ...markets.map(([, key]) => row[key] || "—")]])]) {
       const tr = table.insertRow();
       for (const value of cells) tr.append(element(index ? "td" : "th", value));
     }

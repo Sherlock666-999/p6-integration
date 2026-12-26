@@ -1,12 +1,15 @@
 # AI 市場情報來源規則
 
-| 來源 | 目前用途 |
+| 來源 | 使用方式 |
 | --- | --- |
-| MOPS（TWSE 與 TPEx 既有採集） | 允許使用公司代碼、公告主旨、官方時間與連結。現有資料庫部分公告只附 MOPS 首頁，介面保留此限制。 |
-| Federal Reserve 既有 RSS | 允許使用官方標題、發布時間與原始連結。 |
-| Fed、BLS、BEA、Commerce、BIS、SEC、TWSE 開放介面、MOPS、TPEx、經濟部 | 限制網路搜尋的官方來源範圍。只保存連結、引用及衍生摘要。 |
-| 其他原始新聞、收盤行情、既有 reader-only 來源 | 保留原有列表及其權限，排除於 AI 的本機傳送與事件統計。 |
+| MOPS、Fed 既有採集 | 使用已核准的標題、官方發布時間與原文連結。部分 MOPS 資料只提供入口頁。 |
+| 公開國內外財經媒體（例如 Yahoo 財經、中央社、經濟日報、Reuters、CNBC）、產業及法人觀點、官方公告 | 使用 OpenAI 即時 Web Search 的真實引用及短摘要。留存發布時間證據與來源連結，不轉載全文。 |
+| 原始列表中受限制的來源 | 沿用既有列表與權限。只允許閱讀的本機資料、不必要的逐字新聞及收盤行情摘要不傳送給模型。 |
 
-24 小時內的可驗證消息標示當日範圍，24 至 72 小時標示延續事件。無法由官方來源時點證實的搜尋結果僅作背景。日期驗證只讀官方 HTML 發布欄位，限制次數與內容量。SEC 網頁透過 OpenAI 搜尋引用存取，本機不直接重抓 SEC。只採工具實際回傳且符合官方網域的 URL；以正規化連結、標題和事件識別降低重複。不同標題的語意重複仍可能需要人工查驗。
+搜尋與分析涵蓋全球、美國及台灣市場、半導體及四檔股票。搜尋沒有固定網域白名單。原始引用需為合法公開 HTTPS 網域，拒絕私有位址、內部網域、使用者憑證和非標準連接埠。Flask 不直接向任意媒體 URL 發送請求。發布時間可由受控的官方或媒體中繼資料檢查取得。媒體或官方消息無可核實的發布時間時會明示「時間未核實」。
 
-政策參考 [Fed 網站政策](https://www.federalreserve.gov/aboutthefed/website-policies.htm)、[BLS 著作權政策](https://www.bls.gov/bls/linksite.htm)、[TWSE OpenAPI](https://openapi.twse.com.tw/)、[SEC EDGAR 存取規範](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)。
+資料分成 24 小時、72 小時、7 日和 30 日。確定超過 30 日或位於未來的資料排除；時間未知的結果保留供定性研判，不列為近日事件。已知日期依來源發布時間與資料截止時間比較；工具擷取時間另列。沒有近期、日期已核實的證據時，信心最高為低。
+
+同一 URL 及正規化標題去重。模型合併同事件的多則報導，保留事實、報導預期、未確認及推論的區別。引用來源需存在於本輪資料集。媒體 URL 來自實際工具引文；模型自行撰寫的 URL 不能成為來源。
+
+[OpenAI Web Search](https://developers.openai.com/api/docs/guides/tools-web-search)

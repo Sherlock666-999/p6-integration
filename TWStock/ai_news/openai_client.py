@@ -3,11 +3,11 @@ from math import ceil
 import re
 
 from .config import MODELS
-from .news_sources import DOMAINS
 
 PRICES = {MODELS[0]: (2.50, 0.25, 15.00), MODELS[1]: (0.75, 0.075, 4.50)}
 SEARCH_COST = 10_000  # USD microdollars per search; absent usage stays reserved.
-SEARCH_CALLS = 4
+SEARCH_CALLS = 8
+SEARCH_INPUT_ESTIMATE = 24_000 * SEARCH_CALLS
 
 
 class Blocked(RuntimeError):
@@ -17,18 +17,21 @@ class Blocked(RuntimeError):
 def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False, schema=None):
     inp, cached, out = (Decimal(str(rate)) for rate in PRICES[model])
     surcharge = Decimal("1.1")
-    # Search content is added server side. Reserve the full mini context window.
+    # Reserve for hosted search content, including the long-context tier when estimated.
     payload = len((prompt + instructions + str(schema or {})).encode("utf-8"))
-    reserve = ceil(surcharge * (inp * (400_000 if search else payload + 2048)
-                          + cap * out + (SEARCH_COST * SEARCH_CALLS if search else 0)))
+    estimated_input = payload + 2048 + (SEARCH_INPUT_ESTIMATE if search else 0)
+    input_factor = 2 if model == MODELS[0] and estimated_input > 272_000 else 1
+    output_factor = Decimal('1.5') if input_factor == 2 else 1
+    reserve = ceil(surcharge * (inp * input_factor * estimated_input
+                                + cap * out * output_factor + (SEARCH_COST * SEARCH_CALLS * 2 if search else 0)))
     ticket, failure = ledger.reserve(kind, model, reserve)
     if failure:
         raise Blocked(failure)
     args = dict(model=model, input=prompt, instructions=instructions, store=False,
                 max_output_tokens=cap, truncation="disabled", reasoning={"effort": "low"})
     if search:
-        args.update(tools=[dict(type="web_search", filters={"allowed_domains": list(DOMAINS)},
-                                search_context_size="low")],
+        args.update(tools=[dict(type="web_search", external_web_access=True,
+                                search_context_size="high")],
                     tool_choice="required", max_tool_calls=SEARCH_CALLS)
     if schema:
         args["text"] = {"format": dict(type="json_schema", name="twstock_intelligence",
@@ -47,17 +50,22 @@ def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False
     usage = response.usage
     request_id = safe_id(getattr(response, "_request_id", None))
     searches = 0
+    actions = {}
     for entry in response.output:
         if entry.type == "web_search_call":
             action = getattr(entry, "action", None)
-            if getattr(action, "type", "") == "search":
+            action_type = getattr(action, "type", None) or "unknown"
+            actions[action_type] = actions.get(action_type, 0) + 1
+            if action_type == "search":
                 searches += max(1, len(getattr(action, "queries", None) or []))
     charged = None
     if usage:
         total_in, total_out = usage.input_tokens, usage.output_tokens
         hits = min(total_in, getattr(usage.input_tokens_details, "cached_tokens", 0) or 0)
-        charged = ceil(surcharge * ((total_in - hits) * inp + hits * cached + total_out * out
-                              + searches * SEARCH_COST))
+        long_context = model == MODELS[0] and total_in > 272_000
+        token_cost = ((total_in - hits) * inp + hits * cached) * (2 if long_context else 1)
+        token_cost += total_out * out * (Decimal("1.5") if long_context else 1)
+        charged = ceil(surcharge * (token_cost + searches * SEARCH_COST))
     else:
         total_in = total_out = None
     complete = response.status == "completed" and bool(response.output_text)
@@ -66,7 +74,7 @@ def call(ledger, client, kind, model, prompt, instructions, cap, *, search=False
     if not complete:
         raise Blocked("API_ERROR")
     return response, dict(request_id=request_id, model=response.model, input_tokens=total_in,
-                          output_tokens=total_out, search_queries=searches,
+                          output_tokens=total_out, search_queries=searches, search_actions=actions,
                           estimated_usd=charged / 1e6 if charged is not None else None)
 
 
@@ -79,4 +87,4 @@ def client_for(key, project):
     from openai import OpenAI
 
     return OpenAI(api_key=key, project=project or None, base_url="https://api.openai.com/v1",
-                  timeout=55, max_retries=0, http_client=httpx.Client(trust_env=False, timeout=55))
+                  timeout=95, max_retries=0, http_client=httpx.Client(trust_env=False, timeout=95))

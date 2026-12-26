@@ -60,6 +60,7 @@ def history():
     entries = ledger().reports(40, kind="deep" if request.args.get("kind") == "deep" else None)
     return dict(reports=[dict(report_id=r["report_id"], generated_at=r["generated_at"],
                               kind=r["kind"], global_sentiment=r["global_sentiment"]["direction"],
+                              us_sentiment=r.get("us_sentiment", {}).get("direction"),
                               taiwan_sentiment=r["taiwan_sentiment"]["direction"],
                               semiconductor_sentiment=r["semiconductor_sentiment"]["direction"])
                          for r in entries])

@@ -5,7 +5,7 @@
 .intelligence .text-link { min-height: 36px; }
 .intelligence-sentiment, .intelligence-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
   margin-block: 1rem;
 }
@@ -20,3 +20,10 @@
 .intelligence select { max-width: 100%; color: inherit; background: #202024; padding: .5rem; }
 .intelligence-trend td, .intelligence-trend th { padding: .45rem .7rem; white-space: nowrap; }
 @media(max-width: 640px) { .intelligence-sentiment { grid-template-columns: 1fr; } }
+
+.intelligence-reference { display: block; margin-block: .4rem; overflow-wrap: anywhere; }
+.intelligence-reference small { display: inline-block; }
+.intelligence-comparison { width: 100%; min-width: 540px; text-align: left; border-collapse: collapse; }
+.intelligence-comparison td, .intelligence-comparison th { padding: .65rem; vertical-align: top; border-bottom: 1px solid #38383e; }
+.intelligence-comparison td:nth-child(-n+4) { white-space: nowrap; }
+@media (641px <= width <= 1050px) { .intelligence-sentiment { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

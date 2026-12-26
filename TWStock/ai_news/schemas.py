@@ -23,17 +23,19 @@ def choice(values):
 
 
 REFS = array(STRING)
-SIGNAL = obj(direction=choice(DIRECTIONS), reason=STRING, source_ids=REFS)
+CONFIDENCE = ["高", "中", "低", "無法評估"]
+SENTIMENT_INDEX = dict(zip(DIRECTIONS, (90, 70, 50, 30, 10, None)))
+SIGNAL = obj(direction=choice(DIRECTIONS), confidence=choice(CONFIDENCE), reason=STRING, source_ids=REFS)
 FACTOR = obj(text=STRING, source_ids=REFS)
 SECTION = obj(text=STRING, source_ids=REFS)
 STOCK = obj(sentiment=SIGNAL, positive=array(FACTOR), negative=array(FACTOR),
             relation=choice(["直接", "間接", "資料不足"]), transmission=STRING,
             horizon=STRING, uncertainties=array(FACTOR))
 EVENT = obj(title=STRING, summary=STRING, direction=choice(DIRECTIONS),
-            scope=choice(["全球", "台灣", "半導體", "個股"]), stocks=array(choice(STOCKS)),
+            scope=choice(["全球", "美國", "台灣", "半導體", "個股"]), stocks=array(choice(STOCKS)),
             source_ids=REFS, evidence_strength=choice(["強", "中", "弱"]),
             classification=choice(CLASSIFICATIONS), event_key=STRING)
-ANALYSIS = obj(market_summary=SECTION, global_sentiment=SIGNAL, taiwan_sentiment=SIGNAL,
+ANALYSIS = obj(market_summary=SECTION, global_sentiment=SIGNAL, us_sentiment=SIGNAL, taiwan_sentiment=SIGNAL,
                semiconductor_sentiment=SIGNAL, key_events=array(EVENT), bullish_factors=array(FACTOR),
                bearish_factors=array(FACTOR), risk_factors=array(FACTOR), watchlist_events=array(FACTOR),
                stock_analysis=obj(**{s: STOCK for s in STOCKS}), evidence_limitations=array(STRING),
@@ -57,10 +59,6 @@ def validate_analysis(data, sources, cutoff):
                     raise ValueError("invalid source references")
                 if value.get("direction") not in (None, "資料不足") and not refs:
                     raise ValueError("missing sentiment evidence")
-                if value.get("direction") not in (None, "資料不足") and not any(
-                    index[r]["freshness"] in ("24h", "72h") for r in refs
-                ):
-                    raise ValueError("unverified dates cannot support sentiment")
                 if value.get("text") and not refs:
                     raise ValueError("missing section evidence")
             for item in value.values():
@@ -72,6 +70,23 @@ def validate_analysis(data, sources, cutoff):
             raise ValueError("unsupported inline URL or length")
 
     check(data)
+    for row in sources:
+        if row["published_at"] and datetime.fromisoformat(row["published_at"]) > cutoff:
+            raise ValueError("future evidence")
+    signals = [data[k] for k in ("global_sentiment", "us_sentiment", "taiwan_sentiment", "semiconductor_sentiment")]
+    signals.extend(row["sentiment"] for row in data["stock_analysis"].values())
+    for signal in signals:
+        if not signal["reason"].strip():
+            raise ValueError("missing evidence interpretation")
+        direction = signal["direction"]
+        recent = [index[r] for r in signal["source_ids"] if index[r]["freshness"] in ("24h", "72h")]
+        if direction == "資料不足":
+            signal["confidence"] = "無法評估"
+        elif not recent or signal["confidence"] == "無法評估":
+            signal["confidence"] = "低"
+        elif signal["confidence"] == "高" and len({r["provider"] for r in recent}) < 2:
+            signal["confidence"] = "中"
+        signal["sentiment_index"] = SENTIMENT_INDEX[direction]
     titles, keys = set(), set()
     for event in data["key_events"]:
         title, key = title_key(event["title"]), title_key(event["event_key"])
@@ -82,8 +97,6 @@ def validate_analysis(data, sources, cutoff):
         dates = [index[r]["published_at"] for r in event["source_ids"] if index[r]["published_at"]]
         if any(datetime.fromisoformat(d) > cutoff for d in dates):
             raise ValueError("future evidence")
-        if event["classification"] == "CONFIRMED_FACT" and not dates:
-            raise ValueError("unverified timestamps")
         event["published_at"] = max(dates, default=None)
 
     reasons = [row["sentiment"]["reason"] for row in data["stock_analysis"].values()
